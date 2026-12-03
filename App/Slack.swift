@@ -29,8 +29,8 @@ enum SlackKey {
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
-    static var user: String? { get("user") }
-    static var live: String? { get("live") }
+    static var user: String? { Self.get("user") }
+    static var live: String? { Self.get("live") }
     static var ready: Bool { user != nil }
     static var tail: String { user.map { String($0.suffix(4)) } ?? "" }
     static func forget() { set("user", nil); set("live", nil) }
