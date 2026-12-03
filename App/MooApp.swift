@@ -11,6 +11,8 @@ struct MooApp: App {
         Background.register()
         _ = Places.shared
         UNUserNotificationCenter.current().delegate = NoticeTaps.shared
+        UNUserNotificationCenter.current().setNotificationCategories([PlannedCalls.categories()])
+        _ = CallRing.shared
     }
     var body: some Scene { WindowGroup { Root() } }
 }
@@ -22,6 +24,13 @@ final class NoticeTaps: NSObject, UNUserNotificationCenterDelegate {
                                 withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
         let chat = n.request.content.userInfo["chat"] is String
         let tool = n.request.identifier.hasPrefix("tools.")
+        if n.request.content.userInfo["call"] is String {
+            Task { @MainActor in
+                await CallRing.shared.check()
+                done([])
+            }
+            return
+        }
         Task { @MainActor in
             let tab = MooLink.shared.tab
             if chat && tab == "moo" { done([]); return }
@@ -34,6 +43,18 @@ final class NoticeTaps: NSObject, UNUserNotificationCenterDelegate {
                                 withCompletionHandler done: @escaping () -> Void) {
         let info = r.notification.request.content.userInfo
         let chat = info["chat"] as? String, gym = info["gym"] as? String, open = info["open"] as? String
+        if let call = info["call"] as? String {
+            let action = r.actionIdentifier, now = r.notification.request.identifier == "moo.callnow"
+            Task { @MainActor in
+                if action == PlannedCalls.decline {
+                    await CallRing.shared.declineFromAlert()
+                } else if !now {
+                    await CallRing.shared.answerFromAlert(chat: call)
+                }
+                done()
+            }
+            return
+        }
         Task { @MainActor in
             if let o = open { MooRoute.open(o); done(); return }
             if chat != nil || gym != nil { TabState.shared.pc = false }

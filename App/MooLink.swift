@@ -351,9 +351,11 @@ final class MooLink: ObservableObject {
     }
 
     private func followUps() async {
+        await CallRing.shared.check()
         await flush()
         if Date().timeIntervalSince(todayAt) > 60 { await loadToday() }
         if Date().timeIntervalSince(chatsAt) > 60 { await checkChats() }
+        await PlannedCalls.sync()
         await Places.shared.sync()
         await HealthSync.shared.sync()
         await BodyStore.shared.sendPending()
@@ -399,6 +401,12 @@ final class MooLink: ObservableObject {
         guard let got = try? await session.data(for: req), let http = got.1 as? HTTPURLResponse else { return (nil, "no answer") }
         if http.statusCode == 200 { return (got.0, "") }
         return (nil, "Moo said \(http.statusCode)" + (Self.detail(got.0).map { ": " + $0 } ?? ""))
+    }
+
+    func pairedPost(_ path: String) async -> Bool {
+        guard paired, let req = request(path, post: Data("{}".utf8)),
+              let got = try? await session.data(for: req), let code = (got.1 as? HTTPURLResponse)?.statusCode else { return false }
+        return (200..<300).contains(code)
     }
 
     func toolCall(_ path: String, _ body: [String: Any]) async -> [String: Any]? {
