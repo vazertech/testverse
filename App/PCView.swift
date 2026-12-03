@@ -178,12 +178,19 @@ struct PCView: View {
         return (past?.laptops ?? []).filter { $0.today?.day == day }
     }
 
+    private var dayLaptops: [Today] {
+        let d: String = shown?.day ?? (day.isEmpty ? Self.ymd(Date()) : day)
+        return shownLaptops.compactMap(\.today).filter { $0.day == d && $0.active > 0 }
+    }
+
+    private var shownAll: Today? { Today.joined(shown, dayLaptops) }
+
     private var daySection: some View {
         PageSection("The day", icon: "calendar", note: dayNote) {
             dayStrip
             DayCard(day: day.isEmpty ? Self.ymd(Date()) : day, pc: shown, laptops: shownLaptops.compactMap(\.today))
             VStack(alignment: .leading, spacing: PageKit.inner) {
-                if let t = shown { dayCards(t) } else { emptyCard }
+                if let t = shownAll { dayCards(t) } else { emptyCard }
             }
             .contentShape(Rectangle())
             .onSideSwipe { step in moveDay(step) }
@@ -316,7 +323,11 @@ struct PCView: View {
             HStack(alignment: .center, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     bigSpan(t.active)
-                    Text("at the keys on her PC").font(.footnote).foregroundStyle(.secondary)
+                    Text(dayLaptops.isEmpty ? "at the keys on her PC" : "at the keys, her PC and your laptop")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if !dayLaptops.isEmpty {
+                        Text(split).font(.footnote.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                    }
                 }
                 Spacer(minLength: 0)
                 if !parts.isEmpty { donut(parts) }
@@ -335,6 +346,11 @@ struct PCView: View {
             }
         }
         .miniCard()
+    }
+
+    private var split: String {
+        let lap: Double = dayLaptops.reduce(0.0) { $0 + $1.active }
+        return "PC \(Today.span(shown?.active ?? 0)) · Laptop \(Today.span(lap))"
     }
 
     private func bigSpan(_ s: Double) -> some View {
@@ -603,5 +619,49 @@ struct PCView: View {
         countdown?.invalidate()
         countdown = nil
         sleepIn = 0
+    }
+}
+
+extension Today {
+    static func joined(_ pc: Today?, _ others: [Today]) -> Today? {
+        let all: [Today] = (pc.map { [$0] } ?? []) + others
+        guard let base = all.first else { return nil }
+        if all.count == 1 { return base }
+        var secs: [String: Double] = [:]
+        for t in all { for a in t.apps { secs[a.app, default: 0] += a.seconds } }
+        let apps: [Use] = secs.map { Use(app: $0.key, seconds: $0.value) }.sorted { $0.seconds > $1.seconds }
+        var hours: [Hour]? = nil
+        var idle: Double = all.reduce(0.0) { $0 + $1.away }
+        if all.contains(where: { $0.hours != nil }) {
+            var act = [Double](repeating: 0, count: 24), idl = [Double](repeating: 0, count: 24)
+            for t in all {
+                for h in t.hours ?? [] where h.hour >= 0 && h.hour < 24 {
+                    act[h.hour] += h.active
+                    idl[h.hour] += h.idle
+                }
+            }
+            let joined: [Hour] = (0..<24).map { i in
+                let a: Double = min(3600, act[i])
+                return Hour(hour: i, active: a, idle: min(max(0, 3600 - a), idl[i]))
+            }
+            hours = joined
+            idle = joined.reduce(0.0) { $0 + $1.idle }
+        }
+        return Today(joinedDay: base.day, active: all.reduce(0.0) { $0 + $1.active },
+                     first: all.compactMap(\.first).min(), last: all.compactMap(\.last).max(), apps: apps,
+                     fetched: all.map(\.fetched).max() ?? base.fetched, idle: idle, hours: hours)
+    }
+
+    private init(joinedDay day: String, active: Double, first: String?, last: String?, apps: [Use], fetched: Date,
+                 idle: Double, hours: [Hour]?) {
+        self.day = day
+        self.active = active
+        self.first = first
+        self.last = last
+        self.apps = apps
+        self.fetched = fetched
+        self.idle = idle
+        self.locked = 0
+        self.hours = hours
     }
 }
