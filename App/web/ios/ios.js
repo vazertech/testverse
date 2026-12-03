@@ -288,9 +288,77 @@
       keepKind(box, from);
       new MutationObserver(() => keepKind(box, from)).observe(box, { attributes: true, attributeFilter: ["data-mode", "data-kind"] });
       if (from === "health") glassRow(box);
+      if (PAST.day) pastRow(box);
     };
     tag();
   }
+  const PAST = { day: "", n: 0 };
+  const ago = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return d; };
+  const dayText = n => ago(n).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
+  const dayLine = n => n === 1 ? `For yesterday, ${dayText(1)}` : `For ${dayText(n)}`;
+  const PAST_AT = "21:00";
+  function openPast(from, n) {
+    const sh = document.getElementById("sheet");
+    if (sh && !sh.dataset.iosPast) {
+      sh.dataset.iosPast = "1";
+      new MutationObserver(() => { if (sh.hidden) PAST.day = ""; }).observe(sh, { attributes: true, attributeFilter: ["hidden"] });
+    }
+    PAST.n = n;
+    PAST.day = ymd(ago(n));
+    openAdd(from);
+  }
+  function pastRow(box) {
+    const row = document.createElement("label");
+    row.className = "ios-pastday";
+    row.innerHTML = SVG('<rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>')
+      + `<span></span>${SVG('<path d="M7 10l5 5 5-5"/>')}<select aria-label="Day to log for">`
+      + [1, 2, 3, 4, 5, 6].map(n => `<option value="${n}">${n === 1 ? "Yesterday · " : ""}${dayText(n)}</option>`).join("")
+      + "</select>";
+    const sel = row.querySelector("select");
+    const show = () => { row.querySelector("span").textContent = dayLine(PAST.n); sel.value = String(PAST.n); };
+    sel.addEventListener("change", () => {
+      PAST.n = Number(sel.value);
+      PAST.day = ymd(ago(PAST.n));
+      show();
+      if (box.dataset.iosFrom === "health") glassLoad(box);
+    });
+    show();
+    box.before(row);
+    const fill = () => {
+      if (!PAST.day) return;
+      box.querySelectorAll('form:not([data-a="task"]) input[name="at"]').forEach(i => { if (!i.value && !i.dataset.iosPast) { i.dataset.iosPast = "1"; i.value = PAST_AT; } });
+    };
+    fill();
+    new MutationObserver(fill).observe(box, { childList: true, subtree: true });
+  }
+  const fetch0 = window.fetch.bind(window);
+  window.fetch = function (url, o) {
+    const path = typeof url === "string" ? url.replace(/^[a-z]+:\/\/[^/]+/i, "").split("?")[0] : "";
+    if (PAST.day && o && o.method === "POST" && typeof o.body === "string" && (path === "/api/journal" || path === "/api/tasks")) {
+      try {
+        const b = JSON.parse(o.body);
+        if (path === "/api/tasks") b.day = PAST.day;
+        else if (!/^\d{4}-/.test(String(b.at || ""))) b.at = PAST.day + " " + (b.at || PAST_AT);
+        o = Object.assign({}, o, { body: JSON.stringify(b) });
+      } catch (_) { /* sent as it was */ }
+    }
+    return fetch0(url, o);
+  };
+  let hold = 0, held = false, hx = 0, hy = 0;
+  document.addEventListener("touchstart", e => {
+    const b = e.target.closest && e.target.closest(".ios-hplus[data-ios-add]");
+    held = false;
+    clearTimeout(hold);
+    if (!b || e.touches.length !== 1) return;
+    hx = e.touches[0].clientX; hy = e.touches[0].clientY;
+    hold = setTimeout(() => { held = true; post({ vibrate: 12 }); openPast(b.dataset.iosAdd, 1); }, 450);
+  }, { passive: true, capture: true });
+  document.addEventListener("touchmove", e => {
+    const t = e.touches[0];
+    if (t && Math.hypot(t.clientX - hx, t.clientY - hy) > 10) clearTimeout(hold);
+  }, { passive: true, capture: true });
+  document.addEventListener("touchcancel", () => clearTimeout(hold), { passive: true, capture: true });
+  document.addEventListener("touchend", e => { clearTimeout(hold); if (held) { held = false; e.preventDefault(); } }, { passive: false, capture: true });
   const GLASS = 0.25;
   const W = { l: null, goal: 2.5 };
   const litres = n => String(Math.round(n * 100) / 100);
@@ -307,7 +375,7 @@
     const f = has && W.goal ? W.l / W.goal : 0;
     row.querySelector(".ios-gi").innerHTML = glassSvg(f);
     row.querySelector(".ios-gt small").textContent = has
-      ? `${litres(W.l)} of ${litres(W.goal)} L today · ${Math.round(W.l / GLASS)} glass${Math.round(W.l / GLASS) === 1 ? "" : "es"}`
+      ? `${litres(W.l)} of ${litres(W.goal)} L ${PAST.day ? "that day" : "today"} · ${Math.round(W.l / GLASS)} glass${Math.round(W.l / GLASS) === 1 ? "" : "es"}`
       : "250 ml a tap";
   }
   function glassRow(box) {
@@ -324,14 +392,20 @@
     };
     put();
     new MutationObserver(put).observe(box, { childList: true });
-    if (typeof api === "function") {
-      api("/api/health").then(h => {
-        const r = (h && h.row) || {}, t = (h && h.targets) || {};
-        W.l = Number(r.water_l) || 0;
-        if (Number(t.water_l)) W.goal = Number(t.water_l);
-        glassPaint(box.querySelector(".ios-water"));
-      }).catch(() => {});
-    }
+    glassLoad(box);
+  }
+  function glassLoad(box) {
+    if (typeof api !== "function") return;
+    const day = PAST.day;
+    W.l = null;
+    glassPaint(box.querySelector(".ios-water"));
+    Promise.all([api("/api/health"), day ? api("/api/health/days?n=1&end=" + day) : null]).then(([h, d]) => {
+      if (day !== PAST.day) return;
+      const r = (day ? d && d.days && d.days[0] : h && h.row) || {}, t = (h && h.targets) || {};
+      W.l = Number(r.water_l) || 0;
+      if (Number(t.water_l)) W.goal = Number(t.water_l);
+      glassPaint(box.querySelector(".ios-water"));
+    }).catch(() => {});
   }
   document.addEventListener("click", e => {
     const b = e.target.closest && e.target.closest(".ios-water .ios-gadd");
@@ -359,6 +433,8 @@
     if (!b) return;
     e.preventDefault();
     e.stopPropagation();
+    if (held) { held = false; return; }
+    PAST.day = "";
     openAdd(b.dataset.iosAdd);
   }, true);
   function dayCard() {

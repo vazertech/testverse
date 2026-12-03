@@ -333,6 +333,7 @@ final class MooLink: ObservableObject {
                 if !s.on && sleptAt != nil { sleepNote = "" }
                 status = s
                 problem = ""
+                await Pics.shared.tick()
                 if on {
                     if followUp == nil {
                         followUp = Task { [weak self] in
@@ -358,6 +359,7 @@ final class MooLink: ObservableObject {
         await Places.shared.sync()
         await HealthSync.shared.sync()
         await BodyStore.shared.sendPending()
+        await Pics.shared.ensureKey()
     }
 
     func wake() async {

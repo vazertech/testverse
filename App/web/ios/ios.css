@@ -605,6 +605,16 @@ html.v2.ios-app .ios-newq button:active { transform: scale(.96); }
 #lifeAdd[data-ios-from="health"] .v2-seg2,
 #lifeAdd[data-ios-from="health"] .v2-kinds { display: none !important; }
 
+html.v2.ios-app .v2-ph .ios-hplus { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+#sheetBody .ios-pastday { position: relative; display: flex; align-items: center; gap: 8px; margin: 0 0 14px; padding: 11px 14px; border-radius: 14px;
+  background: color-mix(in srgb, var(--ios-accent) 14%, transparent); color: var(--ios-accent); font-size: 15px; font-weight: 600; }
+
+#sheetBody:has(> .ios-pastday)::before { content: ""; display: block; width: 38px; height: 5px; border-radius: 3px; background: var(--line-2); margin: 0 auto 12px; }
+#sheetBody:has(> .ios-pastday) #lifeAdd::before, #sheetBody:has(> .ios-pastday) .v2-at small { display: none; }
+#sheetBody .ios-pastday svg { flex: none; width: 18px; height: 18px; }
+#sheetBody .ios-pastday span { flex: 1; min-width: 0; }
+#sheetBody .ios-pastday select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
+
 #lifeAdd .ios-water { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 10px 10px 10px 12px; border-radius: 18px; background: var(--fill); }
 #lifeAdd .ios-gi { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 12px; background: var(--bg, #fff); }
 #lifeAdd .ios-gi .ios-gl { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }
