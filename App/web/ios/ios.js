@@ -249,8 +249,7 @@
 
   const ADD = {
     activity: { mode: "task", kinds: ["did", "felt", "note"], label: "Add a task or a journal line" },
-    health: { mode: "event", kinds: ["ate"], label: "Log what you ate, or a glass of water" },
-    sleep: { mode: "event", kinds: ["sleep"], label: "Log the hours you slept" }
+    health: { mode: "event", kinds: ["ate"], label: "Log what you ate, or a glass of water" }
   };
   function headPlus(from) {
     const head = document.querySelector("#uiPage > .v2-ph:not(.v2-sub), #uiPage .v2-ph:not(.v2-sub)");
@@ -353,13 +352,6 @@
       glassPaint(document.querySelector("#lifeAdd .ios-water"));
       if (typeof toast === "function") toast("Couldn't log the glass. Try again.");
     });
-  }, true);
-  document.addEventListener("click", e => {
-    const card = e.target.closest && e.target.closest('#uiPage .v2-tile2[data-k="sleep"]');
-    if (!card || document.documentElement.dataset.tab !== "health") return;
-    e.preventDefault();
-    e.stopPropagation();
-    openAdd("sleep");
   }, true);
   document.addEventListener("click", e => {
     const b = e.target.closest && e.target.closest(".ios-hplus[data-ios-add]");

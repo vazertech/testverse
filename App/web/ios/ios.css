@@ -603,9 +603,7 @@ html.v2.ios-app .ios-newq button:active { transform: scale(.96); }
 #lifeAdd[data-ios-from="activity"] .v2-kinds [data-v="water"],
 #lifeAdd[data-ios-from="activity"] .v2-kinds [data-v="sleep"],
 #lifeAdd[data-ios-from="health"] .v2-seg2,
-#lifeAdd[data-ios-from="health"] .v2-kinds,
-#lifeAdd[data-ios-from="sleep"] .v2-seg2,
-#lifeAdd[data-ios-from="sleep"] .v2-kinds { display: none !important; }
+#lifeAdd[data-ios-from="health"] .v2-kinds { display: none !important; }
 
 #lifeAdd .ios-water { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 10px 10px 10px 12px; border-radius: 18px; background: var(--fill); }
 #lifeAdd .ios-gi { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 12px; background: var(--bg, #fff); }

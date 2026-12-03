@@ -65,7 +65,7 @@ enum ToolList {
 
 struct ToolsHub: View {
     @State private var path: [String]
-    private let direct: String?
+    @State private var direct: String?
     @State private var query = ""
     @AppStorage("tools.recent") private var recentRaw = ""
     @State private var pinned: [String] = UserDefaults.standard.stringArray(forKey: "tools.pinned") ?? []
@@ -76,7 +76,7 @@ struct ToolsHub: View {
 
     init(start: String?) {
         let first = start.flatMap { ToolList.info($0) == nil ? nil : $0 }
-        direct = first
+        _direct = State(initialValue: first)
         _path = State(initialValue: [])
     }
 
