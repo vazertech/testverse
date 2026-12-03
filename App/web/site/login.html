@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title><<web.app_name>></title>
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1F1E1C" media="(prefers-color-scheme: dark)">
+
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="<<web.app_name>>">
+<link rel="icon" href="/static/icon.svg?v=4" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico?v=4" sizes="any">
+<link rel="apple-touch-icon" href="/static/icon-180.png?v=3">
+<link rel="manifest" href="/static/manifest.webmanifest?v=3">
+<link rel="stylesheet" href="/static/login.css?v=1">
+<script src="/static/login.js?v=1" defer></script>
+</head>
+<body>
+<main class="card">
+  <svg class="heart" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 90C20 68 4 50 4 31 4 17 15 6 29 6c9 0 16 5 21 13 5-8 12-13 21-13 14 0 25 11 25 25 0 19-16 37-46 59z"/></svg>
+  <h1>Pair this device</h1>
+  <p class="sub">On the PC or a paired device: Settings &rarr; Devices &rarr; Add a device. Then type its code here.</p>
+  <p class="hint" id="hint" hidden></p>
+  <form id="pair" method="post" action="/api/login" novalidate>
+    <label for="code">Code</label>
+    <input id="code" name="code" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" placeholder="ABCD-EFGH" required>
+    <label for="name">Device name</label>
+    <input id="name" name="name" maxlength="40" autocomplete="off" autocorrect="off" placeholder="iPhone">
+    <button type="submit" id="go">Pair</button>
+    <p class="msg" id="msg" role="status" aria-live="polite"></p>
+  </form>
+</main>
+</body>
+</html>

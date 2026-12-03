@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Feed Moo</title>
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1F1E1C" media="(prefers-color-scheme: dark)">
+
+<link rel="icon" href="/static/icon.svg?v=4" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico?v=4" sizes="any">
+<link rel="apple-touch-icon" href="/static/icon-180.png?v=3">
+<link rel="stylesheet" href="/static/feed.css?v=1">
+<script src="/static/feed.js?v=1" defer></script>
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <svg class="heart" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 90C20 68 4 50 4 31 4 17 15 6 29 6c9 0 16 5 21 13 5-8 12-13 21-13 14 0 25 11 25 25 0 19-16 37-46 59z"/></svg>
+    <div>
+      <h1>Feed Moo</h1>
+      <p class="sub">Give her memories to keep. She reads them on her own, a little at a time, when you're not chatting.</p>
+    </div>
+    <a class="back" href="/">Back to Moo</a>
+  </header>
+
+  <form id="feed" class="card" novalidate>
+    <div class="seg" role="radiogroup" aria-label="What this is">
+      <label><input type="radio" name="kind" value="remember" checked><span>Memories &amp; feelings</span></label>
+      <label><input type="radio" name="kind" value="chats"><span>Old chats</span></label>
+    </div>
+    <p class="hint" id="kindHint">What happened, a scenario, your past together, how it felt. Write it the way you'd tell her.</p>
+    <label class="lbl" for="text">Text</label>
+    <textarea id="text" rows="12" spellcheck="true" placeholder="Hamari pehli date…"></textarea>
+    <div class="row">
+      <span class="count" id="count">0 characters</span>
+      <label class="file"><input type="file" id="file" accept=".txt,.md,text/plain,text/markdown"><span>Add a .txt or .md file</span></label>
+    </div>
+    <div class="two">
+      <div>
+        <label class="lbl" for="when">When <span class="opt">(optional)</span></label>
+        <input id="when" maxlength="80" autocomplete="off" placeholder="March 2023, or 14 Feb 2024">
+      </div>
+      <div>
+        <label class="lbl" for="note" id="noteLbl">How it felt <span class="opt">(optional)</span></label>
+        <input id="note" maxlength="600" autocomplete="off" placeholder="She felt safe, it was the day she knew">
+      </div>
+    </div>
+    <button type="submit" id="go">Give it to her</button>
+    <p class="msg" id="msg" role="status" aria-live="polite"></p>
+  </form>
+
+  <section class="card">
+    <div class="head">
+      <h2>What she's read</h2>
+      <span class="state" id="state"></span>
+    </div>
+    <ul class="jobs" id="jobs"><li class="empty">Nothing yet.</li></ul>
+    <p class="foot">Undo forgets what that feed added. Cards she already had and that a feed only filled in stay as they are.</p>
+  </section>
+</main>
+</body>
+</html>

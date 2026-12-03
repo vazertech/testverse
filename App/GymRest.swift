@@ -1,0 +1,32 @@
+import Foundation
+
+@MainActor
+enum GymRest {
+    private static var d: UserDefaults { .standard }
+    static var end: Double { d.double(forKey: "tools.rest.end") }
+    static var len: Double { max(1, d.double(forKey: "tools.rest.len")) }
+
+    static func start(_ secs: Double) {
+        let e = Date().addingTimeInterval(secs)
+        d.set(secs, forKey: "tools.rest.len")
+        d.set(e.timeIntervalSince1970, forKey: "tools.rest.end")
+        d.set(0.0, forKey: "tools.rest.left")
+        LiveTimer.ringCountdown("rest", title: LiveTimer.doneTitle("rest"), len: secs, at: e)
+        LiveTimer.show("rest")
+    }
+
+    static func add(_ s: Double) {
+        let t = Date().timeIntervalSince1970
+        guard end > t else { return }
+        let n = max(t + 1, end + s)
+        d.set(n, forKey: "tools.rest.end")
+        d.set(max(len, n - t), forKey: "tools.rest.len")
+        LiveTimer.ringCountdown("rest", title: LiveTimer.doneTitle("rest"), len: len, at: Date(timeIntervalSince1970: n))
+        LiveTimer.show("rest")
+    }
+
+    static func stop() {
+        LiveTimer.stop("rest")
+        LiveTimer.show("rest")
+    }
+}

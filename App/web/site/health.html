@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Health</title>
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1F1E1C" media="(prefers-color-scheme: dark)">
+
+<link rel="icon" href="/static/icon.svg?v=4" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico?v=4" sizes="any">
+<link rel="apple-touch-icon" href="/static/icon-180.png?v=3">
+<link rel="stylesheet" href="/static/health.css?v=2">
+<script src="/static/health.js?v=5" defer></script>
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg>
+    <div>
+      <h1>Health</h1>
+      <p class="sub" id="dayLine">Food, sleep, gym and work, one day at a time. Moo reads this.</p>
+    </div>
+    <a class="back" href="/#/health">Back to Moo</a>
+  </header>
+
+  <section class="card" aria-labelledby="todayH">
+    <div class="head"><h2 id="todayH">Today</h2><span class="state" id="state"></span></div>
+    <div class="tiles" id="tiles"></div>
+    <ul class="flags" id="flags"></ul>
+  </section>
+
+  <form id="logForm" class="card" novalidate>
+    <h2>Log</h2>
+    <div class="chips" id="kinds" role="radiogroup" aria-label="What to log"></div>
+    <div id="fields" class="fields"></div>
+    <details class="when-box">
+      <summary>Earlier, or another day</summary>
+      <label class="lbl" for="at">When it happened</label>
+      <input id="at" type="datetime-local">
+    </details>
+    <button type="submit" id="go">Log it</button>
+    <p class="msg" id="msg" role="status" aria-live="polite"></p>
+  </form>
+
+  <section class="card" aria-labelledby="entriesH">
+    <h2 id="entriesH">Today's log</h2>
+    <ul class="list" id="entries"></ul>
+  </section>
+
+  <section class="card" aria-labelledby="planH">
+    <div class="head"><h2 id="planH">Gym plan</h2><span class="state" id="routine"></span></div>
+    <p class="hint">Miss a day and the session moves to your next free day on its own.</p>
+    <ul class="list plan" id="plan"></ul>
+  </section>
+
+  <section class="card" aria-labelledby="tableH">
+    <div class="head"><h2 id="tableH">Daily health table</h2><span class="state">last 14 days</span></div>
+    <div class="scroll"><table class="days" id="days"></table></div>
+  </section>
+
+  <section class="card" aria-labelledby="profH">
+    <details id="profBox">
+      <summary><h2 id="profH">Your body and goals</h2></summary>
+      <p class="hint" id="targets"></p>
+      <form id="profForm" class="prof" novalidate></form>
+      <p class="msg" id="profMsg" role="status" aria-live="polite"></p>
+    </details>
+  </section>
+
+  <p class="foot">Stays on this PC. The flags are reminders, not medical advice: for anything that worries you, see a doctor.</p>
+</main>
+</body>
+</html>

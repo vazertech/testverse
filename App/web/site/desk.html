@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0c11">
+  <title>Frieren · Moo’s desk companion</title>
+  <link rel="icon" href="/static/desk-icon.svg?v=21" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/desk.css?v=24">
+  <link rel="stylesheet" href="/static/desk-deck.css?v=5">
+  <script src="/static/wake-core.js?v=23" defer></script>
+  <script src="/static/wake.js?v=25" defer></script>
+  <script src="/static/face-core.js?v=21" defer></script>
+  <script src="/static/gesture-envelopes.js?v=26" defer></script>
+  <script src="/static/face-touch.js?v=28" defer></script>
+  <script src="/static/reference-rig.js?v=28" defer></script>
+  <script src="/static/avatar.js?v=21" defer></script>
+  <script src="/static/desk-display.js?v=21" defer></script>
+  <script src="/static/desk-side.js?v=3" defer></script>
+  <script src="/static/desk-deck.js?v=5" defer></script>
+  <script type="module" src="/static/desk-photo.js?v=33"></script>
+  <script src="/static/desk.js?v=41" defer></script>
+</head>
+<body>
+<button id="wake-screen" aria-label="Wake Moo"></button>
+<main id="face" data-x="soft" data-state="idle" data-style="frieren" aria-label="Frieren’s face. Tap to play; hold to talk.">
+  <canvas id="photo" aria-hidden="true"></canvas>
+  <svg id="art" viewBox="0 0 240 116" aria-hidden="true">
+    <defs>
+      <radialGradient id="cheek"><stop stop-color="#f391a5" stop-opacity=".85"/><stop offset="1" stop-color="#f391a5" stop-opacity="0"/></radialGradient>
+      <clipPath id="momo-eye-clips" clipPathUnits="userSpaceOnUse"><use href="#pl" transform="translate(98 59) scale(.92 .88)"/><use href="#pr" transform="translate(142 59) scale(.92 .88)"/></clipPath>
+      <radialGradient id="momo-iris-color" cx="45%" cy="70%"><stop stop-color="#cb7f8e"/><stop offset=".55" stop-color="#a15169"/><stop offset="1" stop-color="#542a40"/></radialGradient>
+    </defs>
+    <g id="breath"><g id="body-motion"><g id="look">
+<g class="reference-only" id="reference-stage" transform="translate(35.36 -35) scale(.23)">
+<defs>
+  <radialGradient id="fr-skin" cx="48%" cy="42%" r="65%"><stop stop-color="#fff0e2"/><stop offset="1" stop-color="#f8dfd3"/></radialGradient>
+  <radialGradient id="fr-cheek"><stop stop-color="#ed9b9a" stop-opacity=".8"/><stop offset="1" stop-color="#efac9b" stop-opacity="0"/></radialGradient>
+  <clipPath id="fr-eye-clip-left"><path id="ref-eye-white-left" d="M242 412C256 378 298 375 320 411C315 443 258 449 242 412Z"/></clipPath>
+  <clipPath id="fr-eye-clip-right"><path id="ref-eye-white-right" d="M380 412C394 378 436 375 458 411C453 443 396 449 380 412Z"/></clipPath>
+  <clipPath id="ref-mouth-clip"><use href="#ref-mouth-path"/></clipPath>
+</defs>
+<g id="frieren-vector" stroke="#3c3032" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">
+  <g id="fr-static-back">
+    <path id="fr-back-hair" d="M236 372Q214 432 204 470Q194 560 203 632Q210 690 233 727Q236 696 246 672Q256 704 273 722Q282 668 302 626L398 626Q419 668 428 722Q445 704 455 672Q465 696 468 727Q491 690 498 632Q507 560 497 470Q487 432 464 372Z" fill="#c9c5d8"/>
+    <path d="M222 486Q212 566 220 640M250 560Q244 620 250 664M479 486Q489 566 481 640M451 560Q457 620 451 664" fill="none" stroke="#aaa5bd" stroke-width="1.8"/>
+    <path d="M241 219C210 166 174 202 163 266C146 357 153 432 137 519C120 616 113 687 158 724L191 741L181 711L209 733C189 686 206 615 226 551L273 292Z" fill="#eae7f2"/>
+    <path d="M478 222C510 173 550 205 566 267C588 354 577 427 594 514C615 617 626 697 577 738L549 747L559 719L533 737C550 679 531 613 514 554L452 294Z" fill="#eae7f2"/>
+    <path d="M198 223C172 292 188 414 165 515C142 621 139 678 161 709C154 646 171 579 190 512C212 421 195 313 220 235ZM530 229C560 324 537 416 565 523C589 631 594 685 572 717C578 660 558 584 542 523C519 430 543 309 510 236Z" fill="#c9c5d8" stroke="none"/>
+    <path d="M188 263C166 377 182 418 157 533M178 493C154 591 150 654 158 679M218 558C196 609 185 674 191 705M539 273C557 372 541 431 566 526M556 500C582 595 586 653 580 680M514 561C533 616 543 672 537 709" fill="none" stroke-width="1.8"/>
+    <path d="M190 238Q190 222 205 213M534 238Q531 221 519 216" fill="none" stroke="#fff" stroke-width="6"/>
+  </g>
+  <g id="fr-static-body">
+    <path d="M326 806L321 872Q335 886 352 871L360 811ZM389 811L394 873Q412 887 428 872L423 808Z" fill="#c9b4aa"/>
+    <path d="M314 856Q307 865 309 884L314 918Q303 935 318 943Q340 950 357 939L354 911L357 879Q365 860 349 857ZM398 857Q384 860 392 880L395 911L391 939Q410 950 433 940Q444 933 430 916L434 884Q439 865 426 858Z" fill="#e6d9c6"/>
+    <path d="M312 872Q332 883 355 873M314 889Q331 899 353 889M316 915Q334 923 354 916M393 874Q414 884 434 873M394 890Q414 899 432 890M395 916Q412 923 431 915" fill="none" stroke="#9f8978" stroke-width="2.3"/>
+    <path d="M318 937Q336 945 355 935M393 935Q410 945 432 935" fill="none" stroke-width="3.7"/>
+    <path d="M285 672Q275 735 252 786Q245 803 264 812Q349 846 462 811Q483 806 475 788Q450 733 442 673Z" fill="#f5f3e8"/>
+    <path d="M303 685Q300 752 277 800Q315 817 350 817L340 687ZM426 687Q431 755 454 799L429 808Q410 758 408 689Z" fill="#dddccc" stroke="none"/>
+    <path d="M253 789Q350 828 475 790L474 803Q352 845 253 805Z" fill="#dcc18b"/>
+    <path d="M260 797Q354 830 469 798" fill="none" stroke-width="1.5"/>
+    <path d="M327 562L405 563L423 700Q370 716 311 700Z" fill="#343033"/>
+    <path d="M333 577H402M329 597H405M328 618H409M324 640H411M322 662H415M319 684H418" fill="none" stroke="#faf5e8" stroke-width="9"/>
+    <path d="M287 615Q257 647 264 707L278 751L319 743L326 672ZM441 614Q473 649 464 708L451 752L410 744L404 671Z" fill="#f6f4e9"/>
+    <path d="M276 735Q271 752 283 771L286 777Q291 781 295 775Q299 783 305 778Q311 781 314 772L319 744ZM415 744L416 769Q418 780 425 778Q431 784 435 776Q441 781 445 774L451 751L447 737Z" fill="#f9dfd0"/>
+    <path d="m288 752 4 14m9-17 3 18m121-17-1 17m11-15-2 14" fill="none" stroke-width="1.7"/>
+    <path d="M270 698L322 688L328 733L276 749ZM409 688L462 700L455 749L402 733Z" fill="#f4f1e5"/>
+    <path d="M270 698L322 689L323 699L272 709ZM275 735L327 721L328 732L277 747ZM410 690L461 700L459 710L407 699ZM404 721L457 735L455 747L403 732Z" fill="#dec48d" stroke-width="2.2"/>
+    <path d="M276 701L283 699L292 742L285 744ZM449 698L456 700L447 745L440 742Z" fill="#d7b97e" stroke-width="2.2"/>
+    <circle cx="281" cy="708" r="2" fill="#8f6d46" stroke="none"/><circle cx="451" cy="707" r="2" fill="#8f6d46" stroke="none"/>
+    <path d="M324 546Q279 553 260 589L244 645Q238 656 248 662L312 686L333 679L350 574L378 575L395 681L418 687L485 662Q497 657 489 645L471 589Q449 554 401 547Z" fill="#f7f5e9"/>
+    <path d="M320 559Q283 568 270 596L257 645L305 664L326 564ZM408 561L424 664L477 646L464 605Q453 578 408 561Z" fill="#e7e5d9" stroke="none"/>
+    <path d="M331 558L319 676L309 680L247 656L251 646L308 667L322 556ZM393 557L412 669L479 646L486 657L415 682L402 678L383 558Z" fill="#dfc38a" stroke-width="2.5"/>
+    <path d="M329 533Q361 539 395 531L401 552Q367 569 328 556Z" fill="#f4efdc"/>
+    <path d="M331 537Q362 544 395 536L397 543Q363 552 330 546Z" fill="#ddc28a" stroke-width="2"/>
+    <path d="M331 548Q365 559 399 545" fill="none" stroke="#a78658" stroke-width="1.5"/>
+    <ellipse cx="346" cy="550" rx="6" ry="5" fill="#bd5655" stroke-width="2"/>
+    <path d="M294 570Q302 564 315 563M411 561Q428 565 437 572" fill="none" stroke="#c3a470" stroke-width="5"/>
+    <circle cx="300" cy="571" r="4.2" fill="#e3ca99" stroke-width="1.8"/><circle cx="431" cy="571" r="4.2" fill="#e3ca99" stroke-width="1.8"/>
+  </g>
+  <g id="fr-static-ears" fill="#f9e2d1">
+    <path d="M191 387Q153 368 112 367Q106 373 116 384Q140 414 187 439L209 414Z"/>
+    <path d="M518 386Q565 370 622 367Q631 372 620 384Q588 421 524 447L505 420Z"/>
+    <path d="M122 376Q151 379 180 393L185 417Q156 399 140 388ZM612 377Q569 382 533 398L530 424Q570 403 596 389Z" fill="#dbaea1" stroke="none"/>
+    <path d="M127 378Q156 382 179 393M610 378Q574 382 539 397" fill="none" stroke-width="2.1"/>
+  </g>
+  <path id="ref-jaw" d="M233 369Q265 345 338 278Q397 345 473 375L471 435Q469 493 424 516Q391 535 350 535Q303 535 271 516Q231 491 230 438Z" fill="url(#fr-skin)"/>
+  <g id="ref-base-blush" fill="url(#fr-cheek)" opacity=".22" stroke="none"><ellipse cx="267" cy="477" rx="32" ry="23"/><ellipse cx="429" cy="477" rx="32" ry="23"/></g>
+  <g id="ref-blush" fill="url(#fr-cheek)" opacity="0" stroke="none"><ellipse id="ref-cheek-left" cx="267" cy="477" rx="35" ry="25"/><ellipse id="ref-cheek-right" cx="429" cy="477" rx="35" ry="25"/></g>
+  <g id="ref-blush-lines" fill="none" stroke="#d68f88" stroke-width="1.8" opacity=".3"><path d="m250 473 7-6m4 10 7-6m4 9 7-6m136-1 7-6m4 10 7-6m4 9 7-6"/></g>
+  <ellipse id="ref-nose-flush" cx="348" cy="454" rx="29" ry="12" fill="url(#fr-cheek)" stroke="none" opacity="0"/>
+  <path id="ref-nose" d="m345 448-.4 2" stroke-width="3.2"/>
+  <g id="ref-eye-moving-left">
+    <use href="#ref-eye-white-left" fill="#fffdf5" stroke="none"/>
+    <g clip-path="url(#fr-eye-clip-left)" stroke-width="2.1"><g id="ref-iris-left"><ellipse cx="281" cy="419" rx="27" ry="29" fill="#3f7e7a"/><path d="M255 431Q280 410 307 431L304 447Q282 458 258 447Z" fill="#91c190" stroke="none"/><ellipse cx="281" cy="442" rx="16" ry="8" fill="#d5e2a7" stroke="none"/><ellipse id="ref-pupil-left" cx="281" cy="418" rx="9" ry="11" fill="#202b2d" stroke="none"/><ellipse cx="270" cy="404" rx="7.5" ry="9" fill="#fffdf6" stroke="none"/><ellipse cx="301" cy="429" rx="4.5" ry="3" fill="#fffdf6" stroke="none"/><path id="ref-gleam-left" d="M291 408q1.1 4.4 5.5 5.5q-4.4 1.1-5.5 5.5q-1.1-4.4-5.5-5.5q4.4-1.1 5.5-5.5Z" fill="#fff9cf" stroke="none" opacity="0"/></g></g>
+    <path id="ref-upper-lash-left" d="M242 412C256 378 298 375 320 411" fill="none" stroke="#382932" stroke-width="6.5"/>
+    <path id="ref-lash-left" d="M239 409l-9-8m19-4-3-8m9 3-1-6" fill="none" stroke="#382932" stroke-width="3"/>
+  </g>
+  <g id="ref-eye-moving-right">
+    <use href="#ref-eye-white-right" fill="#fffdf5" stroke="none"/>
+    <g clip-path="url(#fr-eye-clip-right)" stroke-width="2.1"><g id="ref-iris-right"><ellipse cx="419" cy="419" rx="27" ry="29" fill="#3f7e7a"/><path d="M393 431Q418 410 445 431L442 447Q420 458 396 447Z" fill="#91c190" stroke="none"/><ellipse cx="419" cy="442" rx="16" ry="8" fill="#d5e2a7" stroke="none"/><ellipse id="ref-pupil-right" cx="419" cy="418" rx="9" ry="11" fill="#202b2d" stroke="none"/><ellipse cx="408" cy="404" rx="7.5" ry="9" fill="#fffdf6" stroke="none"/><ellipse cx="439" cy="429" rx="4.5" ry="3" fill="#fffdf6" stroke="none"/><path id="ref-gleam-right" d="M429 408q1.1 4.4 5.5 5.5q-4.4 1.1-5.5 5.5q-1.1-4.4-5.5-5.5q4.4-1.1 5.5-5.5Z" fill="#fff9cf" stroke="none" opacity="0"/></g></g>
+    <path id="ref-upper-lash-right" d="M380 412C394 378 436 375 458 411" fill="none" stroke="#382932" stroke-width="6.5"/>
+    <path id="ref-lash-right" d="M461 409l9-8m-19-4 3-8m-9 3 1-6" fill="none" stroke="#382932" stroke-width="3"/>
+  </g>
+  <path id="ref-eye-icon-left" stroke="none" fill="#c56d85"/><path id="ref-eye-icon-right" stroke="none" fill="#c56d85"/>
+  <path id="ref-eye-closed-left" stroke="none" fill="#382932"/><path id="ref-eye-closed-right" stroke="none" fill="#382932"/>
+  <g id="ref-dizzy" fill="none" stroke="#382932" stroke-width="3.2" opacity="0"><path d="M281 420a4 4 0 1 1 8 0a8 8 0 1 1-16 0a12 12 0 1 1 24 0a16 16 0 1 1-32 0"/><path d="M419 420a4 4 0 1 1 8 0a8 8 0 1 1-16 0a12 12 0 1 1 24 0a16 16 0 1 1-32 0"/></g>
+  <g id="ref-brow-left"><path d="M271 353Q280 339 295 348Q306 354 309 361Q290 365 271 353Z" fill="#eae7f2" stroke-width="2.4"/><path d="M270 378Q287 372 306 383" fill="none" stroke-width="2"/></g>
+  <g id="ref-brow-right"><path d="M379 358Q385 344 400 346Q410 349 416 355Q396 366 379 358Z" fill="#eae7f2" stroke-width="2.4"/><path d="M389 383Q408 373 427 378" fill="none" stroke-width="2"/></g>
+  <g id="ref-grumpy" stroke="#b29a82" stroke-width="5" opacity="0"><path d="M337 439h15m-17 6h19m-20 6h20"/></g>
+  <g id="ref-mouth-position" transform="translate(350 485) scale(2)"><path id="ref-mouth-path" d="M-5 0Q-5 3.6 0 1.2Q5 3.6 5 0" stroke="#382932" stroke-width="1.3" fill="none"/><g id="ref-mouth-details" clip-path="url(#ref-mouth-clip)" stroke="none" opacity="0"><ellipse cx="0" cy="5" rx="6" ry="2.2" fill="#df9a9d"/><path d="M-6-1H6" stroke="#fff6e5" stroke-width="1.2"/></g></g>
+  <g id="fr-static-fringe" fill="#eae7f2">
+    <path d="M185 381Q181 292 216 245Q255 189 332 192Q401 181 455 212Q513 241 523 308Q536 390 515 469L500 495L500 474L479 505L482 484L463 494Q473 475 476 451L470 453Q475 430 472 393Q437 373 393 338Q356 308 338 277Q323 318 286 340Q260 360 232 373Q228 424 238 460L248 480L233 471L238 491Q208 472 202 445L195 455Q186 422 185 381Z"/>
+    <path d="M208 293Q197 327 200 383Q198 432 215 458Q203 401 216 337Q227 276 267 244Q225 259 208 293ZM447 224Q486 260 498 319Q507 373 500 427Q511 377 508 322Q499 255 447 224Z" fill="#c9c5d8" stroke="none"/>
+    <path d="M206 320Q216 261 264 232M231 319Q246 265 292 239M253 344Q309 308 333 266M359 214Q400 221 429 246M403 274Q448 310 478 337M487 363Q489 411 479 438M204 413Q209 442 218 453" fill="none" stroke-width="1.9"/>
+    <path d="m220 272 6-9m4-7 8-9m9-8 10-8M450 254l7 8m5 9 5 9" fill="none" stroke="#fff" stroke-width="5"/>
+    <path d="M334 192Q363 189 387 193" fill="none" stroke="#fff" stroke-width="2"/>
+  </g>
+  <g id="fr-static-jewellery">
+    <path d="M215 477Q210 480 214 491L225 493L231 484L225 477ZM501 476L495 484L501 493L514 487L511 476Z" fill="#cfb375" stroke-width="2.4"/>
+    <path d="M222 491Q204 516 214 530Q227 541 234 526Q238 515 222 491ZM503 491Q486 519 494 535Q507 545 516 529Q521 515 503 491Z" fill="#b74150"/>
+    <ellipse cx="222" cy="519" rx="5" ry="8" fill="#e78b91" stroke="none"/><ellipse cx="502" cy="524" rx="5" ry="8" fill="#e78b91" stroke="none"/>
+  </g>
+  <g id="fr-mood-effects" stroke="none">
+    <g id="ref-temper" fill="none" stroke="#bd605f" stroke-width="3.4" stroke-linecap="round" opacity="0"><path d="M457 321q7 3 9 10q3-6 9-8m-18 13q6-2 8 3m6-4q3 1 4 6"/></g>
+    <g id="ref-wet-lashes" stroke="#accfce" stroke-width="2.9" fill="none" stroke-linecap="round" opacity="0"><path d="M253 429q5 5 12 6m149 2q16 1 27-7"/></g>
+    <path id="ref-tear" d="M0-8C5-1 7 3 7 7A7 7 0 1 1-7 7C-7 3-5-1 0-8Z" fill="#9dd4de" opacity="0"/>
+    <text id="ref-zzz" x="535" y="285" font-family="system-ui,sans-serif" font-size="30" font-weight="600" fill="#8eabb2" opacity="0">z</text>
+    <text id="ref-question" x="535" y="295" font-family="system-ui,sans-serif" font-size="37" font-weight="600" fill="#d8be8b" opacity="0">?</text>
+    <g id="ref-sparkles" fill="none" stroke="#e5c77c" stroke-width="3" opacity="0"><path d="M175 310v22m-11-11h22M544 340v24m-12-12h24"/></g>
+  </g>
+</g>
+</g>
+      <g class="momo-only" id="momo-back">
+        <path d="M63 51C57 26 70 9 94 7C109 0 128 3 140 10C165 10 182 31 177 58L175 94Q165 105 152 96H89Q70 110 62 90Z" fill="#4b2932" stroke="#35202a" stroke-width="1.2"/>
+        <path d="M72 116C76 103 94 102 108 98H132C148 102 164 103 168 116Z" fill="#dda2ae" stroke="#7b4a57" stroke-width="1"/>
+        <path d="M109 90V104L120 111L131 104V90Z" fill="#f0c6b5" stroke="#b77c72" stroke-width=".7"/>
+        <path d="M106 100L120 107L112 115L101 104ZM134 100L120 107L128 115L139 104Z" fill="#faf4eb" stroke="#a9b1af" stroke-width=".7"/>
+        <path d="M117 108L104 104Q99 101 100 109L102 116L117 111ZM123 108L136 104Q141 101 140 109L138 116L123 111Z" fill="#b9475a" stroke="#752f41" stroke-width=".8"/>
+        <rect x="116" y="106" width="8" height="7" rx="2" fill="#bd5264" stroke="#752f41" stroke-width=".8"/>
+        <ellipse cx="68" cy="59" rx="6" ry="10" fill="#f4d0bc" stroke="#b77c72" stroke-width=".8"/>
+        <ellipse cx="172" cy="59" rx="6" ry="10" fill="#f4d0bc" stroke="#b77c72" stroke-width=".8"/>
+        <path d="M70 35C78 17 154 17 166 35L172 64C171 83 148 99 120 101C92 99 70 83 68 64Z" fill="#f6d4bf" stroke="#c28d7d" stroke-width=".8"/>
+        <path d="M111 80Q115 77 117 80" fill="none" stroke="#d8a38e" stroke-width=".7" stroke-linecap="round"/>
+      </g>
+      <g id="brows"><path id="brow-l" d="M47 18Q66 10 84 17"/><path id="brow-r" d="M156 17Q175 10 193 18"/></g>
+      <g class="momo-only" id="momo-brows"><path id="momo-brow-l" d="M85 39Q96 34 107 39"/><path id="momo-brow-r" d="M133 39Q144 34 155 39"/></g>
+      <ellipse id="blush-left" class="blush" cx="39" cy="91" rx="17" ry="10"/><ellipse id="blush-right" class="blush" cx="201" cy="91" rx="17" ry="10"/>
+      <g id="left-eye" transform="translate(67 61) scale(2.05)"><g class="lean l"><g class="ew"><path id="pl" class="eye"/></g></g></g>
+      <g id="right-eye" transform="translate(173 61) scale(2.05)"><g class="lean r"><g class="ew"><path id="pr" class="eye"/></g></g></g>
+      <g class="momo-only" id="momo-irises" clip-path="url(#momo-eye-clips)"><g id="iris-look">
+        <g id="momo-iris-left"><ellipse cx="98" cy="60" rx="8" ry="12.2" fill="url(#momo-iris-color)"/><ellipse cx="98" cy="58" rx="3.6" ry="7.4" fill="#342131"/><ellipse cx="94" cy="53" rx="2.8" ry="3.5" fill="#fff9f2"/><circle cx="102" cy="65" r="1.4" fill="#ffe6db"/></g>
+        <g id="momo-iris-right"><ellipse cx="142" cy="60" rx="8" ry="12.2" fill="url(#momo-iris-color)"/><ellipse cx="142" cy="58" rx="3.6" ry="7.4" fill="#342131"/><ellipse cx="138" cy="53" rx="2.8" ry="3.5" fill="#fff9f2"/><circle cx="146" cy="65" r="1.4" fill="#ffe6db"/></g>
+      </g></g>
+      <g id="mouth-position" transform="translate(120 99) scale(1.12)"><path id="pm" class="mouth"/></g>
+      <path id="tear" d="M0,-5C3,-1 4,1 4,3a4,4 0 1,1-8,0C-4,1-3,-1 0,-5Z"/>
+      <text id="zz" x="196" y="23">z</text><text id="q" x="203" y="31">?</text>
+      <g id="sparkles"><path d="M23 23v10m-5-5h10M216 76v9m-4.5-4.5h9"/></g>
+      <g id="spirals"><path d="M67 61m0 0a3 3 0 1 1 6 0a6 6 0 1 1-12 0a9 9 0 1 1 18 0a12 12 0 1 1-24 0"/><path d="M173 61m0 0a3 3 0 1 1 6 0a6 6 0 1 1-12 0a9 9 0 1 1 18 0a12 12 0 1 1-24 0"/></g>
+      <g class="momo-only" id="momo-hair">
+        <path d="M66 45C61 25 73 9 94 7C108 0 128 4 140 10C158 12 170 25 173 43L166 50C162 33 151 28 140 23C135 41 120 48 106 53L111 39C100 49 88 52 77 50L74 84C70 72 68 59 66 45Z" fill="#713d44" stroke="#39242c" stroke-width="1.2" stroke-linejoin="round"/>
+        <path d="M78 36C73 59 74 85 88 101C72 97 61 88 62 61Q62 38 78 25Z" fill="#68353f" stroke="#39242c" stroke-width="1"/>
+        <path d="M158 26C175 39 178 70 165 92L159 89C167 70 168 48 158 26Z" fill="#68353f" stroke="#39242c" stroke-width="1"/>
+        <path d="M73 34Q85 13 111 13M86 35Q112 28 125 13M112 36Q125 25 130 17M144 17Q158 22 164 34M69 55Q66 77 77 90" fill="none" stroke="#9a6260" stroke-width="1.6" stroke-linecap="round" opacity=".7"/>
+        <path d="M110 8Q112-1 124 3Q130 4 135 9" fill="none" stroke="#713d44" stroke-width="2" stroke-linecap="round"/>
+      </g>
+      <g class="momo-only" id="momo-earrings">
+        <g id="earring-left"><circle cx="66" cy="64" r="1.7" fill="#a1cfaf" stroke="#476756" stroke-width=".6"/><ellipse cx="64" cy="79" rx="3.9" ry="11" transform="rotate(9 64 79)" fill="#78b99c" stroke="#3d6457" stroke-width=".8"/><path d="M63 71Q61 78 63 85" fill="none" stroke="#b3dec3" stroke-width=".85"/></g>
+        <g id="earring-right"><circle cx="174" cy="64" r="1.7" fill="#a1cfaf" stroke="#476756" stroke-width=".6"/><ellipse cx="177" cy="79" rx="3.9" ry="11" transform="rotate(-13 177 79)" fill="#78b99c" stroke="#3d6457" stroke-width=".8"/><path d="M175 71Q174 79 177 86" fill="none" stroke="#b3dec3" stroke-width=".85"/></g>
+      </g>
+    </g></g></g>
+    <ellipse id="ring" cx="120" cy="60" rx="103" ry="48"/>
+  </svg>
+  <div id="cap" aria-live="polite"><div id="his"></div><div id="her"></div></div>
+  <div id="listen-label" role="status" aria-hidden="true">I’m listening</div>
+  <i id="dot" title="Checking Moo" role="img" aria-label="Checking Moo"></i>
+</main>
+<aside id="side" hidden aria-label="Today’s log and to-do list">
+  <header id="side-head">
+    <div id="side-tabs" role="tablist"><button id="side-tab-log" type="button" role="tab" aria-selected="true">Log</button><button id="side-tab-todo" type="button" role="tab" aria-selected="false">To-do</button></div>
+    <span id="todo-count"></span>
+    <button id="side-close" type="button" aria-label="Back to her face">×</button>
+  </header>
+  <section id="side-log">
+    <div id="log-sum"></div>
+    <div id="log-add" aria-label="Add to today’s log">
+      <button id="log-add-sleep" type="button">Sleep</button><button id="log-add-meal" type="button">Food</button><button id="log-add-water" type="button">+ Water</button><button id="log-add-weight" type="button">Weight</button><button id="log-add-workout" type="button">Workout</button><button id="log-add-note" type="button">Note</button>
+    </div>
+    <form id="log-form" hidden autocomplete="off">
+      <span class="field" data-for="sleep"><label for="log-bed">Slept at</label><input id="log-bed" type="time"><label for="log-wake">Woke at</label><input id="log-wake" type="time"></span>
+      <span class="field" data-for="meal"><input id="log-food" type="text" maxlength="600" placeholder="What you ate: 2 roti, dal, 1 glass milk" aria-label="What you ate" enterkeyhint="done"></span>
+      <span class="field" data-for="weight"><input id="log-kg" type="number" inputmode="decimal" step="0.1" min="30" max="250" placeholder="kg" aria-label="Weight in kg" enterkeyhint="done"></span>
+      <span class="field" data-for="workout"><input id="log-workout" type="text" maxlength="600" placeholder="What you did" aria-label="What you did" enterkeyhint="done"><input id="log-min" type="number" inputmode="numeric" min="1" max="600" placeholder="min" aria-label="Minutes"></span>
+      <span class="field" data-for="note"><input id="log-note-text" type="text" maxlength="600" placeholder="A note for today" aria-label="A note for today" enterkeyhint="done"></span>
+      <button id="log-save" type="submit">Save</button>
+    </form>
+    <ul id="log-list" aria-label="Today’s entries"></ul>
+  </section>
+  <section id="side-todo" hidden>
+    <div id="todo-filters" aria-label="Which tasks">
+      <button id="todo-filter-all" type="button">All</button><button id="todo-filter-open" type="button">Open</button><button id="todo-filter-today" type="button">Today</button><button id="todo-filter-pulse" type="button">Pulse</button><button id="todo-filter-done" type="button">Done</button>
+    </div>
+    <form id="todo-add" autocomplete="off"><input id="todo-new" type="text" maxlength="200" placeholder="Add a task" aria-label="Add a task" enterkeyhint="done"><button type="submit">Add</button></form>
+    <ul id="todo-list" aria-label="Tasks"></ul>
+  </section>
+  <p id="side-note" role="status"></p>
+</aside>
+<div id="controls">
+  <button id="wake-button" class="quiet-button" aria-label="Set up Momo wake phrase"><span id="wake-led"></span><span id="wake-label">Teach “Momo”</span></button>
+  <button id="talk-button" class="quiet-button" aria-label="Hold microphone to talk" title="Hold to talk"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="2" width="8" height="13" rx="4"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg><span>Hold to talk</span></button>
+  <span id="corner-buttons"><button id="side-button" class="quiet-button" aria-label="Show the log and to-do list" title="Log and to-do list"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6.5 1.6 1.6L8.4 5M4 13l1.6 1.6L8.4 11.6M4.4 18.5h3M12 6.5h8M12 13h8M12 18.5h8"/></svg></button>
+  <button id="settings-button" class="quiet-button" aria-label="Moo preferences" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m9 3 1 2h4l1-2 3 2-.3 2.2 2 3L22 11v3l-2.3.8-2 3L18 20l-3 2-1-2h-4l-1 2-3-2 .3-2.2-2-3L2 14v-3l2.3-.8 2-3L6 5Z"/><circle cx="12" cy="12.5" r="3.2"/></svg></button></span>
+</div>
+<dialog id="preferences" aria-labelledby="preferences-title">
+  <form method="dialog"><button class="close" aria-label="Close preferences">×</button></form>
+  <p class="eyebrow">A LITTLE MORE MOO</p><h1 id="preferences-title">Make yourself at home.</h1>
+  <label class="setting">Her face<select id="style-select"><option value="frieren">Frieren · original artwork</option><option value="signature">Signature · luminous eyes</option><option value="photo">Photo · Momo, her real look</option></select></label>
+  <label class="setting">Reply voice<select id="voice-provider"><option value="elevenlabs">My ElevenLabs voice</option><option value="local">Local · voice1</option></select></label>
+  <label class="setting">Keep screen active all the time<input type="checkbox" id="always-active"></label>
+  <label class="setting">Framing<select id="framing-select"><option value="closeup">Face and shoulders</option><option value="full">Full character</option></select></label>
+  <p class="footnote">Pull a cheek gently, rub her chin, pat or stroke her head, or boop her nose. Three gentle head pats are praise.</p>
+  <label class="setting">Quieter movements<input type="checkbox" id="motion-toggle"></label>
+  <label class="setting" id="presence-setting"><span>Stay awake while I’m here <small id="presence-status">Use the front camera on this phone. Nothing is saved or uploaded.</small></span><input type="checkbox" id="presence-toggle"></label>
+  <p class="footnote">She rests after five quiet minutes away. Hindi and English voice turns stay separate from chats.</p>
+  <div class="setting"><span>Wake phrase <small>Local matching. Only an awake turn is sent to Moo.</small></span><button id="wake-toggle" type="button">Enable Momo</button></div>
+  <div class="setting"><span>Voice examples <small>Three sound fingerprints, stored on this device.</small></span><button id="retrain" type="button">Teach again</button></div>
+  <button id="forget-voice" class="text-button" type="button">Forget my voice examples</button>
+  <p class="footnote">Say “Momo”, wait for the blue dot, then speak. She stops after your sentence. Hold the mic button to talk. Touching her face is just for gestures.</p>
+</dialog>
+<dialog id="teach" aria-labelledby="teach-title">
+  <button id="teach-close" class="close" aria-label="Close Momo setup">×</button>
+  <p class="eyebrow">JUST BETWEEN US</p><h1 id="teach-title">Teach me “Momo”.</h1>
+  <p id="teach-copy">Say just “Momo” three times, one take at a time. These sound examples stay on this device; no recording is saved or sent.</p>
+  <div id="takes" aria-label="0 of 3 voice examples"><i></i><i></i><i></i></div>
+  <p id="teach-status" role="status">Find a quiet moment, then tap below.</p>
+  <button id="take-button" class="primary" type="button">Record first Momo</button>
+  <p class="footnote">This learns your particular voice. Background speech or a TV can still confuse it; mute Momo whenever you prefer.</p>
+</dialog>
+</body>
+</html>

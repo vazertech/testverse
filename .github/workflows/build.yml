@@ -1,0 +1,53 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "The Mac to build on: macos-26-intel when GitHub has no Apple-silicon Mac free (same image, same Xcode 26.6)"
+        type: choice
+        options: [macos-26, macos-26-intel]
+        default: macos-26
+permissions:
+  contents: write
+jobs:
+  ipa:
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Build (unsigned; SideStore/AltStore signs it on the phone)
+        run: >
+          xcodebuild -project Moo.xcodeproj -scheme Moo -configuration Release
+          -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Pack IPAs (ad-hoc signed; Moo.ipa with the HealthKit entitlement, Moo-nohealth.ipa without it)
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Moo.app Payload/
+          test -d Payload/Moo.app/PlugIns/MooWidget.appex
+          codesign --force --sign - --timestamp=none --entitlements sign/MooWidget.entitlements Payload/Moo.app/PlugIns/MooWidget.appex
+          codesign --force --sign - --timestamp=none --entitlements sign/Moo-nohealth.entitlements Payload/Moo.app
+          zip -qry Moo-nohealth.ipa Payload
+          codesign --force --sign - --timestamp=none --entitlements sign/Moo.entitlements Payload/Moo.app
+          codesign -d --entitlements - Payload/Moo.app
+          codesign -d --entitlements - Payload/Moo.app/PlugIns/MooWidget.appex
+          zip -qry Moo.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Moo-ipa
+          path: |
+            Moo.ipa
+            Moo-nohealth.ipa
+          retention-days: 14
+      - name: Release "latest" (Moo.ipa as a plain download)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest >/dev/null 2>&1 ||             gh release create latest --title "Moo for iPhone (latest build)" --notes "first build" --target "$GITHUB_SHA"
+          gh release upload latest Moo.ipa Moo-nohealth.ipa --clobber
+          gh release edit latest --notes "Moo.ipa built from ${GITHUB_SHA::7} (run $GITHUB_RUN_NUMBER, $(date -u +%F)). Install it with iloader (Import IPA) or SideStore. If installing it fails over Apple Health, use Moo-nohealth.ipa (steps and walking from the step counter only)."

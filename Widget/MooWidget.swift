@@ -1,0 +1,145 @@
+import AppIntents
+import Charts
+import SwiftUI
+import WidgetKit
+
+private actor Fetcher {
+    static let shared = Fetcher()
+    private var job: Task<Board, Never>?
+
+    func board() async -> Board {
+        if let j = job { return await j.value }
+        let b = Board.saved()
+        guard b.tried.map({ Date().timeIntervalSince($0) > 600 }) ?? true else { return b }
+        let j = Task { () -> Board in
+            let n = await Board.fetch(origin: MooGroup.address, cookie: MooGroup.cookie)
+            n.save()
+            return n
+        }
+        job = j
+        let n = await j.value
+        job = nil
+        return n
+    }
+}
+
+struct MooProvider: TimelineProvider {
+    func placeholder(in context: Context) -> MooEntry { MooEntry(date: Date(), board: .sample, linked: true, game: .sample) }
+
+    func getSnapshot(in context: Context, completion: @escaping (MooEntry) -> Void) {
+        let b = Board.saved()
+        var e = MooEntry(date: Date(), board: b.isEmpty && b.todo == nil && context.isPreview ? .sample : b,
+                         linked: MooGroup.defaults != nil)
+        if context.isPreview && e.game == nil { e.game = .sample }
+        completion(e)
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<MooEntry>) -> Void) {
+        Task {
+            let b = await Fetcher.shared.board()
+            completion(Timeline(entries: MooProvider.entries(b, ring: .screen), policy: .after(Date().addingTimeInterval(15 * 60))))
+        }
+    }
+
+    static func entries(_ b: Board, ring: RingKind) -> [MooEntry] {
+        let now = Date()
+        return (0..<4).map {
+            MooEntry(date: now.addingTimeInterval(Double($0) * 15 * 60), board: b, linked: MooGroup.defaults != nil, ring: ring)
+        }
+    }
+}
+
+enum RingChoice: String, AppEnum {
+    case screen, work, diet
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Ring"
+    static let caseDisplayRepresentations: [RingChoice: DisplayRepresentation] = [
+        .screen: "Screen time", .work: "Work done", .diet: "Diet"
+    ]
+
+    var kind: RingKind { RingKind(rawValue: rawValue) ?? .screen }
+}
+
+struct RingIntent: WidgetConfigurationIntent {
+    static var title: LocalizedStringResource { "Moo ring" }
+    static var description: IntentDescription { "Pick what the ring shows." }
+
+    @Parameter(title: "Show", default: .screen)
+    var ring: RingChoice
+}
+
+struct RingProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> MooEntry { MooEntry(date: Date(), board: .sample, linked: true, game: .sample) }
+
+    func snapshot(for configuration: RingIntent, in context: Context) async -> MooEntry {
+        let b = Board.saved()
+        return MooEntry(date: Date(), board: b.isEmpty && b.todo == nil && context.isPreview ? .sample : b,
+                        linked: MooGroup.defaults != nil, ring: configuration.ring.kind)
+    }
+
+    func timeline(for configuration: RingIntent, in context: Context) async -> Timeline<MooEntry> {
+        let b = await Fetcher.shared.board()
+        return Timeline(entries: MooProvider.entries(b, ring: configuration.ring.kind), policy: .after(Date().addingTimeInterval(15 * 60)))
+    }
+}
+
+private struct Sized<V: View>: View {
+    @Environment(\.widgetFamily) private var family
+    let make: (WidgetFamily) -> V
+    var body: some View { make(family) }
+}
+
+struct MooStats: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "MooStats", provider: MooProvider()) { e in
+            Sized { StatsView(entry: e, family: $0) }.containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
+        }
+        .configurationDisplayName("Moo today")
+        .description("Screen time by app, work done and diet as three rings. On the Lock Screen: tasks, time spent and a + for a new to-do.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular, .accessoryInline])
+    }
+}
+
+struct MooTodo: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "MooTodo", provider: MooProvider()) { e in
+            Sized { TodoView(entry: e, family: $0) }.containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
+        }
+        .configurationDisplayName("Pulse to-do")
+        .description("Today's List and your open Pulse to-dos, with their due days.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryInline])
+    }
+}
+
+struct MooGym: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "MooGym", provider: MooProvider()) { e in
+            Sized { GymView(entry: e, family: $0) }.containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
+        }
+        .configurationDisplayName("Moo gym")
+        .description("Your gym level, streak and today's session.")
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
+    }
+}
+
+struct MooRing: Widget {
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: "MooRing", intent: RingIntent.self, provider: RingProvider()) { e in
+            RingCard(entry: e, kind: e.ring).containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
+        }
+        .configurationDisplayName("Moo ring")
+        .description("One ring: screen time by app, work done, or diet. Edit the widget to pick.")
+        .supportedFamilies([.systemSmall])
+    }
+}
+
+@main
+struct MooWidgets: WidgetBundle {
+    var body: some Widget {
+        MooStats()
+        MooTodo()
+        MooGym()
+        MooRing()
+        TimerLiveActivity()
+    }
+}

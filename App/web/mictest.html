@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mic test</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fff; --fg:#111; --mute:#666; --ok:#1a7f37; --bad:#c62828; --line:#ddd; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111; --fg:#eee; --mute:#999; --ok:#4cc26a; --bad:#ff6b6b; --line:#333; } }
+  body { margin:0; padding:calc(env(safe-area-inset-top) + 16px) 16px 32px; background:var(--bg); color:var(--fg);
+         font:16px/1.4 -apple-system, system-ui, sans-serif; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .mute { color:var(--mute); font-size:14px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin:14px 0; }
+  button { font:inherit; padding:10px 14px; border-radius:10px; border:1px solid var(--line); background:transparent; color:inherit; }
+  button.on { border-color:var(--fg); font-weight:600; }
+  ul { list-style:none; padding:0; margin:0; }
+  li { padding:6px 0; border-bottom:1px solid var(--line); }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  #meter { height:14px; border-radius:7px; background:var(--line); overflow:hidden; margin:10px 0; }
+  #bar { height:100%; width:0; background:var(--ok); transition:width .08s; }
+</style>
+</head>
+<body>
+<h1>Moo · mic test</h1>
+<div class="mute">Build 0.1. Try each way below, press <b>Test mic</b>, speak for 3 seconds, then send me a screenshot.</div>
+
+<div class="row" id="ways">
+  <button data-way="scheme">moo://</button>
+  <button data-way="file">file://</button>
+  <button data-way="local">127.0.0.1</button>
+</div>
+
+<ul id="facts"></ul>
+<div class="row">
+  <button id="mic">Test mic</button>
+  <button id="beep">Test speaker</button>
+</div>
+<div id="meter"><div id="bar"></div></div>
+<ul id="log"></ul>
+<audio id="back" controls playsinline style="width:100%;margin-top:10px;display:none"></audio>
+
+<script>
+const $ = id => document.getElementById(id);
+const way = location.protocol === "moo:" ? "scheme" : location.protocol === "file:" ? "file" : "local";
+document.querySelectorAll("#ways button").forEach(b => {
+  b.classList.toggle("on", b.dataset.way === way);
+  b.onclick = () => window.webkit?.messageHandlers?.shell?.postMessage("open:" + b.dataset.way);
+});
+function line(where, ok, text) {
+  const li = document.createElement("li");
+  li.innerHTML = `<span class="${ok ? "ok" : "bad"}">${ok ? "✓" : "✗"}</span> `;
+  li.append(text);
+  $(where).append(li);
+}
+line("facts", true, "Page: " + location.href);
+line("facts", window.isSecureContext, "Secure context: " + window.isSecureContext);
+line("facts", !!navigator.mediaDevices?.getUserMedia, "getUserMedia available: " + !!navigator.mediaDevices?.getUserMedia);
+line("facts", typeof MediaRecorder !== "undefined", "MediaRecorder: " + (typeof MediaRecorder !== "undefined"));
+line("facts", !!window.webkit?.messageHandlers?.shell, "Native bridge: " + !!window.webkit?.messageHandlers?.shell);
+line("facts", "serviceWorker" in navigator, "Service worker API: " + ("serviceWorker" in navigator));
+
+$("beep").onclick = () => {
+  try {
+    const ac = new AudioContext(), o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = 660; g.gain.value = 0.15; o.connect(g).connect(ac.destination);
+    o.start(); o.stop(ac.currentTime + 0.4);
+    line("log", true, "Speaker: beep played (you should hear it)");
+  } catch (e) { line("log", false, "Speaker: " + e.name + " " + e.message); }
+};
+
+$("mic").onclick = async () => {
+  $("log").textContent = "";
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    line("log", true, "Mic opened: " + stream.getAudioTracks()[0].label);
+  } catch (e) { line("log", false, "Mic: " + e.name + " " + e.message); return; }
+  const ac = new AudioContext(), an = ac.createAnalyser();
+  ac.createMediaStreamSource(stream).connect(an);
+  const buf = new Uint8Array(an.fftSize);
+  let peak = 0, run = true;
+  (function tick() {
+    if (!run) return;
+    an.getByteTimeDomainData(buf);
+    let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128));
+    peak = Math.max(peak, m); $("bar").style.width = Math.min(100, m / 1.28) + "%";
+    requestAnimationFrame(tick);
+  })();
+  let chunks = [], rec;
+  try { rec = new MediaRecorder(stream); rec.ondataavailable = e => chunks.push(e.data); rec.start(); }
+  catch (e) { line("log", false, "Recorder: " + e.name + " " + e.message); }
+  await new Promise(r => setTimeout(r, 3000));
+  run = false; $("bar").style.width = "0";
+  line("log", peak > 6, "Heard sound: peak level " + peak + (peak > 6 ? "" : " (silence: did you speak?)"));
+  if (rec) {
+    await new Promise(r => { rec.onstop = r; rec.stop(); });
+    const blob = new Blob(chunks, { type: rec.mimeType });
+    line("log", blob.size > 1000, "Recorded " + Math.round(blob.size / 1024) + " KB (" + rec.mimeType + ")");
+    const a = $("back"); a.src = URL.createObjectURL(blob); a.style.display = "block";
+    a.play().then(() => line("log", true, "Playing it back"), e => line("log", false, "Playback: " + e.name));
+  }
+  stream.getTracks().forEach(t => t.stop());
+  ac.close();
+};
+</script>
+</body>
+</html>

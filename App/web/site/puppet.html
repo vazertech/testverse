@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Moo puppet (demo)</title>
+<style>
+  :root {
+    --bg: #FFFFFF; --side: #FAF9F7; --ink: #1F1E1B; --muted: #8B867D; --line: #EBE8E2; --hover: #F3F1EC;
+    --accent: #C96442; --accent-ink: #FFFFFF; --accent-soft: #F7E9E2;
+    --shadow: 0 1px 2px rgba(31, 30, 27, .04), 0 6px 24px rgba(31, 30, 27, .06);
+    --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1F1E1C; --side: #1A1917; --ink: #ECE9E3; --muted: #9A958B; --line: #2E2C29; --hover: #2A2825;
+      --accent: #D97757; --accent-soft: #3A2A23; --shadow: 0 1px 2px rgba(0,0,0,.2), 0 6px 24px rgba(0,0,0,.25); color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--side); color: var(--ink); font: 14px/1.45 var(--sans); }
+  header { display: flex; align-items: baseline; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--bg); }
+  header h1 { font-size: 16px; font-weight: 600; margin: 0; }
+  header .note { color: var(--muted); font-size: 12.5px; }
+  main { display: grid; grid-template-columns: minmax(280px, 460px) minmax(300px, 1fr); gap: 20px; padding: 20px; max-width: 1180px; margin: 0 auto; }
+  .stage { position: sticky; top: 16px; align-self: start; }
+  .card { background: var(--bg); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+  #puppet { display: block; width: 100%; aspect-ratio: 3 / 4; border-radius: 18px; background: radial-gradient(120% 90% at 50% 30%, #3a3f4a, #16181d); touch-action: manipulation; cursor: pointer; }
+  .status { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 4px 0; color: var(--muted); font-size: 12.5px; }
+  .status b { color: var(--ink); font-weight: 600; }
+  .panel { padding: 6px 18px 18px; }
+  section { padding: 14px 0 6px; border-bottom: 1px solid var(--line); }
+  section:last-child { border-bottom: 0; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+  button, select, input[type=time] { font: inherit; font-size: 13px; color: var(--ink); background: var(--hover); border: 1px solid var(--line);
+    border-radius: 999px; padding: 5px 11px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .faces button { border-radius: 10px; padding: 4px 8px; font-size: 12px; }
+  .faces button small { color: var(--muted); margin-right: 4px; }
+  .faces button.on small { color: inherit; opacity: .8; }
+  label { display: inline-flex; gap: 6px; align-items: center; color: var(--ink); font-size: 13px; }
+  .hint { color: var(--muted); font-size: 12px; margin: 2px 0 8px; }
+  input[type=file] { font-size: 12px; max-width: 240px; }
+  @media (max-width: 760px) {
+    main { grid-template-columns: 1fr; padding: 12px; }
+    .stage { position: static; }
+  }
+</style>
+</head>
+<body>
+<header><h1>Moo puppet</h1><span class="note">demo: baked photo puppet, canvas only, no GPU</span></header>
+<main>
+  <div class="stage">
+    <canvas id="puppet" class="card" aria-label="Moo"></canvas>
+    <div class="status" id="status">loading…</div>
+  </div>
+  <div class="card panel">
+    <section>
+      <h2>Look and time</h2>
+      <div class="row">
+        <button id="clock" class="on">Follow the clock</button>
+        <input type="time" id="time" step="300">
+        <select id="look"></select>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="rain"> rain</label>
+        <label><input type="checkbox" id="festival"> festival</label>
+        <select id="filter">
+          <option value="slot">filter: the slot's own</option><option value="none">filter: none</option>
+        </select>
+        <select id="framing"><option value="bust">bust</option><option value="face">face</option><option value="full">full frame</option></select>
+        <select id="turn"><option value="blinktween">turn: in-betweens inside a blink</option><option value="blink">turn: cut inside a blink</option><option value="tween">turn: in-between frames</option></select>
+      </div>
+    </section>
+    <section>
+      <h2>Talk</h2>
+      <div class="row">
+        <button id="sim" class="primary">Talk (simulated)</button>
+        <button id="mic">Drive from mic</button>
+        <input type="file" id="file" accept="audio/*">
+        <audio id="audio" controls hidden></audio>
+      </div>
+      <p class="hint">Amplitude fallback: loudness picks closed / slight / open, the spectrum picks aa, ee or o. Rhubarb shapes can feed the same call later.</p>
+    </section>
+    <section>
+      <h2>Mood (Moo's tags)</h2>
+      <div class="row" id="moods"></div>
+    </section>
+    <section>
+      <h2>Desk moods (as the phone shows them; talk to see her keep the mood)</h2>
+      <div class="row" id="desk"></div>
+    </section>
+    <section>
+      <h2>Expression</h2>
+      <div class="row faces" id="faces"></div>
+    </section>
+    <section>
+      <h2>Moments and overlays</h2>
+      <div class="row" id="moments"></div>
+      <div class="row" id="overlays"></div>
+      <div class="row"><label><input type="checkbox" id="auto"> overlays with expressions</label></div>
+      <p class="hint">Tap her head, cheek, nose, chin or mouth for a touch moment.</p>
+    </section>
+  </div>
+</main>
+<script type="module" src="puppet-demo.js?v=27"></script>
+</body>
+</html>

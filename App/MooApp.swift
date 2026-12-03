@@ -1,0 +1,1138 @@
+import Network
+import SwiftUI
+import UserNotifications
+import WebKit
+import WidgetKit
+
+@main
+struct MooApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    init() {
+        Background.register()
+        _ = Places.shared
+        UNUserNotificationCenter.current().delegate = NoticeTaps.shared
+    }
+    var body: some Scene { WindowGroup { Root() } }
+}
+
+final class NoticeTaps: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = NoticeTaps()
+
+    func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let chat = n.request.content.userInfo["chat"] is String
+        let tool = n.request.identifier.hasPrefix("tools.")
+        Task { @MainActor in
+            let tab = MooLink.shared.tab
+            if chat && tab == "moo" { done([]); return }
+            if tool && tab == "tools" { done([.sound, .list]); return }
+            done([.banner, .list, .sound])
+        }
+    }
+
+    func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse,
+                                withCompletionHandler done: @escaping () -> Void) {
+        let info = r.notification.request.content.userInfo
+        let chat = info["chat"] as? String, gym = info["gym"] as? String, open = info["open"] as? String
+        Task { @MainActor in
+            if let o = open { MooRoute.open(o); done(); return }
+            if chat != nil || gym != nil { TabState.shared.pc = false }
+            if let id = chat {
+                MooLink.shared.openChat = id
+                MooLink.shared.tab = "moo"
+                NotificationCenter.default.post(name: .mooOpenChat, object: nil)
+            } else if gym != nil {
+                GymStart.open()
+            }
+            done()
+        }
+    }
+}
+
+@MainActor
+final class TabState: ObservableObject {
+    static let shared = TabState()
+    @Published var tab = "chats"
+    @Published var pc = false
+    @Published var bar = true
+    @Published var inCall = false
+    @Published var story = false
+    @Published var gymFull = false
+    @Published var tool: String?
+    @Published var pulse = false
+    @Published var money = false
+    @Published var chats = ""
+    @Published var updates = ""
+    @Published var me: UIImage? = UserDefaults.standard.data(forKey: "moo.me").flatMap(UIImage.init(data:))
+    weak var web: WKWebView?
+    static let logo = UIImage(contentsOfFile: Bundled.root.appendingPathComponent("site/icon-180.png").path)
+
+    var lit: String { pc ? "you" : money ? "money" : tab }
+
+    func select(_ key: String) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        if pulse {
+            withAnimation(.snappy(duration: 0.25)) { pulse = false }
+            if key == "chats" && lit == "chats" { return }
+        }
+        if key == lit && !pc && key != "money" {
+            web?.evaluateJavaScript("""
+            if (window.MooUI && window.MooUI.tab) window.MooUI.tab('\(key)');
+            ["uiPage", "chatList"].forEach(id => { const e = document.getElementById(id); if (e && e.offsetParent) e.scrollTo({ top: 0, behavior: "smooth" }); })
+            """)
+            return
+        }
+        withAnimation(.snappy(duration: 0.25)) { pc = key == "pc"; money = key == "money" }
+        if key == "pc" || key == "money" { return }
+        tab = key
+        web?.evaluateJavaScript("window.MooUI && window.MooUI.tab && window.MooUI.tab('\(key)')")
+        if key == "you" { tellMoney() }
+        if key == "updates" { tellDeadlines() }
+        if key == "health" { tellGoal() }
+    }
+
+    func tellGoal() {
+        let store = BodyStore.shared
+        if store.loadedAt.map({ Date().timeIntervalSince($0) > 600 }) ?? true {
+            Task { await store.load(); self.sendGoal() }
+        }
+        sendGoal()
+    }
+
+    private func sendGoal() {
+        let d: [String: Any] = BodyStore.shared.estimate?.forPage ?? [:]
+        guard let data = try? JSONSerialization.data(withJSONObject: d), let json = String(data: data, encoding: .utf8) else { return }
+        web?.evaluateJavaScript("window.__mooGoal = \(json); dispatchEvent(new Event('moo:goal'))")
+    }
+
+    func tellDeadlines() {
+        guard let data = try? JSONSerialization.data(withJSONObject: Deadlines.shared.forPage),
+              let json = String(data: data, encoding: .utf8) else { return }
+        web?.evaluateJavaScript("window.__mooDeadlines = \(json); dispatchEvent(new Event('moo:deadlines'))")
+        Task { await Deadlines.shared.sync() }
+    }
+
+    func tellMoney() {
+        let st = MoneyStats(book: MoneyStore.shared.book, month: Date())
+        let link = MooLink.shared
+        let d: [String: Any] = ["spent": st.spent, "earned": st.earned, "budget": st.budget, "count": st.outs.count,
+                                "pc": link.paired && link.status != nil ? (link.on ? "on" : "off") : "",
+                                "top": st.slices.first.map { MoneyKind.of($0.id).name } ?? "",
+                                "here": Here.shared.forPage,
+                                "month": Date().formatted(.dateTime.month(.wide))]
+        guard let data = try? JSONSerialization.data(withJSONObject: d), let json = String(data: data, encoding: .utf8) else { return }
+        web?.evaluateJavaScript("window.__mooMoney = \(json); dispatchEvent(new Event('moo:money'))")
+        if tab == "you" { Here.shared.refresh() }
+    }
+
+    func take(_ d: [String: Any]) {
+        if let t = d["tabs"] as? [String: Any] {
+            let was = tab
+            if let k = t["tab"] as? String, !k.isEmpty { tab = k }
+            if tab == "you" { tellMoney() }
+            if tab == "updates" && was != "updates" { tellDeadlines() }
+            if (tab == "gym" || tab == "health") && was != tab { tellGoal() }
+            bar = (t["bar"] as? Bool) ?? bar
+            if pulse && (tab != "chats" || !bar) { pulse = false }
+            chats = (t["chats"] as? String) ?? ""
+            updates = PulseStore.shared.badge ?? ((t["updates"] as? String) ?? "")
+        }
+        if let c = d["call"] as? Bool { inCall = c; if c { pc = false } }
+        if let s = d["me"] as? String {
+            if let i = s.range(of: "base64,"), let data = Data(base64Encoded: String(s[i.upperBound...])),
+               let img = UIImage(data: data) {
+                me = img
+                UserDefaults.standard.set(data, forKey: "moo.me")
+            } else {
+                me = nil
+                UserDefaults.standard.removeObject(forKey: "moo.me")
+            }
+        }
+    }
+}
+
+struct Root: View {
+    @ObservedObject private var link = MooLink.shared
+    @ObservedObject private var bar = TabState.shared
+    @ObservedObject private var pulse = PulseStore.shared
+    @ObservedObject private var look = Look.shared
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var scheme
+    @State private var keyboard = false
+    @State private var openedOff = false
+
+    private var showBar: Bool { bar.bar && !bar.inCall && !bar.story && !bar.gymFull && !keyboard }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            window
+            if showBar { MooTabBar(state: bar) }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .tint(bar.lit == "money" ? Color.primary : look.accent(for: bar.lit).color)
+        .onChange(of: bar.lit) { _, _ in look.push() }
+        .sheet(isPresented: cover("pc")) { PCView().presentationDragIndicator(.visible) }
+        .sheet(isPresented: cover("setup")) { SetupView().presentationDragIndicator(.visible) }
+        .sheet(isPresented: cover("tools")) { ToolsHub(start: bar.tool).presentationDragIndicator(.visible) }
+        .sheet(isPresented: cover("widgets")) { WidgetsView().presentationDragIndicator(.visible) }
+        .sheet(isPresented: cover("body")) { BodyView().presentationDragIndicator(.visible) }
+        .sheet(isPresented: cover("goal")) { GoalPlanSheet().presentationDragIndicator(.visible) }
+        .sheet(isPresented: cover("here")) { HereSheet().presentationDragIndicator(.visible) }
+        .sheet(isPresented: cover("deadlines")) { DeadlinesView().presentationDragIndicator(.visible) }
+        .fullScreenCover(isPresented: cover("video")) { VideoCall() }
+        .fullScreenCover(isPresented: cover("gymstart")) { GymStartView() }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
+        .onChange(of: phase) { _, p in
+            if p == .active { link.start() } else { link.stop() }
+            if p == .active { PulseStore.shared.start() } else { PulseStore.shared.stop() }
+            if p == .background { Background.schedule() }
+            if p == .active { GymStart.cameToFront() }
+            if p == .active { LiveTimer.sweep() }
+        }
+        .onChange(of: bar.inCall) { _, c in
+            if !c { GymStart.cameToFront() }
+        }
+        .onChange(of: link.tab) { _, t in
+            if t == "moo" { GymStart.cameToFront() }
+        }
+        .onChange(of: link.status?.on) { _, on in
+            if on == false && !openedOff && link.paired && !bar.inCall { openedOff = true; bar.pc = true }
+            if on == true { openedOff = true }
+        }
+        .onAppear {
+            if !link.paired && link.tab == "moo" { link.tab = "setup" }
+            link.start()
+            PulseStore.shared.start()
+            LiveTimer.sweep()
+            UIApplication.shared.shortcutItems = QuickActions.items
+            if let p = QuickActions.pending {
+                QuickActions.pending = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { QuickActions.run(p) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { GymStart.cameToFront() }
+        }
+        .onOpenURL { open($0) }
+        .sheet(item: $pulse.editing) { TodoSheet(draft: $0) }
+        .fullScreenCover(item: $pulse.story) { StoryView(open: $0) }
+    }
+
+    private func open(_ url: URL) { MooRoute.open(url) }
+
+    private var content: some View {
+        ZStack {
+            VStack(spacing: 0) {
+                AwayBanner()
+                WebPage(path: "/")
+                    .ignoresSafeArea(.container, edges: edges)
+            }
+            if bar.pulse && bar.tab == "chats" && !bar.pc && !bar.inCall { PulseView().transition(.opacity) }
+            if bar.pc && !bar.inCall { PCView(inTab: true).transition(.opacity) }
+            if bar.money && !bar.pc && !bar.inCall { NavigationStack { MoneyTool(inTab: true) }.transition(.opacity) }
+        }
+    }
+
+    private var blackTop: Bool { !bar.inCall }
+
+    private var window: some View {
+        let r: CGFloat = showBar ? 32 : 0
+        let t: CGFloat = blackTop ? 24 : 0
+        let shape = UnevenRoundedRectangle(topLeadingRadius: t, bottomLeadingRadius: r, bottomTrailingRadius: r,
+                                           topTrailingRadius: t, style: .continuous)
+        return content
+            .background(Color(uiColor: .systemBackground))
+            .mask { shape.padding(.top, blackTop ? 0 : -600).padding(.bottom, showBar ? 0 : -200) }
+            .overlay {
+                if showBar && scheme == .dark {
+                    shape.stroke(Color.white.opacity(0.16), lineWidth: 1)
+                        .mask(VStack(spacing: 0) { Spacer(minLength: 0); Rectangle().frame(height: r + 4) })
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+
+    private var edges: Edge.Set {
+        var e: Edge.Set = []
+        if link.banner == nil && !blackTop { e.insert(.top) }
+        if !showBar { e.insert(.bottom) }
+        return e
+    }
+
+    private func cover(_ name: String) -> Binding<Bool> {
+        Binding(get: { link.tab == name }, set: { on in
+            if !on && link.tab == name { link.tab = link.paired || name == "setup" ? "moo" : "setup" }
+        })
+    }
+}
+
+@MainActor
+enum StatusBar {
+    static func hide(_ on: Bool) { UIApplication.shared.isStatusBarHidden = on }
+}
+
+@MainActor
+enum MooRoute {
+    private static let free: Set<String> = ["moo", "setup", "tools", "widgets", "gymstart", "body", "goal"]
+
+    static func open(_ url: URL) {
+        guard url.scheme == "mooapp", let key = url.host else { return }
+        open(key + url.path)
+    }
+
+    static func open(_ what: String) {
+        let link = MooLink.shared, bar = TabState.shared
+        let parts = what.split(separator: "/").map(String.init)
+        guard let key = parts.first, free.contains(link.tab) else { return }
+        switch key {
+        case "tools":
+            bar.tool = parts.count > 1 ? parts[1] : nil
+            link.tab = "tools"
+        case "widgets":
+            link.tab = "widgets"
+        case "gymstart":
+            GymStart.open()
+        case "gymlive":
+            GymStart.openLive()
+        case "deadlines":
+            Deadlines.shared.startNew = parts.count > 1 && parts[1] == "new"
+            link.tab = "deadlines"
+        case "here":
+            link.tab = "here"
+        case "body", "goal":
+            guard link.paired else { return }
+            link.tab = key
+        case "todo":
+            guard link.paired else { return }
+            let wait: UInt64 = link.tab == "moo" ? 250_000_000 : 700_000_000
+            link.tab = "moo"
+            bar.pc = false
+            bar.money = false
+            bar.tab = "updates"
+            link.route = "tab:updates"
+            NotificationCenter.default.post(name: .mooRoute, object: nil)
+            guard PulseStore.shared.hasKey else { return }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: wait)
+                if PulseStore.shared.editing == nil { PulseStore.shared.editing = TodoDraft() }
+            }
+        case "money":
+            link.tab = "moo"
+            bar.pc = false
+            bar.pulse = false
+            withAnimation(.snappy(duration: 0.25)) { bar.money = true }
+        case "pulse":
+            guard link.paired else { return }
+            link.tab = "moo"
+            bar.pc = false
+            bar.money = false
+            let away = bar.tab != "chats"
+            if away {
+                bar.tab = "chats"
+                link.route = "tab:chats"
+                NotificationCenter.default.post(name: .mooRoute, object: nil)
+            }
+            Task { @MainActor in
+                if away { try? await Task.sleep(nanoseconds: 600_000_000) }
+                withAnimation(.snappy(duration: 0.25)) { bar.pulse = true }
+            }
+        case "pc", "chats", "updates", "health", "gym", "journal":
+            guard link.paired else { return }
+            link.tab = "moo"
+            bar.money = false
+            if key == "pc" { bar.pc = true; return }
+            bar.pc = false
+            bar.tab = key == "gym" ? "health" : key == "journal" ? "you" : key
+            link.route = "tab:" + key
+            NotificationCenter.default.post(name: .mooRoute, object: nil)
+        default:
+            return
+        }
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ a: UIApplication, configurationForConnecting s: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let item = options.shortcutItem { QuickActions.pending = item.type }
+        let c = UISceneConfiguration(name: nil, sessionRole: s.role)
+        c.delegateClass = SceneDelegate.self
+        return c
+    }
+}
+
+final class SceneDelegate: NSObject, UIWindowSceneDelegate {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        if let item = connectionOptions.shortcutItem { QuickActions.pending = item.type }
+    }
+
+    func windowScene(_ w: UIWindowScene, performActionFor item: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        Task { @MainActor in QuickActions.run(item.type) }
+        completionHandler(true)
+    }
+}
+
+enum QuickActions {
+    static var pending: String?
+
+    @MainActor static func run(_ type: String) {
+        let what = type.hasPrefix("app.moo.") ? String(type.dropFirst(8)) : type
+        MooRoute.open(what == "gym" ? "gymstart" : what)
+    }
+
+    static let items: [UIApplicationShortcutItem] = [
+        UIApplicationShortcutItem(type: "app.moo.tools/rest", localizedTitle: "Rest timer", localizedSubtitle: nil,
+                                  icon: UIApplicationShortcutIcon(systemImageName: "timer")),
+        UIApplicationShortcutItem(type: "app.moo.gym", localizedTitle: "Gym", localizedSubtitle: nil,
+                                  icon: UIApplicationShortcutIcon(systemImageName: "dumbbell")),
+        UIApplicationShortcutItem(type: "app.moo.tools", localizedTitle: "Tools", localizedSubtitle: nil,
+                                  icon: UIApplicationShortcutIcon(systemImageName: "wrench.and.screwdriver")),
+        UIApplicationShortcutItem(type: "app.moo.widgets", localizedTitle: "Widgets", localizedSubtitle: nil,
+                                  icon: UIApplicationShortcutIcon(systemImageName: "square.grid.2x2"))
+    ]
+}
+
+enum LiquidGlass {
+    static var on: Bool { if #available(iOS 26.0, *) { return true } else { return false } }
+}
+
+extension View {
+    @ViewBuilder func glass<S: Shape>(_ shape: S, tint: Color? = nil, fallback: Color? = nil) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(tint.map { Glass.regular.tint($0).interactive() } ?? Glass.regular.interactive(), in: shape)
+        } else if let f = fallback {
+            self.background(shape.fill(f))
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+        }
+    }
+}
+
+struct MooTabBar: View {
+    @ObservedObject var state: TabState
+    @ObservedObject private var link = MooLink.shared
+    @ObservedObject private var look = Look.shared
+
+    var body: some View {
+        HStack(spacing: 0) {
+            item("chats", "Chats", "bubble.left.and.bubble.right.fill", state.chats)
+            item("health", "Health", "heart.fill", "")
+            item("updates", "Activity", "circle.dashed.inset.filled", state.updates)
+            item("money", "Money", "indianrupeesign.circle.fill", "")
+            you
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 62)
+        .frame(maxWidth: .infinity)
+        .background(Color.black.ignoresSafeArea(edges: .bottom))
+        .animation(.snappy(duration: 0.22), value: state.lit)
+    }
+
+    private func cell<Icon: View>(_ key: String, _ label: String, _ says: String, @ViewBuilder icon: () -> Icon) -> some View {
+        let lit = state.lit == key
+        return Button { state.select(key) } label: {
+            icon()
+                .foregroundStyle(lit ? litColor(key) : Color.white.opacity(0.42))
+                .scaleEffect(lit ? 1.06 : 1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(says)
+        .accessibilityAddTraits(lit ? .isSelected : [])
+    }
+
+    private func litColor(_ key: String) -> Color { .white }
+
+    private var pcItem: some View {
+        cell("pc", "PC", link.on ? "PC, on" : "PC, off") {
+            Image(systemName: "desktopcomputer")
+                .font(.system(size: 21, weight: .semibold))
+                .frame(height: 28)
+                .overlay(alignment: .topTrailing) {
+                    Circle().fill(link.on ? look.accent.color : Color.red.opacity(0.9))
+                        .frame(width: 9, height: 9)
+                        .overlay(Circle().stroke(Color.black, lineWidth: 1.5))
+                        .offset(x: 5, y: -1)
+                        .opacity(link.paired && link.status != nil ? 1 : 0)
+                }
+        }
+    }
+
+    private func item(_ key: String, _ label: String, _ symbol: String, _ badge: String) -> some View {
+        cell(key, label, badge.isEmpty ? label : "\(label), \(badge)") {
+            Image(systemName: symbol)
+                .font(.system(size: 21, weight: .semibold))
+                .frame(height: 28)
+                .overlay(alignment: .topTrailing) { badgeView(badge) }
+        }
+    }
+
+    @ViewBuilder private func badgeView(_ n: String) -> some View {
+        if !n.isEmpty {
+            Text(n).font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
+                .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
+                .background(Capsule().fill(look.accent.deep))
+                .fixedSize()
+                .offset(x: 12, y: -6)
+        }
+    }
+
+    private var you: some View {
+        let lit = state.lit == "you"
+        return cell("you", "You", "You") {
+            Group {
+                if let img = state.me ?? TabState.logo {
+                    Image(uiImage: img).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "person.crop.circle.fill").resizable().scaledToFit()
+                }
+            }
+            .frame(width: 26, height: 26)
+            .clipShape(Circle())
+            .opacity(lit ? 1 : 0.55)
+            .padding(2.5)
+            .overlay(Circle().strokeBorder(lit ? litColor("you") : Color.clear, lineWidth: 1.5))
+        }
+    }
+}
+
+struct AwayBanner: View {
+    @ObservedObject private var link = MooLink.shared
+    var body: some View {
+        if let t = link.banner {
+            Button { TabState.shared.select("pc") } label: {
+                if LiquidGlass.on {
+                    Text(t).font(.footnote.weight(.medium)).foregroundStyle(.primary)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .glass(Capsule(), tint: Color.orange.opacity(0.3))
+                        .frame(maxWidth: .infinity).padding(.vertical, 4)
+                } else {
+                    Text(t).font(.footnote.weight(.medium)).foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity).padding(.vertical, 6)
+                        .background(Color.orange.opacity(0.2))
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+struct VideoCall: View {
+    @ObservedObject private var link = MooLink.shared
+    @ObservedObject private var desk = DeskPage.shared
+    @State private var holding = false
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            WebPage(path: "/desk?call=1").ignoresSafeArea()
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    top("waveform", desk.hearing == "listening" ? "Listening" : desk.hearing == "ready" ? "Waiting for Momo" : "Momo",
+                        dot: desk.hearing == "listening" ? Color.blue : desk.hearing == "ready" ? Color.green : nil) { desk.tap("wake-button") }
+                    Spacer()
+                    top("checklist", "Log and to-do list") { desk.tap("side-button") }
+                    top("slider.horizontal.3", "Settings") { desk.settings() }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                Spacer()
+                Label(holding ? "Release to send" : "Hold to talk", systemImage: "mic.fill")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 20).frame(height: 46)
+                    .glass(Capsule(), tint: holding ? Color.blue : nil, fallback: Color.white.opacity(holding ? 0.34 : 0.18))
+                    .contentShape(Capsule())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { _ in if !holding { holding = true; desk.talk("pointerdown") } }
+                        .onEnded { _ in holding = false; desk.talk("pointerup") })
+                    .accessibilityLabel("Hold to talk")
+                    .padding(.bottom, 18)
+                HStack(spacing: 30) {
+                    round("phone.fill", "Voice", Color.white.opacity(0.22)) { link.switchCall(drive: false) }
+                    round("car.fill", "Drive", Color.white.opacity(0.22)) { link.switchCall(drive: true) }
+                    round("phone.down.fill", "End", Color.red) { link.tab = "moo" }
+                }
+                .padding(.bottom, 24)
+            }
+        }
+        .statusBarHidden()
+        .onAppear { StatusBar.hide(true) }
+        .onDisappear { StatusBar.hide(false) }
+        .onDisappear { if holding { holding = false; desk.talk("pointercancel") } }
+    }
+
+    private func top(_ symbol: String, _ label: String, dot: Color? = nil, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .glass(Circle(), tint: nil, fallback: Color.white.opacity(0.18))
+                .overlay(alignment: .topTrailing) {
+                    if let dot { Circle().fill(dot).frame(width: 8, height: 8).padding(6) }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func round(_ symbol: String, _ label: String, _ fill: Color, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            VStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 62, height: 62)
+                    .glass(Circle(), tint: fill == Color.red ? Color.red : nil, fallback: fill)
+                Text(label).font(.caption.weight(.medium)).foregroundStyle(.white)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+@MainActor
+final class DeskPage: ObservableObject {
+    static let shared = DeskPage()
+    weak var web: WKWebView?
+    @Published var hearing = ""
+
+    func tap(_ id: String) {
+        run("document.getElementById('\(id)')?.click()")
+    }
+
+    func settings() {
+        run("(() => { document.getElementById('settings-button')?.click(); const d = document.getElementById('preferences');"
+            + " if (d && !d.open) d.showModal(); })()")
+    }
+
+    func talk(_ event: String) {
+        run("document.getElementById('talk-button')?.dispatchEvent(new PointerEvent('\(event)',"
+            + " { pointerId: 4242, button: 0, isPrimary: true, bubbles: true, cancelable: true }))")
+    }
+
+    private func run(_ js: String) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        web?.evaluateJavaScript(js)
+    }
+}
+
+struct WebPage: UIViewRepresentable {
+    let path: String
+    func makeCoordinator() -> WebCoordinator { WebCoordinator() }
+    func makeUIView(context: Context) -> WKWebView { context.coordinator.make(path) }
+    func updateUIView(_ v: WKWebView, context: Context) {}
+}
+
+final class MooWebView: WKWebView {
+    private var said: CGFloat = -1
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        tellTop()
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        tellTop()
+    }
+
+    func retell() {
+        said = -1
+        tellTop()
+    }
+
+    func tellTop() {
+        guard let win = window else { return }
+        let y = convert(CGPoint.zero, to: nil).y
+        let top = max(0, (win.safeAreaInsets.top - y).rounded())
+        guard top != said else { return }
+        said = top
+        evaluateJavaScript("document.documentElement.style.setProperty('--ios-sat','\(Int(top))px')", completionHandler: nil)
+    }
+}
+
+@MainActor
+final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+    weak var web: WKWebView?
+    private var observers: [NSObjectProtocol] = []
+
+    func make(_ path: String) -> WKWebView {
+        let c = WKWebViewConfiguration()
+        c.setURLSchemeHandler(MooScheme.shared, forURLScheme: "moo")
+        c.allowsInlineMediaPlayback = true
+        c.mediaTypesRequiringUserActionForPlayback = []
+        c.userContentController.addUserScript(WKUserScript(source: Bridge.js, injectionTime: .atDocumentStart,
+                                                           forMainFrameOnly: true))
+        if path == "/" {
+            c.userContentController.addUserScript(WKUserScript(source: Look.js, injectionTime: .atDocumentStart,
+                                                               forMainFrameOnly: true))
+            c.userContentController.addUserScript(WKUserScript(source: Bridge.tabs, injectionTime: .atDocumentStart,
+                                                               forMainFrameOnly: true))
+            c.userContentController.addUserScript(WKUserScript(source: Bridge.pulse, injectionTime: .atDocumentStart,
+                                                               forMainFrameOnly: true))
+        }
+        if path.hasPrefix("/desk") {
+            c.userContentController.addUserScript(WKUserScript(source: Bridge.deskStart, injectionTime: .atDocumentStart,
+                                                               forMainFrameOnly: true))
+            c.userContentController.addUserScript(WKUserScript(source: Bridge.desk, injectionTime: .atDocumentEnd,
+                                                               forMainFrameOnly: true))
+        }
+        c.userContentController.add(WeakHandler(self), name: "shell")
+        let w = MooWebView(frame: .zero, configuration: c)
+        w.uiDelegate = self
+        w.navigationDelegate = self
+        w.allowsBackForwardNavigationGestures = !path.hasPrefix("/desk")
+        w.scrollView.contentInsetAdjustmentBehavior = .never
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        if #available(iOS 16.4, *) { w.isInspectable = true }
+        web = w
+        if path.hasPrefix("/desk") { DeskPage.shared.web = w; DeskPage.shared.hearing = "" }
+        if path == "/mictest.html" { LocalServer.shared.start() }
+        w.load(URLRequest(url: URL(string: "moo://localhost" + path)!))
+        observe(.mooPaired) { me in
+            if me.web?.url?.path == "/login" { me.web?.load(URLRequest(url: URL(string: "moo://localhost/")!)) }
+        }
+        if path == "/" {
+            TabState.shared.web = w
+            observe(.mooOpenChat) { $0.showChat() }
+            observe(.mooRoute) { $0.showRoute() }
+            observe(.mooRunJS) { me in
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 450_000_000)
+                    me.runPending()
+                }
+            }
+        }
+        return w
+    }
+
+    private func observe(_ name: Notification.Name, _ act: @escaping @MainActor (WebCoordinator) -> Void) {
+        observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let me = self { act(me) } }
+        })
+    }
+
+    private var ready: Bool { web?.url?.path == "/" && web?.isLoading == false }
+
+    func showChat() {
+        guard let id = MooLink.shared.openChat, ready, let w = web,
+              let quoted = try? JSONSerialization.data(withJSONObject: [id]),
+              let arg = String(data: quoted, encoding: .utf8) else { return }
+        MooLink.shared.openChat = nil
+        w.evaluateJavaScript("location.hash = '#/c/' + encodeURIComponent(\(arg)[0])")
+    }
+
+    func showRoute() {
+        guard let r = MooLink.shared.route, ready, let w = web else { return }
+        TabState.shared.pc = false
+        MooLink.shared.route = nil
+        if r == "gym-fresh" || r == "gym-full" {
+            w.evaluateJavaScript((r == "gym-full" ? "window.__mxFull = 1;" : "") + Self.gymFresh)
+            return
+        }
+        let key = r.hasPrefix("tab:") ? String(r.dropFirst(4)) : "gym"
+        let hash = key == "chats" ? "#/" : "#/" + key
+        let open = "if (window.MooUI && window.MooUI.tab) window.MooUI.tab('\(key)'); else location.hash = '\(hash)';"
+        w.evaluateJavaScript(r == "gym-in" ? open + " if (window.MooLife) window.MooLife.checkIn();" : open)
+    }
+
+    private static let gymFresh = """
+    (() => {
+      const was = location.hash === "#/gym";
+      if (window.MooUI && window.MooUI.tab) window.MooUI.tab("gym"); else location.hash = "#/gym";
+      const b = document.getElementById("uiLife");
+      if (was && b && window.MooLife && window.MooLife.page) window.MooLife.page("gym", b);
+    })();
+    """
+
+    func runPending() {
+        guard let js = MooLink.shared.runJS, ready, let w = web else { return }
+        MooLink.shared.runJS = nil
+        w.evaluateJavaScript(js)
+    }
+
+    func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
+        (w as? MooWebView)?.retell(); showChat(); showRoute(); runPending()
+        TabState.shared.tellDeadlines()
+        TabState.shared.tellGoal()
+    }
+
+    func open(_ how: String) {
+        guard let w = web else { return }
+        switch how {
+        case "file":
+            w.loadFileURL(Bundled.root.appendingPathComponent("mictest.html"), allowingReadAccessTo: Bundled.root)
+        case "local":
+            w.load(URLRequest(url: URL(string: "http://127.0.0.1:\(LocalServer.shared.port)/mictest.html")!))
+        default:
+            w.load(URLRequest(url: URL(string: "moo://localhost/mictest.html")!))
+        }
+    }
+
+    func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
+        if let s = m.body as? String, s.hasPrefix("open:") { return open(String(s.dropFirst(5))) }
+        guard let d = m.body as? [String: Any] else { return }
+        if let ms = d["vibrate"] as? NSNumber {
+            UIImpactFeedbackGenerator(style: ms.intValue > 60 ? .heavy : .light).impactOccurred()
+        }
+        if d["wake"] != nil { Task { @MainActor in await MooLink.shared.wake() } }
+        if d["pair"] != nil { MooLink.shared.tab = "setup" }
+        if let p = d["panel"] as? String, p == "pc" || p == "setup" { MooLink.shared.tab = p }
+        if d["video"] != nil { MooLink.shared.tab = "video" }
+        if let h = d["deskHear"] as? String { DeskPage.shared.hearing = h }
+        if d["tabs"] != nil || d["call"] != nil || d["me"] != nil { TabState.shared.take(d) }
+        if let p = d["pulse"] as? [String: Any] { PulseStore.shared.handle(p) }
+        if let s = d["story"] as? Bool { withAnimation(.easeOut(duration: 0.2)) { TabState.shared.story = s } }
+        if let g = d["gymfull"] as? Bool {
+            withAnimation(.easeOut(duration: 0.2)) { TabState.shared.gymFull = g }
+            UIApplication.shared.isIdleTimerDisabled = g
+        }
+        if let o = d["open"] as? String { MooRoute.open(o) }
+        if let r = d["rest"] as? NSNumber {
+            let secs = r.doubleValue
+            Task { @MainActor in if secs > 0 { GymRest.start(secs) } else { GymRest.stop() } }
+        }
+        if let g = d["game"] as? [String: Any], GameBoard.take(g) {
+            WidgetCenter.shared.reloadTimelines(ofKind: "MooGym")
+            NotificationCenter.default.post(name: .mooBoard, object: nil)
+        }
+    }
+
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        decisionHandler(.grant)
+    }
+
+    func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let u = a.request.url, let s = u.scheme?.lowercased() else { return decisionHandler(.cancel) }
+        if s == "moo", u.path == "/health", u.fragment == "profile", a.targetFrame?.isMainFrame != false {
+            MooRoute.open("body")
+            return decisionHandler(.cancel)
+        }
+        if ["moo", "about", "blob", "data", "file"].contains(s) || a.targetFrame?.isMainFrame == false
+            || (s == "http" && u.host == "127.0.0.1") {
+            return decisionHandler(.allow)
+        }
+        UIApplication.shared.open(u)
+        decisionHandler(.cancel)
+    }
+
+    func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let u = a.request.url {
+            if u.scheme == "moo" { w.load(URLRequest(url: u)) } else { UIApplication.shared.open(u) }
+        }
+        return nil
+    }
+
+    private func present(_ w: WKWebView, _ text: String, _ setup: (UIAlertController) -> Void) -> Bool {
+        var top = w.window?.rootViewController
+        while let p = top?.presentedViewController { top = p }
+        guard let vc = top else { return false }
+        let a = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+        setup(a)
+        vc.present(a, animated: true)
+        return true
+    }
+
+    func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo,
+                 completionHandler: @escaping () -> Void) {
+        if !present(w, m, { $0.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() }) }) {
+            completionHandler()
+        }
+    }
+
+    func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo,
+                 completionHandler: @escaping (Bool) -> Void) {
+        let shown = present(w, m) { a in
+            a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
+            a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
+        }
+        if !shown { completionHandler(false) }
+    }
+
+    func webView(_ w: WKWebView, runJavaScriptTextInputPanelWithPrompt p: String, defaultText: String?,
+                 initiatedByFrame f: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        let shown = present(w, p) { a in
+            a.addTextField { $0.text = defaultText }
+            a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(nil) })
+            a.addAction(UIAlertAction(title: "OK", style: .default) { [weak a] _ in
+                completionHandler(a?.textFields?.first?.text ?? "")
+            })
+        }
+        if !shown { completionHandler(nil) }
+    }
+}
+
+final class WeakHandler: NSObject, WKScriptMessageHandler {
+    weak var to: WKScriptMessageHandler?
+    init(_ to: WKScriptMessageHandler) { self.to = to }
+    func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
+        to?.userContentController(u, didReceive: m)
+    }
+}
+
+enum Bridge {
+    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
+    static var js: String {
+        """
+        (() => {
+          if (window.MooDesk) return;
+          const post = m => { try { webkit.messageHandlers.shell.postMessage(m); } catch (_) {} };
+          window.MooDesk = {
+            platform: "ios",
+            version: () => "ios-\(version)",
+            getItem: k => localStorage.getItem(k),
+            setItem: (k, v) => localStorage.setItem(k, String(v)),
+            removeItem: k => localStorage.removeItem(k),
+            vibrate: ms => post({ vibrate: Number(ms) || 30 }),
+            wakeStatus: () => JSON.stringify({ ready: \(Pairing.cookie != nil) }),
+            wakePc: () => post({ wake: true }),
+            pair: () => post({ pair: true }),
+            panel: p => post({ panel: String(p) }),
+          };
+          const fetch0 = window.fetch;
+          window.fetch = async function (input, init) {
+            const b = init && init.body;
+            if (b && (b instanceof Blob || b instanceof FormData)) {
+              const r = new Response(b), bytes = await r.arrayBuffer(), type = r.headers.get("content-type");
+              const h = new Headers(init.headers || {});
+              if (type && !h.has("content-type")) h.set("content-type", type);
+              init = Object.assign({}, init, { body: bytes, headers: h });
+            }
+            return fetch0.call(this, input, init);
+          };
+        })();
+        """
+    }
+
+    static var tabs: String { tabsJS.replacingOccurrences(of: "GLASS_ON", with: LiquidGlass.on ? "true" : "false")
+        .replacingOccurrences(of: "GLASS_CSS", with: glassCSS) }
+    private static let tabsJS = """
+    (() => {
+      const post = m => { try { webkit.messageHandlers.shell.postMessage(m); } catch (_) {} };
+      let me = null;
+      const sendMe = () => {
+        const el = document.querySelector('[data-pic="boo"] img');
+        const src = el ? el.currentSrc || el.src : "";
+        if (src === me) return;
+        me = src;
+        if (!el) return post({ me: "" });
+        const img = new Image();
+        img.decoding = "async";
+        img.src = src;
+        const draw = () => {
+          try {
+            const c = document.createElement("canvas"), z = 96, s = Math.min(img.naturalWidth, img.naturalHeight);
+            c.width = c.height = z;
+            c.getContext("2d").drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, z, z);
+            post({ me: c.toDataURL("image/png") });
+          } catch (_) { post({ me: "" }); }
+        };
+        if (img.complete && img.naturalWidth) draw(); else { img.addEventListener("load", draw, { once: true }); img.addEventListener("error", () => { me = null; }, { once: true }); }
+      };
+      window.addEventListener("moo:tabs", e => { post({ tabs: e.detail || {} }); sendMe(); });
+      window.addEventListener("moo:avatars", () => setTimeout(sendMe, 300));
+      document.addEventListener("DOMContentLoaded", () => {
+        document.documentElement.classList.add("ios-app");
+        if (GLASS_ON) {
+          document.documentElement.classList.add("ios-glass");
+          const st = document.createElement("style");
+          st.id = "iosGlass";
+          st.textContent = `GLASS_CSS`;
+          document.head.appendChild(st);
+        }
+        const css = document.createElement("link");
+        css.rel = "stylesheet"; css.href = "/ios/ios.css";
+        document.head.appendChild(css);
+        const js = document.createElement("script");
+        js.src = "/ios/ios.js";
+        document.head.appendChild(js);
+        const mcss = document.createElement("link");
+        mcss.rel = "stylesheet"; mcss.href = "/ios/mx.css";
+        document.head.appendChild(mcss);
+        const mjs = document.createElement("script");
+        mjs.src = "/ios/mx.js";
+        document.head.appendChild(mjs);
+        const body = document.body;
+        let on = body.classList.contains("in-call");
+        new MutationObserver(() => {
+          const now = body.classList.contains("in-call");
+          if (now !== on) { on = now; post({ call: now }); }
+        }).observe(body, { attributes: true, attributeFilter: ["class"] });
+        const tr = document.querySelector("#call .call-tr");
+        if (tr && !document.getElementById("callVideo")) {
+          const b = document.createElement("button");
+          b.className = "call-ico"; b.id = "callVideo"; b.type = "button";
+          b.setAttribute("aria-label", "Video call"); b.title = "Video call";
+          b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7.5A1.5 1.5 0 0 1 5.5 6h9A1.5 1.5 0 0 1 16 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 4 16.5zM16 10.5l4-2.5v8l-4-2.5"/></svg>';
+          b.addEventListener("click", () => {
+            try { if (typeof endCall === "function") endCall(true); } catch (_) {}
+            post({ video: true });
+          });
+          tr.prepend(b);
+        }
+      });
+    })();
+    """
+
+    static let glassCSS = """
+    html.v2.ios-glass { --gl-bg: color-mix(in srgb, var(--card) 58%, transparent);
+      --gl-edge: inset 0 .5px 0 rgba(255,255,255,.5), inset 0 0 0 .5px color-mix(in srgb, var(--ink) 12%, transparent); }
+    html.v2.ios-glass .side { padding-bottom: 28px !important; }
+    html.v2.ios-glass .side-search, html.v2.ios-glass .v2-say, html.v2.ios-glass .v2-pback, html.v2.ios-glass #composer {
+      background: var(--gl-bg) !important; border-color: transparent !important;
+      -webkit-backdrop-filter: blur(22px) saturate(1.8); backdrop-filter: blur(22px) saturate(1.8);
+      box-shadow: var(--gl-edge), 0 6px 20px rgba(0,0,0,.08) !important; }
+    html.v2.ios-glass .side-search, html.v2.ios-glass .v2-say, html.v2.ios-glass .v2-pback { border-radius: 999px; }
+    html.v2.ios-glass .v2-pback { padding: 0 12px 0 6px; margin-left: -4px; }
+    html.v2.ios-glass .call-ico { background: rgba(255,255,255,.16); -webkit-backdrop-filter: blur(16px) saturate(1.8);
+      backdrop-filter: blur(16px) saturate(1.8); box-shadow: inset 0 .5px 0 rgba(255,255,255,.45), inset 0 0 0 .5px rgba(255,255,255,.18); }
+    html.v2.ios-glass::after { content: ""; position: fixed; z-index: 4; left: 0; right: 0; top: 0; pointer-events: none;
+      height: calc(env(safe-area-inset-top) + 12px); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+      -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+    """
+
+    static let deskStart = """
+    (() => {
+      document.documentElement.classList.add("ios-call");
+      Object.defineProperty(window, "MooDeskDeck", { configurable: false, get: () => undefined, set: () => {} });
+      let line = null, timer = 0;
+      addEventListener("error", e => {
+        if (!document.body) return;
+        if (!line) {
+          line = document.createElement("div");
+          line.style.cssText = "position:fixed;left:16px;right:16px;top:calc(env(safe-area-inset-top) + 58px);z-index:9;" +
+            "font:11px -apple-system,sans-serif;color:#ffb4b4;text-align:center;pointer-events:none;";
+          document.body.appendChild(line);
+        }
+        const where = String(e.filename || "").split("/").pop().split("?")[0];
+        line.textContent = "Page error: " + e.message + (where ? " (" + where + ":" + e.lineno + ")" : "");
+        clearTimeout(timer); timer = setTimeout(() => { line.textContent = ""; }, 20000);
+      });
+    })();
+    """
+
+    static let desk = """
+    (() => {
+      const low = "env(safe-area-inset-bottom)";
+      const s = document.createElement("style");
+      s.textContent = `
+        html.ios-call #controls { display:none; }
+        @media (orientation: portrait) { html.ios-call [data-style="photo"] #photo { scale:.8; transform-origin:50% 100%; } }
+        html.ios-call #cap { top:calc(max(12px, env(safe-area-inset-top)) + 60px); }
+        html.ios-call #dot { top:calc(env(safe-area-inset-top) + 66px); right:22px; }
+        html.ios-call #listen-label { bottom:calc(${low} + 190px); }
+        html.ios-call #side { top:calc(env(safe-area-inset-top) + 64px); bottom:calc(${low} + 180px); }`;
+      document.head.appendChild(s);
+
+      const post = m => { try { webkit.messageHandlers.shell.postMessage(m); } catch (_) {} };
+      let heard = null;
+      const hear = () => { const h = document.body.dataset.hearing || ""; if (h !== heard) { heard = h; post({ deskHear: h }); } };
+      new MutationObserver(hear).observe(document.body, { attributes: true, attributeFilter: ["data-hearing"] });
+      hear();
+
+      const talk = document.getElementById("talk-button");
+      if (talk) { talk.setPointerCapture = () => {}; talk.releasePointerCapture = () => {}; talk.hasPointerCapture = () => false; }
+
+      const face = document.getElementById("face");
+      if (!face) return;
+      const pts = new Map();
+      let z = 1, tx = 0, ty = 0, pinch = null;
+      const apply = () => {
+        face.style.transformOrigin = "0 0";
+        face.style.transform = z > 1.001 ? "translate(" + tx + "px," + ty + "px) scale(" + z + ")" : "";
+      };
+      const two = () => {
+        const [a, b] = [...pts.values()];
+        return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      };
+      const onFace = e => e.target === face || face.contains(e.target);
+      addEventListener("pointerdown", e => {
+        if (!e.isTrusted || !onFace(e)) return;
+        pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pts.size < 2) return;
+        e.stopImmediatePropagation(); e.preventDefault();
+        if (pts.size > 2) return;
+        const g = two();
+        pinch = { d: g.d, z, px: (g.x - tx) / z, py: (g.y - ty) / z };
+        for (const id of pts.keys()) if (id !== e.pointerId) face.dispatchEvent(new PointerEvent("pointercancel", { pointerId: id, bubbles: true }));
+      }, true);
+      addEventListener("pointermove", e => {
+        if (!e.isTrusted || !pts.has(e.pointerId)) return;
+        pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (!pinch) return;
+        e.stopImmediatePropagation();
+        if (pts.size < 2) return;
+        const g = two(), W = innerWidth, H = innerHeight;
+        z = Math.min(2.6, Math.max(1, pinch.z * g.d / pinch.d));
+        tx = Math.min(0, Math.max(W - W * z, g.x - pinch.px * z));
+        ty = Math.min(0, Math.max(H - H * z, g.y - pinch.py * z));
+        if (z <= 1.001) { z = 1; tx = ty = 0; }
+        apply();
+      }, true);
+      const end = e => {
+        if (!e.isTrusted || !pts.delete(e.pointerId)) return;
+        if (pinch) e.stopImmediatePropagation();
+        if (!pts.size) pinch = null;
+      };
+      for (const t of ["pointerup", "pointercancel"]) addEventListener(t, end, true);
+    })();
+    """
+}
+
+enum Bundled {
+    static let root = Bundle.main.url(forResource: "web", withExtension: nil)!
+
+    static func file(_ path: String) -> (Data, String)? {
+        let clean = path.split(separator: "/").filter { $0 != ".." && $0 != "." }.joined(separator: "/")
+        let u = root.appendingPathComponent(clean.isEmpty ? "mictest.html" : clean).standardizedFileURL
+        guard u.path.hasPrefix(root.standardizedFileURL.path), let d = try? Data(contentsOf: u) else { return nil }
+        return (d, mime(u.pathExtension))
+    }
+
+    static func mime(_ ext: String) -> String {
+        ["html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8",
+         "json": "application/json", "webmanifest": "application/manifest+json", "png": "image/png",
+         "jpg": "image/jpeg", "jpeg": "image/jpeg", "svg": "image/svg+xml", "webp": "image/webp",
+         "ico": "image/x-icon", "mp3": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg", "woff2": "font/woff2"
+        ][ext.lowercased()] ?? "application/octet-stream"
+    }
+}
+
+final class LocalServer {
+    static let shared = LocalServer()
+    let port: UInt16 = 8417
+    private var listener: NWListener?
+
+    func start() {
+        if listener != nil { return }
+        let p = NWParameters.tcp
+        p.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!)
+        guard let l = try? NWListener(using: p) else { return }
+        l.newConnectionHandler = { [weak self] c in
+            c.start(queue: .global())
+            self?.serve(c)
+        }
+        l.start(queue: .global())
+        listener = l
+    }
+
+    private func serve(_ c: NWConnection) {
+        c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, _, _ in
+            let head = String(decoding: data ?? Data(), as: UTF8.self)
+            let target = head.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+            let path = String(target.split(separator: "?").first ?? "/")
+            var out: Data
+            if head.hasPrefix("GET "), let got = Bundled.file(path) {
+                out = Data("HTTP/1.1 200 OK\r\nContent-Type: \(got.1)\r\nContent-Length: \(got.0.count)\r\nConnection: close\r\n\r\n".utf8)
+                out.append(got.0)
+            } else {
+                out = Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+            }
+            c.send(content: out, completion: .contentProcessed { _ in c.cancel() })
+        }
+    }
+}

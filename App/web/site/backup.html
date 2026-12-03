@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Backup</title>
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1F1E1C" media="(prefers-color-scheme: dark)">
+
+<link rel="icon" href="/static/icon.svg?v=4" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico?v=4" sizes="any">
+<link rel="apple-touch-icon" href="/static/icon-180.png?v=3">
+<link rel="stylesheet" href="/static/backup.css?v=1">
+<script src="/static/backup.js?v=1" defer></script>
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.1 4.5 4.5 0 0 0 7 18z"/><path d="M12 15v-5m-2.2 2.2L12 10l2.2 2.2"/></svg>
+    <div>
+      <h1>Backup</h1>
+      <p class="sub">Your memory, locked with your key and copied to Cloudflare every day. Checked after every copy.</p>
+    </div>
+    <a class="back" href="/">Back to Moo</a>
+  </header>
+
+  <section class="card" aria-labelledby="stateH">
+    <div class="head"><h2 id="stateH">Status</h2><span class="state" id="when"></span></div>
+    <p class="big" id="headline">Loading…</p>
+    <div class="tiles" id="tiles"></div>
+    <div class="row"><button type="button" id="now" class="ghost" hidden>Back up now</button><span class="msg" id="nowMsg" role="status"></span></div>
+  </section>
+
+  <section class="card" aria-labelledby="keyH">
+    <div class="head"><h2 id="keyH">Your key</h2><span class="state" id="keyState"></span></div>
+    <div id="noKey" hidden>
+      <p class="hint">Your phone makes the key. Moo gets only the half that locks; the half that opens is your
+        recovery key, shown once below. Save it in your password manager. Without it no backup can ever be opened, by
+        anyone, including you.</p>
+      <button type="button" id="make">Make my key</button>
+    </div>
+    <div id="made" hidden>
+      <p class="hint">Your recovery key. Save it in your password manager now: it isn't kept anywhere, and Moo can't show
+        it again.</p>
+      <p class="rk" id="rk" aria-label="Recovery key"></p>
+      <div class="row"><button type="button" id="copy" class="ghost">Copy</button><span class="msg" id="copyMsg" role="status"></span></div>
+      <label class="lab" for="confirm">Paste it back from your password manager to confirm</label>
+      <input id="confirm" type="password" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <div class="row"><button type="button" id="save">Confirm and use this key</button><span class="msg" id="saveMsg" role="status"></span></div>
+    </div>
+    <div id="hasKey" hidden>
+      <p class="hint" id="keyLine"></p>
+      <details>
+        <summary>Make a new key</summary>
+        <p class="hint">Only if your recovery key is lost or seen by someone. Backups made so far stay locked to the old
+          key: keep that one too, if you still have it.</p>
+        <button type="button" id="remake" class="ghost">Make a new key</button>
+      </details>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="testH">
+    <div class="head"><h2 id="testH">Test my key</h2><span class="state" id="drillState"></span></div>
+    <p class="hint">Downloads the newest backup and opens it here on your phone with your recovery key, then checks every
+      byte. Your key stays on this phone. Worth doing once a month.</p>
+    <label class="lab" for="testKey">Recovery key</label>
+    <input id="testKey" type="password" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <div class="row"><button type="button" id="test">Test my key</button></div>
+    <ol class="steps" id="steps"></ol>
+  </section>
+
+  <section class="card" aria-labelledby="daysH">
+    <div class="head"><h2 id="daysH">Each day</h2><span class="state" id="daysState"></span></div>
+    <ul class="days" id="days"></ul>
+  </section>
+
+  <section class="card" aria-labelledby="revH">
+    <h2 id="revH">If this PC is ever gone</h2>
+    <ol class="rev">
+      <li>Sign in to Cloudflare, open <b>R2</b>, the bucket <b>moo-backup</b>, folder <b>moo-db</b>, and download the
+        newest <code>.moobak</code> file. From the folder <b>restore</b>, download <code>backup_restore.py</code> and
+        <code>RESTORE.md</code>.</li>
+      <li>On any computer with Python: <code>pip install cryptography</code></li>
+      <li><code>python backup_restore.py &lt;the file&gt;.moobak</code>, then type your recovery key. It checks the
+        file and writes <code>moo.db</code> beside it.</li>
+    </ol>
+    <p class="hint">You need only three things: your Cloudflare sign-in, your recovery key, and Python.</p>
+  </section>
+</main>
+</body>
+</html>

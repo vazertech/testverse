@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Moo</title>
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1F1E1C" media="(prefers-color-scheme: dark)">
+
+<link rel="stylesheet" href="/static/lifeline.css?v=5">
+</head>
+<body>
+<header id="bar">
+  <div id="who">Moo</div>
+  <div id="state" role="status">Looking for her…</div>
+  <button id="open" type="button" hidden>Open Moo</button>
+  <button id="wake" type="button" hidden>Wake PC</button>
+</header>
+<nav id="tabs" hidden>
+  <button id="tabChat" type="button" aria-pressed="true">Messages</button>
+  <button id="tabWork" type="button" aria-pressed="false">Work <span id="workCount" hidden></span></button>
+</nav>
+<main id="list" aria-live="polite"></main>
+<section id="work" hidden>
+  <div id="workHead"><span id="workWhen"></span><button id="workRefresh" type="button">Refresh</button></div>
+  <div id="workList"></div>
+  <a id="workOpen" target="_blank" rel="noopener noreferrer" hidden>Open Pulse</a>
+</section>
+<p id="note" hidden></p>
+<form id="compose" autocomplete="off">
+  <textarea id="text" rows="1" maxlength="4000" placeholder="Write to her…" aria-label="Message"></textarea>
+  <button id="send" type="submit">Send</button>
+</form>
+<script src="/static/relay_crypto.js?v=2"></script>
+<script src="/static/lifeline.js?v=5"></script>
+</body>
+</html>

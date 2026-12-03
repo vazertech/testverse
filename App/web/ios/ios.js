@@ -1,0 +1,739 @@
+(() => {
+  if (window.__mooIOS) return;
+  window.__mooIOS = true;
+  const post = m => { try { webkit.messageHandlers.shell.postMessage(m); } catch (_) {} };
+  const SVG = d => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const FILL = d => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="none">${d}</svg>`;
+  const I = {
+    plus: SVG('<path d="M12 5v14M5 12h14"/>'),
+    video: SVG('<rect x="2.8" y="6.3" width="12.9" height="11.4" rx="3"/><path d="m15.7 10.4 4.6-2.7a.6.6 0 0 1 .9.5v7.6a.6.6 0 0 1-.9.5l-4.6-2.7"/>'),
+    phone: SVG('<path d="M7.2 3.6h-1A2.4 2.4 0 0 0 3.8 6.2c.6 7.7 6.3 13.4 14 14a2.4 2.4 0 0 0 2.6-2.4v-1a1.2 1.2 0 0 0-.9-1.2l-3.1-.8a1.2 1.2 0 0 0-1.2.4l-1 1.2a11 11 0 0 1-5.6-5.6l1.2-1a1.2 1.2 0 0 0 .4-1.2l-.8-3.1a1.2 1.2 0 0 0-1.2-.9z"/>'),
+    mic: SVG('<rect x="8.6" y="2.8" width="6.8" height="11.6" rx="3.4"/><path d="M5.3 11.2a6.7 6.7 0 0 0 13.4 0M12 17.9v3.3"/>'),
+    camera: SVG('<path d="M3.6 8.6a2 2 0 0 1 2-2h2.1l1.6-2.1h5.4l1.6 2.1h2.1a2 2 0 0 1 2 2v8.6a2 2 0 0 1-2 2H5.6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.6" r="3.6"/>'),
+    send: SVG('<path d="M12 19.5V5M5.8 11 12 4.8l6.2 6.2"/>'),
+    back: SVG('<path d="M15 5.5 8.5 12l6.5 6.5"/>'),
+    reply: SVG('<path d="M9.6 6.8 4.4 12l5.2 5.2"/><path d="M4.6 12h9.2a5.8 5.8 0 0 1 5.8 5.8v1"/>'),
+    x: SVG('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>'),
+    up: SVG('<path d="M6.5 14.5 12 9l5.5 5.5"/>'),
+    sun: SVG('<circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4"/>'),
+    book: SVG('<path d="M4.5 5.6A1.8 1.8 0 0 1 6.3 3.8H18a1.5 1.5 0 0 1 1.5 1.5v11.4H6.4a1.9 1.9 0 0 0-1.9 1.9"/><path d="M4.5 5.6v12.9a1.9 1.9 0 0 0 1.9 1.7h13.1v-3.5M9 8.2h6"/>'),
+    pin: FILL('<path d="M14.9 2.6a1.1 1.1 0 0 1 1.6 0l4.9 4.9a1.1 1.1 0 0 1 0 1.6l-.6.6a1.6 1.6 0 0 1-1.6.4l-3.3 3.3.4 3.9a1.1 1.1 0 0 1-.3.9l-.9.9a1.1 1.1 0 0 1-1.6 0l-3.2-3.2-4.6 4.6a1 1 0 0 1-1.4-1.4l4.6-4.6-3.2-3.2a1.1 1.1 0 0 1 0-1.6l.9-.9a1.1 1.1 0 0 1 .9-.3l3.9.4 3.3-3.3a1.6 1.6 0 0 1 .4-1.6z"/>')
+  };
+  const PF = {
+    gmail: FILL('<path d="M2.8 7.4A2.4 2.4 0 0 1 5.2 5h13.6a2.4 2.4 0 0 1 2.4 2.4v.2L12 13.3 2.8 7.6z"/><path d="M2.8 9.9v6.7A2.4 2.4 0 0 0 5.2 19h13.6a2.4 2.4 0 0 0 2.4-2.4V9.9l-8.6 5.3a1.2 1.2 0 0 1-1.2 0z"/>'),
+    pulse: SVG('<path stroke-width="2.4" d="M2.8 12.5h3.8l2.6-6.3 5 12.3 2.7-6h4.3"/>'),
+    reminders: FILL('<path d="M12 2.8a6.2 6.2 0 0 0-6.2 6.2v3.5L4 15.3a1.1 1.1 0 0 0 .9 1.7h14.2a1.1 1.1 0 0 0 .9-1.7l-1.8-2.8V9A6.2 6.2 0 0 0 12 2.8z"/><path d="M9.3 18.6a2.7 2.7 0 0 0 5.4 0z"/>'),
+    learn: FILL('<path d="M11.5 3.6a1.2 1.2 0 0 1 1 0l9.3 4.6a.8.8 0 0 1 0 1.4l-9.3 4.6a1.2 1.2 0 0 1-1 0L2.2 9.6a.8.8 0 0 1 0-1.4z"/><path d="M6 12.6v3.6c0 1.8 2.7 3.3 6 3.3s6-1.5 6-3.3v-3.6l-5 2.5a2.2 2.2 0 0 1-2 0z"/><path d="M20.6 10.2v5.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'),
+    daily: FILL('<circle cx="12" cy="12" r="4.6"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 2.6v1.8M12 19.6v1.8M2.6 12h1.8M19.6 12h1.8M5.4 5.4l1.3 1.3M17.3 17.3l1.3 1.3M5.4 18.6l1.3-1.3M17.3 6.7l1.3-1.3"/>'),
+    today: FILL('<path d="M5 4.5h11.5A1.5 1.5 0 0 1 18 6v12.2a1.8 1.8 0 0 0 1.8 1.8H6.2A3.2 3.2 0 0 1 3 16.8V6.5a2 2 0 0 1 2-2z"/><path d="M19 9h1.5a.5.5 0 0 1 .5.5v8.7a1.8 1.8 0 0 1-2 1.8z"/><rect x="6.2" y="7.6" width="8.6" height="3.4" rx=".8" fill="var(--pf-bg)"/><path d="M6.6 14h7.8M6.6 16.8h5.6" stroke="var(--pf-bg)" stroke-width="1.6" stroke-linecap="round"/>')
+  };
+  const ICONS = { gmail: 1, pulse: 1, reminders: 1, learn: 1, daily: 1 };
+
+  const accent = n => { document.documentElement.dataset.accent = /^[a-z]+$/.test(n || "") ? n : "green"; };
+  accent(window.__mooAccent);
+  window.MooIOS = { accent };
+
+  function compose() {
+    const b = document.getElementById("uiCompose");
+    if (b && !b.dataset.ios) { b.dataset.ios = "1"; b.innerHTML = I.plus; }
+  }
+
+  const swapSvg = s => { const t = document.createElement("span"); t.innerHTML = I.back; t.firstChild.dataset.ios = "1"; s.replaceWith(t.firstChild); };
+  function icons() {
+    [["callBtn", "phone"], ["micBtn", "mic"], ["sendBtn", "send"], ["uiPlus", "plus"], ["camBtn", "camera"]].forEach(([id, n]) => {
+      const b = document.getElementById(id);
+      if (b && b.dataset.ios !== n) { b.dataset.ios = n; b.innerHTML = I[n]; }
+    });
+    document.querySelectorAll("#uiBack > svg:not([data-ios]), #uiPage .v2-pback > svg:not([data-ios])").forEach(swapSvg);
+  }
+
+  function callCap() {
+    const call = document.getElementById("callBtn");
+    if (!call || call.parentElement.classList.contains("ios-cap")) return;
+    const cap = document.createElement("span");
+    cap.className = "ios-cap";
+    const v = document.createElement("button");
+    v.type = "button"; v.className = "icon-btn"; v.id = "iosVideo";
+    v.setAttribute("aria-label", "Video call"); v.title = "Video call";
+    v.innerHTML = I.video;
+    v.addEventListener("click", () => post({ video: true }));
+    call.parentElement.insertBefore(cap, call);
+    cap.append(v, call);
+  }
+
+  function pic(m, id) {
+    if (!m || m.dataset.ico === id) return;
+    m.dataset.ico = id;
+    m.classList.add("ios-ico");
+    m.innerHTML = PF[id];
+  }
+  function chatIcons() {
+    document.querySelectorAll("#chatList li[data-id]").forEach(li => {
+      const id = li.dataset.id;
+      if (ICONS[id]) pic(li.querySelector(".mav"), id);
+      const pin = li.querySelector(".v2-l1 > .v2-pin"), l2 = li.querySelector(".v2-l2");
+      if (pin && l2) { pin.innerHTML = I.pin; l2.insertBefore(pin, l2.querySelector(".v2-pill")); }
+    });
+    document.querySelectorAll("#uiStatus > .v2-st:not(.ios-story)").forEach(b => {
+      const label = (b.querySelector("small") || {}).textContent || "";
+      const id = /remind/i.test(label) ? "reminders" : b.dataset.act === "today" ? "today" : b.dataset.id;
+      if (!PF[id]) return;
+      const m = b.querySelector(".v2-ring > .mav, .v2-ring > .v2-sti");
+      if (m) pic(m, id);
+    });
+  }
+
+  let filter = "all";
+  function chips() {
+    const list = document.getElementById("chatList"), search = document.querySelector(".side .side-search");
+    if (!list || !search) return;
+    let c = document.getElementById("iosChips");
+    if (!c) {
+      c = document.createElement("div");
+      c.id = "iosChips";
+      c.className = "ios-chips";
+      c.setAttribute("role", "tablist");
+      c.innerHTML = [["all", "All"], ["unread", "Unread"], ["pinned", "Pinned"], ["momo", "Momo"], ["updates", "Updates"]]
+        .map(([k, t]) => `<button type="button" role="tab" data-f="${k}"><span>${t}</span><small></small></button>`).join("");
+      c.addEventListener("click", e => {
+        const b = e.target.closest("button[data-f]");
+        if (!b) return;
+        filter = b.dataset.f;
+        post({ vibrate: 8 });
+        chips();
+      });
+      search.after(c);
+    }
+    const rows = list.querySelectorAll("li.v2-row").length, mine = list.querySelectorAll('li.v2-row[data-id^="c"]').length;
+    const n = { unread: list.querySelectorAll("li.v2-row.unread").length, pinned: list.querySelectorAll("li.v2-row.pinned").length,
+                momo: mine, updates: rows - mine };
+    c.querySelectorAll("button").forEach(b => {
+      const on = b.dataset.f === filter, k = b.dataset.f, t = k === "all" || !n[k] ? "" : n[k] > 99 ? "99+" : String(n[k]);
+      if (b.classList.contains("on") !== on) { b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); }
+      const s = b.querySelector("small");
+      if (s.textContent !== t) s.textContent = t;
+    });
+    if (list.dataset.f !== filter) list.dataset.f = filter;
+  }
+
+  let reply = null;
+  function replyBar() {
+    const comp = document.getElementById("composer");
+    let r = document.getElementById("iosReply");
+    if (!reply) { if (r) r.remove(); return; }
+    if (!comp) return;
+    if (!r) {
+      r = document.createElement("div");
+      r.id = "iosReply";
+      r.className = "ios-reply";
+      r.innerHTML = `<span class="ios-rq"><b></b><span></span></span><button type="button" aria-label="Don't reply to it">${I.x}</button>`;
+      r.querySelector("button").addEventListener("click", () => { reply = null; replyBar(); });
+      comp.parentNode.insertBefore(r, comp);
+    }
+    if (r.querySelector("b").textContent !== reply.who) r.querySelector("b").textContent = reply.who;
+    if (r.querySelector(".ios-rq > span").textContent !== reply.text) r.querySelector(".ios-rq > span").textContent = reply.text;
+  }
+  function quote() {
+    const box = document.getElementById("input");
+    if (!reply || !box || !box.value.trim()) return;
+    box.value = "> " + reply.text + "\n\n" + box.value;
+    reply = null;
+    setTimeout(replyBar, 0);
+  }
+  document.addEventListener("keydown", e => {
+    if (e.target && e.target.id === "input" && e.key === "Enter" && !e.shiftKey && !e.isComposing) quote();
+  }, true);
+  document.addEventListener("click", e => { if (e.target.closest && e.target.closest("#sendBtn")) quote(); }, true);
+  addEventListener("hashchange", () => { reply = null; replyBar(); });
+
+  let drag = null;
+  const LIMIT = 76, FIRE = 58;
+  document.addEventListener("touchstart", e => {
+    const row = e.touches.length === 1 && e.target.closest && e.target.closest(".messages .row.moo, .messages .row.me");
+    if (!row || e.target.closest("button, a, input, textarea, audio, video")) { drag = null; return; }
+    const t = e.touches[0];
+    drag = { row, x: t.clientX, y: t.clientY, dx: 0, on: false, fired: false };
+  }, { passive: true });
+  document.addEventListener("touchmove", e => {
+    if (!drag) return;
+    const t = e.touches[0], dx = t.clientX - drag.x, dy = t.clientY - drag.y;
+    if (!drag.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; }
+      if (dx < 12) { if (dx < -12) drag = null; return; }
+      drag.on = true;
+      drag.row.classList.add("ios-drag");
+      drag.ico = document.createElement("span");
+      drag.ico.className = "ios-rico";
+      drag.ico.innerHTML = I.reply;
+      drag.row.prepend(drag.ico);
+    }
+    e.preventDefault();
+    drag.dx = Math.max(0, Math.min(LIMIT, dx * 0.62));
+    drag.row.style.transform = `translateX(${drag.dx}px)`;
+    const k = Math.min(1, drag.dx / FIRE);
+    drag.ico.style.opacity = String(k);
+    drag.ico.style.transform = `translateX(${-drag.dx}px) scale(${0.6 + 0.4 * k})`;
+    if (!drag.fired && drag.dx >= FIRE) { drag.fired = true; post({ vibrate: 12 }); }
+    if (drag.fired && drag.dx < FIRE - 8) drag.fired = false;
+  }, { passive: false });
+  const dragEnd = () => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    if (!d.on) return;
+    d.row.classList.remove("ios-drag");
+    d.row.style.transition = "transform .22s cubic-bezier(.2,.8,.2,1)";
+    d.row.style.transform = "";
+    setTimeout(() => { d.row.style.transition = ""; if (d.ico) d.ico.remove(); }, 240);
+    if (!d.fired) return;
+    const body = d.row.querySelector(".md") || d.row.querySelector(".bubble") || d.row.querySelector(".body");
+    const text = ((body && body.textContent) || "").replace(/\s+/g, " ").trim();
+    if (!text) return;
+    const her = d.row.classList.contains("moo");
+    reply = { who: her ? ((document.getElementById("chatTitle") || {}).textContent || "Moo").trim() : "You", text: text.length > 140 ? text.slice(0, 139) + "…" : text };
+    replyBar();
+    const box = document.getElementById("input");
+    if (box) box.focus();
+  };
+  document.addEventListener("touchend", dragEnd, true);
+  document.addEventListener("touchcancel", dragEnd, true);
+
+  function backs() {
+    document.querySelectorAll(".v2-pback:not([aria-label])").forEach(b => {
+      const s = b.querySelector("span");
+      b.setAttribute("aria-label", "Back" + (s && s.textContent.trim() ? " to " + s.textContent.trim() : ""));
+    });
+  }
+
+  function settings() {
+    if (document.documentElement.dataset.tab === "health") {
+      document.querySelectorAll("#uiPage .item-title b").forEach(b => {
+        const li = b.closest("li"), f = li && li.querySelector(".item-footer");
+        if (b.textContent.trim() === "Pulse" && f && /read only/i.test(f.textContent) && li.style.display !== "none") li.style.display = "none";
+      });
+    }
+    if (document.documentElement.dataset.tab !== "settings") return;
+    document.querySelectorAll("#uiPage h2.v2-sec").forEach(h => {
+      const next = h.nextElementSibling;
+      if (h.textContent.trim() === "Notifications" && next && next.classList.contains("v2-push") && h.style.display !== "none") {
+        h.style.display = "none"; next.style.display = "none";
+      }
+    });
+  }
+
+  let nav = null, navText = null, navBack = null;
+  function navTitle() {
+    if (!nav) {
+      nav = document.createElement("div");
+      nav.id = "iosNav";
+      navText = document.createElement("span");
+      navText.setAttribute("aria-hidden", "true");
+      navBack = document.createElement("button");
+      navBack.type = "button"; navBack.className = "ios-navback ios-gl"; navBack.hidden = true;
+      navBack.setAttribute("aria-label", "Back");
+      navBack.innerHTML = I.back;
+      navBack.addEventListener("click", () => { const b = document.querySelector("#uiPage .v2-pback"); if (b) b.click(); });
+      nav.append(navBack, navText);
+      document.body.appendChild(nav);
+    }
+    const page = document.getElementById("uiPage");
+    const h = page && page.offsetParent !== null && page.querySelector(".v2-ph h1, .v2-you h1");
+    const top = (parseFloat(getComputedStyle(nav).paddingTop) || 0) + 44;
+    const on = !!h && h.getBoundingClientRect().bottom < top;
+    const t = on ? (h.closest(".v2-you") ? "You" : h.textContent.trim()) : navText.textContent;
+    if (navText.textContent !== t) navText.textContent = t;
+    const back = on && page.querySelector(".v2-pback");
+    if (navBack.hidden !== !back) navBack.hidden = !back;
+    if (document.documentElement.classList.contains("ios-scrolled") !== on) document.documentElement.classList.toggle("ios-scrolled", on);
+  }
+
+  const ADD = {
+    activity: { mode: "task", kinds: ["did", "felt", "note"], label: "Add a task or a journal line" },
+    health: { mode: "event", kinds: ["ate", "water", "sleep"], label: "Log what you ate, drank or slept" }
+  };
+  function headPlus(from) {
+    const head = document.querySelector("#uiPage > .v2-ph:not(.v2-sub), #uiPage .v2-ph:not(.v2-sub)");
+    if (!head) return;
+    let plus = head.querySelector(".ios-hplus");
+    if (plus && plus.dataset.iosAdd === from) return;
+    if (!plus) {
+      plus = document.createElement("button");
+      plus.type = "button";
+      plus.className = "ios-hplus";
+      plus.innerHTML = I.plus;
+      head.appendChild(plus);
+    }
+    plus.dataset.iosAdd = from;
+    plus.setAttribute("aria-label", ADD[from].label);
+  }
+  function healthPlus() {
+    if (document.documentElement.dataset.tab === "health") headPlus("health");
+  }
+  function keepKind(box, from) {
+    const want = ADD[from].kinds;
+    if (box.dataset.mode === "event" && !want.includes(box.dataset.kind)) {
+      const b = box.querySelector(`[data-a="kind"][data-v="${want[0]}"]`);
+      if (b) b.click();
+    }
+  }
+  function openAdd(from) {
+    if (!window.MooLife || !MooLife.add) return;
+    MooLife.add(ADD[from].mode);
+    let tries = 0;
+    const tag = () => {
+      const box = document.getElementById("lifeAdd");
+      if (!box) { if (++tries < 20) requestAnimationFrame(tag); return; }
+      box.dataset.iosFrom = from;
+      keepKind(box, from);
+      new MutationObserver(() => keepKind(box, from)).observe(box, { attributes: true, attributeFilter: ["data-mode", "data-kind"] });
+    };
+    tag();
+  }
+  document.addEventListener("click", e => {
+    const b = e.target.closest && e.target.closest(".ios-hplus[data-ios-add]");
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openAdd(b.dataset.iosAdd);
+  }, true);
+  function dayCard() {
+    const card = document.querySelector("#uiPage .v2-today");
+    if (!card) return;
+    headPlus("activity");
+    const stack = card.parentElement;
+    if (stack && stack.firstElementChild !== card) stack.insertBefore(card, stack.firstElementChild);
+    card.querySelectorAll(".v2-row2 > button[data-act]").forEach(b => {
+      if (b.dataset.ios) return;
+      const k = b.dataset.act === "log-more" ? ["Log an event", I.plus, "Log an event: food, water, sleep, the gym, how you feel"]
+        : b.dataset.act === "journal" ? ["Open journal", I.book, "Open your journal: every day so far"] : null;
+      if (!k) return;
+      b.dataset.ios = "1";
+      b.classList.add("ios-dbtn", b.dataset.act === "log-more" ? "ios-dmain" : "ios-dalt");
+      b.innerHTML = k[1] + `<span>${k[0]}</span>`;
+      b.setAttribute("aria-label", k[2]);
+    });
+    const ul = document.getElementById("uiDay");
+    if (!ul) return;
+    ul.querySelectorAll(':scope > li[data-k="pc"]').forEach(li => li.remove());
+    const shown = ul.querySelectorAll(":scope > li[data-k]").length, more = ul.querySelector(":scope > .v2-more");
+    const n = document.getElementById("uiDayN"), all = shown + (more ? parseInt(more.textContent, 10) || 0 : 0), t = all ? String(all) : "";
+    if (n && n.textContent !== t) n.textContent = t;
+    if (!shown && !ul.querySelector(":scope > .v2-wait")) {
+      const none = document.createElement("li");
+      none.className = "v2-wait";
+      none.textContent = "Nothing yet today. A line here goes to your journal.";
+      ul.prepend(none);
+    }
+  }
+
+  const call = (p, o) => (typeof api === "function" ? api(p, o) : Promise.reject(new Error("not ready")));
+  const chatList = () => { try { return (typeof S === "object" && S && S.chats) || []; } catch (_) { return []; } };
+  const keep = {
+    get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
+  };
+  const ymd = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const plain = s => String(s || "").replace(/```[\s\S]*?```/g, " ").replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/^#{1,6}\s*/gm, "").replace(/^\s*[-*•]\s+/gm, "• ")
+    .replace(/(\*\*|__|\*|`|~~)/g, "").replace(/\n{3,}/g, "\n\n").trim();
+  const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : s);
+
+  let brief = { day: "", has: false, at: 0 };
+  function briefCheck() {
+    if (Date.now() - brief.at < 600000) return;
+    brief.at = Date.now();
+    call("/api/today").then(t => {
+      brief = { day: (t && t.day) || "", has: !!(t && t.briefing && t.briefing.md) && t.day === ymd(new Date()), at: Date.now() };
+      soon();
+    }).catch(() => {});
+  }
+  const RING_GAP = 8;
+  const ring = n => {
+    if (n <= 1) return "var(--ios-accent)";
+    const s = 360 / n, h = RING_GAP / 2, p = [];
+    for (let k = 0; k < n; k++) p.push(`transparent ${k * s}deg ${k * s + h}deg`, `var(--ios-accent) ${k * s + h}deg ${(k + 1) * s - h}deg`, `transparent ${(k + 1) * s - h}deg ${(k + 1) * s}deg`);
+    return `conic-gradient(${p.join(", ")})`;
+  };
+  function highlights() {
+    const st = document.getElementById("uiStatus");
+    if (!st) return;
+    briefCheck();
+    if (!document.getElementById("iosHlHead")) {
+      const h = document.createElement("h2");
+      h.id = "iosHlHead";
+      h.className = "v2-sec ios-hlh";
+      h.textContent = "Highlights";
+      st.before(h);
+    }
+    const b = st.querySelector(':scope > .v2-st[data-act="today"]');
+    if (b) {
+      const on = brief.has && keep.get("ios.seen.brief") !== brief.day;
+      if (b.classList.contains("new") !== on) b.classList.toggle("new", on);
+    }
+    const chats = chatList();
+    st.querySelectorAll(":scope > .v2-st").forEach(x => {
+      let v = "";
+      if (x.classList.contains("new")) {
+        const c = x.dataset.id && chats.find(y => y.id === x.dataset.id);
+        v = ring(Math.min(Math.max((c && c.unread) || 1, 1), 8));
+      }
+      if (x.style.getPropertyValue("--ring") !== v) { if (v) x.style.setProperty("--ring", v); else x.style.removeProperty("--ring"); }
+    });
+  }
+
+  const SV = { on: false, seq: [], at: 0, slides: [], i: 0, ms: 0, dur: 6000, last: 0, raf: 0, held: false, tok: 0, chat: null,
+               seen: new Set(), touched: 0, briefDay: "" };
+
+  function sequence() {
+    const st = document.getElementById("uiStatus");
+    if (!st) return [];
+    const all = [...st.querySelectorAll(":scope > .v2-st")];
+    return all.filter(b => b.classList.contains("new")).concat(all.filter(b => !b.classList.contains("new"))).map(b => {
+      const pulse = b.classList.contains("ios-story"), brf = b.dataset.act === "today";
+      return { kind: pulse ? "pulse" : brf ? "brief" : "chat", id: pulse ? b.dataset.story : brf ? "today" : b.dataset.id || "",
+               label: ((b.querySelector("small") || {}).textContent || "").trim(), pic: (b.querySelector(".v2-ring") || {}).innerHTML || "",
+               fresh: b.classList.contains("new") };
+    }).filter(h => h.id);
+  }
+  const button = h => document.querySelector(h.kind === "pulse" ? `#uiStatus > .ios-story[data-story="${CSS.escape(h.id)}"]`
+    : h.kind === "brief" ? '#uiStatus > .v2-st[data-act="today"]' : `#uiStatus > .v2-st[data-id="${CSS.escape(h.id)}"]`);
+
+  window.addEventListener("click", e => {
+    const b = e.target.closest && e.target.closest("#uiStatus > .v2-st");
+    if (!b || b.dataset.iosPass) return;
+    const seq = sequence(), key = b.classList.contains("ios-story") ? b.dataset.story : b.dataset.act === "today" ? "today" : b.dataset.id;
+    const at = seq.findIndex(h => h.id === key);
+    if (at < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    SV.seq = seq;
+    SV.seen = new Set();
+    show(at, 0);
+  }, true);
+
+  function show(at, start) {
+    const h = SV.seq[at];
+    if (!h) return close();
+    if (h.kind === "pulse") {
+      let a = at, z = at;
+      while (a > 0 && SV.seq[a - 1].kind === "pulse") a--;
+      while (z + 1 < SV.seq.length && SV.seq[z + 1].kind === "pulse") z++;
+      post({ pulse: { act: "story", story: h.id, slide: start < 0 ? 999 : 0, block: SV.seq.slice(a, z + 1).map(x => x.id), prev: a > 0, more: z + 1 < SV.seq.length } });
+      close(true);
+      return;
+    }
+    const v = viewer(), dir = !SV.on ? "" : at > SV.at ? "next" : at < SV.at ? "prev" : "";
+    SV.at = at;
+    SV.tok++;
+    const tok = SV.tok;
+    SV.chat = null;
+    SV.slides = [{ wait: true }];
+    SV.i = 0;
+    if (!SV.on) {
+      SV.on = true;
+      v.hidden = false;
+      document.documentElement.classList.add("ios-sv-open");
+      post({ story: true });
+      requestAnimationFrame(() => v.classList.add("on"));
+      run();
+    }
+    v.dataset.k = h.kind === "brief" ? "today" : /remind/i.test(h.label) ? "reminders" : h.id;
+    v.querySelector(".sv-av").innerHTML = h.pic;
+    v.querySelector(".sv-who b").textContent = h.label;
+    if (dir) { const s = v.querySelector(".sv-stage"); s.classList.remove("next", "prev"); void s.offsetWidth; s.classList.add(dir); }
+    draw();
+    (h.kind === "brief" ? call("/api/today").then(briefSlides) : call("/api/chats/" + encodeURIComponent(h.id)).then(c => chatSlides(h, c)))
+      .catch(() => ({ slides: [{ text: "Couldn't load this. Open Updates again to try again.", small: true }], from: 0 }))
+      .then(r => {
+        if (tok !== SV.tok) return;
+        SV.slides = r.slides.length ? r.slides : [{ text: "Nothing new here.", small: true }];
+        SV.i = start < 0 ? SV.slides.length - 1 : Math.min(r.from || 0, SV.slides.length - 1);
+        draw();
+      });
+  }
+
+  function chatSlides(h, c) {
+    const turns = ((c && c.turns) || []).filter(t => t.role !== "user" && t.i >= 0 && (plain(t.content) || (t.assets && t.assets.length)));
+    const day = ymd(new Date());
+    let hers = turns.filter(t => String(t.t || "").slice(0, 10) === day);
+    if (!hers.length) hers = turns.slice(-3);
+    hers = hers.slice(-8);
+    SV.chat = c;
+    const meta = chatList().find(x => x.id === h.id), unread = (meta && meta.unread) || 0;
+    const slides = hers.map(t => ({ text: clip(plain(t.content) || "A photo: open the chat to see it.", 520), time: t.t || "", voice: t.kind === "voice" }));
+    return { slides, from: h.fresh && unread ? Math.max(0, slides.length - unread) : 0 };
+  }
+  function briefSlides(t) {
+    const out = [], today = t && t.day === ymd(new Date());
+    if (today && t.briefing && t.briefing.md) {
+      const secs = [];
+      let cur = null;
+      String(t.briefing.md).split("\n").forEach(line => {
+        const m = /^#{1,4}\s+(.+)/.exec(line);
+        if (m) { cur = { k: plain(m[1]), lines: [] }; secs.push(cur); return; }
+        if (!line.trim()) return;
+        if (!cur) { cur = { k: "Today's briefing", lines: [] }; secs.push(cur); }
+        cur.lines.push(line);
+      });
+      secs.filter(s => s.lines.length && !/^(sources?|links?|references?)$/i.test(s.k.trim())).slice(0, 7).forEach(s => out.push({ kicker: s.k, text: clip(plain(s.lines.slice(0, 5).join("\n")), 420) }));
+    }
+    if (today && t.words && t.words.md) out.push({ kicker: "Words of the day", text: clip(plain(t.words.md), 420) });
+    if (!out.length) out.push({ kicker: "Briefing", text: "No briefing yet today.", make: true });
+    SV.briefDay = (t && t.day) || "";
+    return { slides: out, from: 0 };
+  }
+
+  function viewer() {
+    let v = document.getElementById("iosSV");
+    if (v) return v;
+    v = document.createElement("div");
+    v.id = "iosSV";
+    v.className = "ios-sv";
+    v.hidden = true;
+    v.setAttribute("role", "dialog");
+    v.setAttribute("aria-modal", "true");
+    v.innerHTML = '<div class="sv-stage"><div class="sv-bars"></div>'
+      + `<div class="sv-head"><span class="sv-av" aria-hidden="true"></span><span class="sv-who"><b></b><small></small></span><button type="button" class="sv-x" aria-label="Close">${I.x}</button></div>`
+      + '<div class="sv-card" aria-live="polite"><div class="sv-k"></div><div class="sv-t"></div></div>'
+      + `<div class="sv-foot"><button type="button" class="sv-go"><span></span>${I.up}</button></div></div>`;
+    document.body.appendChild(v);
+    const stage = v.querySelector(".sv-stage");
+    v.querySelector(".sv-x").addEventListener("click", e => { e.stopPropagation(); close(); });
+    v.querySelector(".sv-go").addEventListener("click", e => { e.stopPropagation(); go(); });
+    let g = null;
+    v.addEventListener("touchstart", e => {
+      if (e.target.closest(".sv-x, .sv-go") || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      g = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0 };
+      SV.held = true;
+      v.classList.add("held");
+    }, { passive: true });
+    v.addEventListener("touchmove", e => {
+      if (!g) return;
+      const t = e.touches[0];
+      g.dx = t.clientX - g.x; g.dy = t.clientY - g.y;
+      if (g.dy > 0 && g.dy > Math.abs(g.dx)) stage.style.transform = `translateY(${g.dy * 0.7}px) scale(${1 - Math.min(g.dy, 400) / 2400})`;
+      else if (Math.abs(g.dx) > 6) stage.style.transform = `translateX(${g.dx * 0.55}px)`;
+      e.preventDefault();
+    }, { passive: false });
+    const end = () => {
+      if (!g) return;
+      const d = g;
+      g = null;
+      SV.held = false;
+      SV.touched = Date.now();
+      v.classList.remove("held");
+      stage.style.transition = "transform .22s cubic-bezier(.2,.8,.2,1)";
+      stage.style.transform = "";
+      setTimeout(() => { stage.style.transition = ""; }, 240);
+      if (d.dy > 110 && d.dy > Math.abs(d.dx)) return close();
+      if (Math.abs(d.dx) > 60 && Math.abs(d.dx) > Math.abs(d.dy)) return d.dx < 0 ? jump(1) : jump(-1);
+      if (Date.now() - d.t < 350 && Math.abs(d.dx) < 12 && Math.abs(d.dy) < 12) (d.x < innerWidth / 3 ? prev() : next());
+    };
+    v.addEventListener("touchend", end);
+    v.addEventListener("touchcancel", end);
+    v.addEventListener("click", e => {
+      if (Date.now() - SV.touched < 700 || e.target.closest(".sv-x, .sv-go")) return;
+      (e.clientX < innerWidth / 3 ? prev : next)();
+    });
+    document.addEventListener("keydown", e => {
+      if (!SV.on) return;
+      if (e.key === "Escape") close();
+      else if (e.key === "ArrowRight") next();
+      else if (e.key === "ArrowLeft") prev();
+    });
+    return v;
+  }
+
+  function draw() {
+    const v = viewer(), h = SV.seq[SV.at], s = SV.slides[SV.i] || {};
+    const bars = v.querySelector(".sv-bars"), n = SV.slides.length;
+    if (bars.children.length !== n) bars.innerHTML = "<i><b></b></i>".repeat(n);
+    [...bars.children].forEach((x, k) => { x.firstChild.style.width = k < SV.i ? "100%" : "0%"; });
+    const card = v.querySelector(".sv-card");
+    card.classList.toggle("wait", !!s.wait);
+    v.querySelector(".sv-k").textContent = s.kicker || (s.voice ? "Voice note" : "");
+    const t = v.querySelector(".sv-t"), txt = s.wait ? "" : s.text || "";
+    t.textContent = txt;
+    t.dataset.len = s.small ? "l" : txt.length < 70 ? "s" : txt.length < 160 ? "m" : txt.length < 320 ? "l" : "xl";
+    const tm = /^\d{4}-\d{2}-\d{2}[ T](\d{2}:\d{2})/.exec(s.time || ""), d = String(s.time || "");
+    v.querySelector(".sv-who small").textContent = tm ? (d.slice(0, 10) === ymd(new Date()) ? "Today " : d.slice(8, 10) + "/" + d.slice(5, 7) + " ") + tm[1]
+      : h.kind === "brief" ? "Today" : "";
+    v.querySelector(".sv-go span").textContent = h.kind === "brief" ? (s.make ? "Make today's briefing" : "Open the briefing") : "Open chat";
+    v.querySelector(".sv-go").hidden = !!s.wait;
+    v.setAttribute("aria-label", `${h.label}, ${SV.i + 1} of ${n}`);
+    card.classList.remove("in");
+    void card.offsetWidth;
+    card.classList.add("in");
+    SV.ms = 0;
+    SV.dur = s.wait ? Infinity : Math.min(15000, Math.max(5000, 3500 + txt.length * 38));
+    if (!s.wait && SV.i === n - 1) seen(h);
+  }
+
+  function seen(h) {
+    SV.seen.add(h.kind + ":" + h.id);
+    if (h.kind === "brief") { if (SV.briefDay) keep.set("ios.seen.brief", SV.briefDay); return; }
+    const c = SV.chat, meta = chatList().find(x => x.id === h.id);
+    if (!c || !c.meta || typeof shows !== "function") return;
+    const s = shows(c);
+    if (meta && (meta.seen || 0) >= s.count && (meta.seen_calls || 0) >= s.calls) return;
+    call(`/api/chats/${encodeURIComponent(h.id)}/seen`, { method: "POST", body: { count: s.count, calls: s.calls, rev: s.rev } })
+      .then(r => { if (meta && r) Object.assign(meta, { seen: r.seen, seen_calls: r.seen_calls, unread: r.unread }); }).catch(() => {});
+  }
+
+  function run() {
+    cancelAnimationFrame(SV.raf);
+    SV.last = performance.now();
+    const tick = now => {
+      if (!SV.on) return;
+      if (!SV.held) SV.ms += Math.min(now - SV.last, 100);
+      SV.last = now;
+      const p = Math.min(1, SV.ms / SV.dur), b = document.querySelector("#iosSV .sv-bars > i:nth-child(" + (SV.i + 1) + ") > b");
+      if (b) b.style.width = (p * 100).toFixed(2) + "%";
+      if (p >= 1) next();
+      SV.raf = requestAnimationFrame(tick);
+    };
+    SV.raf = requestAnimationFrame(tick);
+  }
+  function next() {
+    if (SV.slides[SV.i] && SV.slides[SV.i].wait) return;
+    if (SV.i + 1 < SV.slides.length) { SV.i++; draw(); } else jump(1);
+  }
+  function prev() { if (SV.i > 0) { SV.i--; draw(); } else jump(-1); }
+  function jump(d) {
+    const to = SV.at + d;
+    if (to >= 0 && to < SV.seq.length) return show(to, d < 0 ? -1 : 0);
+    if (d > 0) close(); else SV.ms = 0;
+  }
+  function go() {
+    const h = SV.seq[SV.at];
+    close();
+    const b = button(h);
+    if (!b) return;
+    b.dataset.iosPass = "1";
+    b.click();
+    delete b.dataset.iosPass;
+  }
+  function close(handoff) {
+    if (!SV.on) return;
+    SV.on = false;
+    SV.tok++;
+    cancelAnimationFrame(SV.raf);
+    const v = document.getElementById("iosSV");
+    if (v) {
+      v.classList.remove("on");
+      if (handoff) v.hidden = true; else setTimeout(() => { if (!SV.on) v.hidden = true; }, 260);
+    }
+    document.documentElement.classList.remove("ios-sv-open");
+    if (!handoff) post({ story: false });
+    SV.seen.forEach(k => {
+      const i = k.indexOf(":"), b = button({ kind: k.slice(0, i), id: k.slice(i + 1) });
+      if (b && k.startsWith("chat:")) b.classList.remove("new");
+    });
+    soon();
+  }
+  function after(id) {
+    const k = SV.seq.findIndex(h => h.kind === "pulse" && h.id === id);
+    if (k >= 0 && k + 1 < SV.seq.length) show(k + 1, 0); else post({ story: false });
+  }
+  function before(id) {
+    const k = SV.seq.findIndex(h => h.kind === "pulse" && h.id === id);
+    if (k > 0) show(k - 1, -1); else post({ story: false });
+  }
+  window.MooIOS.after = after;
+  window.MooIOS.before = before;
+
+  const her = () => chatList().find(c => c.mode === "talk" && !ICONS[c.id]);
+  function inHerChat(then) {
+    const c = her();
+    if (!c) { const b = document.getElementById("uiCompose"); if (b) b.click(); return; }
+    location.hash = "#/c/" + encodeURIComponent(c.id);
+    let n = 0;
+    const t = setInterval(() => {
+      let here = false;
+      try { here = !!(S.cur && S.cur.meta && S.cur.meta.id === c.id) && document.documentElement.classList.contains("at-chat"); } catch (_) {}
+      if (here || ++n > 40) { clearInterval(t); if (here && then) then(); }
+    }, 100);
+  }
+  const typeHere = () => { const box = document.getElementById("input"); if (box) box.focus(); };
+  const tap = id => { const b = document.getElementById(id); if (b) b.click(); };
+  const QUICK = {
+    call: () => inHerChat(() => { const b = document.getElementById("callBtn"); if (b && !b.hidden) b.click(); }),
+    video: () => post({ video: true }),
+    today: () => tap("todayBtn"),
+    word: () => tap("wordBtn")
+  };
+  const hello = () => { const h = new Date().getHours(); return h < 5 ? "Still up?" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : h < 22 ? "Good evening" : "Good night"; };
+  let moo = null, mooTop = 0;
+  function newQuick() {
+    const box = document.querySelector('#messages .seg[aria-label="Kind of chat"]');
+    const hello = box && box.parentElement;
+    if (!hello || hello.querySelector(".ios-newq")) return;
+    const q = document.createElement("div");
+    q.className = "ios-quick ios-newq";
+    q.innerHTML = [["call", "Call", I.phone], ["video", "Video", I.video], ["today", "Briefing", I.sun], ["word", "New word", I.book]]
+      .map(([k, t, i]) => `<button type="button" data-q="${k}">${i}<span>${t}</span></button>`).join("");
+    q.addEventListener("click", e => {
+      const b = e.target.closest("button[data-q]");
+      if (!b) return;
+      e.stopPropagation();
+      post({ vibrate: 8 });
+      QUICK[b.dataset.q]();
+    });
+    const chipsRow = hello.querySelector(".chips");
+    if (chipsRow) chipsRow.replaceWith(q); else hello.appendChild(q);
+  }
+  function mooCard() {
+    newQuick();
+    if (moo && moo.isConnected) moo.remove();
+  }
+
+  function herPics() {
+    const src = document.querySelector(".top .v2-hav > .mav");
+    if (!src) return;
+    const key = location.hash + "|" + ((src.querySelector("img") || {}).src || src.textContent);
+    document.querySelectorAll("#messages .row.moo.r-last > .av").forEach(a => {
+      if (a.dataset.k !== key) { a.dataset.k = key; a.innerHTML = src.outerHTML; }
+    });
+  }
+
+  function pulseRow() {
+    const head = document.getElementById("uiHead");
+    if (!head || head.querySelector(".ios-seg")) return;
+    const r = document.createElement("div");
+    r.className = "ios-seg";
+    r.setAttribute("role", "tablist");
+    r.innerHTML = '<button type="button" role="tab" class="on" aria-selected="true">Chats</button>'
+      + '<button type="button" role="tab" aria-selected="false" data-mxopen="pulse">Pulse</button>';
+    r.firstChild.addEventListener("click", () => { const l = document.getElementById("chatList"); if (l) l.scrollTo({ top: 0, behavior: "smooth" }); });
+    head.prepend(r);
+  }
+
+  function who() {
+    const t = document.getElementById("chatTitle"), m = document.getElementById("messages");
+    if (!t || !m) return;
+    const n = JSON.stringify(((t.textContent || "").trim() || "Moo").slice(0, 40));
+    if (m.dataset.who !== n) { m.dataset.who = n; m.style.setProperty("--who", n); }
+  }
+
+  function activity() {
+    document.querySelectorAll("h1").forEach(h => { if (!h.childElementCount && h.textContent.trim() === "Updates") h.textContent = "Activity"; });
+  }
+
+  let queued = false;
+  function all() {
+    queued = false;
+    activity(); compose(); icons(); callCap(); chatIcons(); chips(); backs(); settings(); navTitle(); replyBar(); dayCard(); healthPlus(); highlights();
+    mooCard(); herPics(); pulseRow(); who();
+  }
+  const soon = () => { if (!queued) { queued = true; requestAnimationFrame(all); } };
+
+  function start() {
+    all();
+    new MutationObserver(soon).observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("scroll", e => { if (e.target && e.target.id === "uiPage") soon(); }, true);
+    addEventListener("hashchange", soon);
+    addEventListener("moo:tabs", soon);
+  }
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();
