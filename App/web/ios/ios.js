@@ -93,7 +93,7 @@
       c.id = "iosChips";
       c.className = "ios-chips";
       c.setAttribute("role", "tablist");
-      c.innerHTML = [["all", "All"], ["unread", "Unread"], ["pinned", "Pinned"], ["momo", "Momo"], ["updates", "Updates"]]
+      c.innerHTML = [["all", "All"], ["unread", "Unread"], ["pinned", "Pinned"], ["momo", "Momo"], ["slack", "Slack"], ["updates", "Updates"]]
         .map(([k, t]) => `<button type="button" role="tab" data-f="${k}"><span>${t}</span><small></small></button>`).join("");
       c.addEventListener("click", e => {
         const b = e.target.closest("button[data-f]");
@@ -105,8 +105,9 @@
       search.after(c);
     }
     const rows = list.querySelectorAll("li.v2-row").length, mine = list.querySelectorAll('li.v2-row[data-id^="c"]').length;
+    const slack = list.querySelectorAll("li.sk-row").length;
     const n = { unread: list.querySelectorAll("li.v2-row.unread").length, pinned: list.querySelectorAll("li.v2-row.pinned").length,
-                momo: mine, updates: rows - mine };
+                momo: mine, slack, updates: rows - mine - slack };
     c.querySelectorAll("button").forEach(b => {
       const on = b.dataset.f === filter, k = b.dataset.f, t = k === "all" || !n[k] ? "" : n[k] > 99 ? "99+" : String(n[k]);
       if (b.classList.contains("on") !== on) { b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); }

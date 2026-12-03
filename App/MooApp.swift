@@ -237,6 +237,7 @@ struct Root: View {
         .onChange(of: phase) { _, p in
             if p == .active { link.start() } else { link.stop() }
             if p == .active { PulseStore.shared.start() } else { PulseStore.shared.stop() }
+            if p == .active { SlackStore.shared.start() } else { SlackStore.shared.stop() }
             if p == .background { Background.schedule() }
             if p == .active { Places.shared.checkGym() }
             if p == .active { GymBook.shared.closeStale(); Task { await GymBook.shared.sync() } }
@@ -256,6 +257,7 @@ struct Root: View {
             if !link.paired && link.tab == "moo" { link.tab = "setup" }
             link.start()
             PulseStore.shared.start()
+            SlackStore.shared.start()
             LiveTimer.sweep()
             UIApplication.shared.shortcutItems = QuickActions.items
             if let p = QuickActions.pending {
@@ -712,6 +714,7 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
     func make(_ path: String) -> WKWebView {
         let c = WKWebViewConfiguration()
         c.setURLSchemeHandler(MooScheme.shared, forURLScheme: "moo")
+        c.setURLSchemeHandler(SlackImages.shared, forURLScheme: SlackImages.scheme)
         c.allowsInlineMediaPlayback = true
         c.mediaTypesRequiringUserActionForPlayback = []
         c.userContentController.addUserScript(WKUserScript(source: Bridge.js, injectionTime: .atDocumentStart,
@@ -838,6 +841,9 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         if let h = d["deskHear"] as? String { DeskPage.shared.hearing = h }
         if d["tabs"] != nil || d["call"] != nil || d["me"] != nil { TabState.shared.take(d) }
         if let p = d["pulse"] as? [String: Any] { PulseStore.shared.handle(p) }
+        if let s = d["slack"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" {
+            SlackStore.shared.handle(s)
+        }
         if let s = d["story"] as? Bool { withAnimation(.easeOut(duration: 0.2)) { TabState.shared.story = s } }
         if let g = d["gymfull"] as? Bool {
             withAnimation(.easeOut(duration: 0.2)) { TabState.shared.gymFull = g }
@@ -1012,6 +1018,12 @@ enum Bridge {
         const mjs = document.createElement("script");
         mjs.src = "/ios/mx.js";
         document.head.appendChild(mjs);
+        const scss = document.createElement("link");
+        scss.rel = "stylesheet"; scss.href = "/ios/slack.css";
+        document.head.appendChild(scss);
+        const sjs = document.createElement("script");
+        sjs.src = "/ios/slack.js";
+        document.head.appendChild(sjs);
         const body = document.body;
         let on = body.classList.contains("in-call");
         new MutationObserver(() => {
