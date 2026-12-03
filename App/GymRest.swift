@@ -7,6 +7,7 @@ enum GymRest {
     static var len: Double { max(1, d.double(forKey: "tools.rest.len")) }
 
     static func start(_ secs: Double) {
+        d.set(0.0, forKey: "gym.rest.held")
         let e = Date().addingTimeInterval(secs)
         d.set(secs, forKey: "tools.rest.len")
         d.set(e.timeIntervalSince1970, forKey: "tools.rest.end")
@@ -26,7 +27,22 @@ enum GymRest {
     }
 
     static func stop() {
+        d.set(0.0, forKey: "gym.rest.held")
         LiveTimer.stop("rest")
         LiveTimer.show("rest")
+    }
+
+    static var held: Double { d.double(forKey: "gym.rest.held") }
+
+    static func hold() {
+        let h = held
+        if h > 0 {
+            start(h)
+            return
+        }
+        let left = end - Date().timeIntervalSince1970
+        guard left > 0 else { return }
+        stop()
+        d.set(left, forKey: "gym.rest.held")
     }
 }

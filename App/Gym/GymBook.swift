@@ -86,6 +86,11 @@ struct GymSaved: Codable {
     var routine: [String: [String]] = [:]
     var last: [String: GymSet] = [:]
     var best: [String: Double] = [:]
+    var goal: GymGoal?
+    var perWeek: Int?
+    var targets: [String]?
+    var minutes: Int?
+    var pace: String?
 }
 
 struct GymPace: Identifiable, Hashable {
@@ -99,6 +104,8 @@ struct GymPace: Identifiable, Hashable {
         GymPace(id: "easy", name: "Easy", sets: 3, reps: 15, rest: 60),
         GymPace(id: "steady", name: "Steady", sets: 3, reps: 12, rest: 90),
         GymPace(id: "hard", name: "Hard", sets: 4, reps: 8, rest: 120),
+        GymPace(id: "strength", name: "Strength", sets: 5, reps: 5, rest: 150),
+        GymPace(id: "recovery", name: "Recovery", sets: 2, reps: 15, rest: 60),
     ]
 
     static func of(_ id: String) -> GymPace { all.first { $0.id == id } ?? all[1] }
@@ -141,9 +148,25 @@ final class GymBook: ObservableObject {
     private func change(_ f: (inout GymSaved) -> Void) {
         f(&saved)
         save()
+        tellSoon()
     }
 
-    var parts: [GymGroup] { GymStart.known }
+    private var telling = false
+    private func tellSoon() {
+        guard !telling else { return }
+        telling = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            self.telling = false
+            TabState.shared.tellGymCard()
+        }
+    }
+
+    var parts: [GymGroup] {
+        guard let t = saved.targets, !t.isEmpty else { return GymStart.known }
+        let mine = GymStart.known.filter { t.contains($0.id) }
+        return mine.isEmpty ? GymStart.known : mine
+    }
 
     func part(_ id: String) -> GymGroup? { parts.first { $0.id == id } }
 
@@ -238,7 +261,10 @@ final class GymBook: ObservableObject {
     func best(_ lib: String) -> Double? { saved.best[lib] }
 
     func plan(parts picked: [String], minutes: Int, pace: GymPace) -> [GymEx] {
-        let count = max(2, min(8, minutes / 15 + 1))
+        plan(parts: picked, count: max(2, min(8, minutes / 15 + 1)), pace: pace)
+    }
+
+    func plan(parts picked: [String], count: Int, pace: GymPace) -> [GymEx] {
         var queues = picked.map { p in routine(p).isEmpty ? lifts(p).prefix(6).map(\.id) : routine(p) }
         var out: [GymEx] = []
         var used = Set<String>()
@@ -261,8 +287,8 @@ final class GymBook: ObservableObject {
         return GymEx(lib: l.id, name: l.title, part: part, sets: Array(repeating: one, count: pace.sets), rest: pace.rest)
     }
 
-    func start(parts picked: [String], minutes: Int, pace: GymPace, exercises: [GymEx], place: String) {
-        guard live == nil, !exercises.isEmpty else { return }
+    func start(parts picked: [String], minutes: Int, pace: GymPace, exercises: [GymEx], place: String, free: Bool = false) {
+        guard live == nil, free || !exercises.isEmpty else { return }
         let s = GymSession(start: Date(), parts: picked, place: place, minutes: minutes, intensity: pace.id, exercises: exercises)
         change { $0.sessions.append(s) }
         GymStart.settle("picked")
@@ -325,6 +351,31 @@ final class GymBook: ObservableObject {
         }
     }
 
+    func removeSet(_ ex: Int, _ set: Int) {
+        editLive { s in
+            guard s.exercises.indices.contains(ex), s.exercises[ex].sets.indices.contains(set),
+                  s.exercises[ex].sets[set].done == nil, s.exercises[ex].sets.count > 1 else { return }
+            s.exercises[ex].sets.remove(at: set)
+        }
+    }
+
+    func fill(_ ex: Int, kg: Double, reps: Int? = nil) {
+        editLive { s in
+            guard s.exercises.indices.contains(ex) else { return }
+            for k in s.exercises[ex].sets.indices where s.exercises[ex].sets[k].done == nil {
+                s.exercises[ex].sets[k].kg = max(0, (kg * 4).rounded() / 4)
+                if let reps { s.exercises[ex].sets[k].reps = max(1, min(100, reps)) }
+            }
+        }
+        Haptic.tap()
+    }
+
+    func setGoal(_ g: GymGoal) { change { $0.goal = g } }
+    func setPerWeek(_ n: Int) { change { $0.perWeek = max(1, min(7, n)) } }
+    func setTargets(_ ids: [String]) { change { $0.targets = ids.isEmpty ? nil : ids } }
+    func setDefaults(minutes: Int, pace: String) { change { $0.minutes = minutes; $0.pace = pace } }
+    func replaceRoutine(_ part: String, _ libs: [String]) { change { $0.routine[part] = libs } }
+
     func dropSet(_ ex: Int) {
         editLive { s in
             guard s.exercises.indices.contains(ex), let l = s.exercises[ex].sets.last, l.done == nil,
@@ -370,11 +421,12 @@ final class GymBook: ObservableObject {
             discard()
             return
         }
+        let all = parts.map(\.id)
         change { saved in
             guard let i = saved.sessions.lastIndex(where: { $0.end == nil }) else { return }
             saved.sessions[i].end = end
             for p in s.trained where !saved.round.contains(p) { saved.round.append(p) }
-            if GymStart.known.allSatisfy({ saved.round.contains($0.id) }) {
+            if all.allSatisfy({ saved.round.contains($0) }) {
                 saved.round = []
                 saved.rounds += 1
             }

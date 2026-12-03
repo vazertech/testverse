@@ -4,6 +4,7 @@ struct SVGShape {
     let path: Path
     let fill: Color
     let opacity: Double
+    var white = false
 }
 
 struct SVGDoc {
@@ -28,7 +29,8 @@ enum SVGArt {
         return d
     }
 
-    nonisolated static func draw(_ d: SVGDoc, in ctx: GraphicsContext, rect: CGRect, by: CGPoint = .zero, tint: Color? = nil) {
+    nonisolated static func draw(_ d: SVGDoc, in ctx: GraphicsContext, rect: CGRect, by: CGPoint = .zero, tint: Color? = nil,
+                                 ink: Color? = nil, paper: Color? = nil) {
         guard d.size.width > 0, d.size.height > 0 else { return }
         let s = min(rect.width / d.size.width, rect.height / d.size.height)
         var c = ctx
@@ -36,6 +38,14 @@ enum SVGArt {
         c.scaleBy(x: s, y: s)
         c.translateBy(x: by.x, y: by.y)
         for sh in d.shapes {
+            if let ink {
+                if sh.white {
+                    if let paper { c.fill(sh.path, with: .color(paper.opacity(sh.opacity))) }
+                } else {
+                    c.fill(sh.path, with: .color(ink.opacity(sh.opacity)))
+                }
+                continue
+            }
             c.fill(sh.path, with: .color((tint ?? sh.fill).opacity(sh.opacity)))
         }
     }
@@ -44,12 +54,14 @@ enum SVGArt {
 struct SVGPicture: View {
     let file: String
     var tint: Color?
+    var ink: Color?
+    var paper: Color?
 
     var body: some View {
         let d = SVGArt.doc(file)
         Canvas { ctx, size in
             guard let d else { return }
-            SVGArt.draw(d, in: ctx, rect: CGRect(origin: .zero, size: size), tint: tint)
+            SVGArt.draw(d, in: ctx, rect: CGRect(origin: .zero, size: size), tint: tint, ink: ink, paper: paper)
         }
         .accessibilityHidden(true)
     }
@@ -58,16 +70,74 @@ struct SVGPicture: View {
 struct ExercisePicture: View {
     let lib: String
     var moving = true
+    var ink: Color?
+    var paper: Color?
+    @State private var tense = false
 
     var body: some View {
         if moving {
-            TimelineView(.periodic(from: .now, by: 1.1)) { t in
-                let odd = Int(t.date.timeIntervalSinceReferenceDate / 1.1) % 2 == 1
-                SVGPicture(file: lib + (odd ? "-tension.svg" : "-relaxation.svg"))
+            ZStack {
+                SVGPicture(file: lib + "-relaxation.svg", ink: ink, paper: paper).opacity(tense ? 0 : 1)
+                SVGPicture(file: lib + "-tension.svg", ink: ink, paper: paper).opacity(tense ? 1 : 0)
+            }
+            .task(id: lib) {
+                tense = false
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    if Task.isCancelled { break }
+                    withAnimation(.easeInOut(duration: 0.42)) { tense.toggle() }
+                }
             }
         } else {
-            SVGPicture(file: lib + "-relaxation.svg")
+            SVGPicture(file: lib + "-relaxation.svg", ink: ink, paper: paper)
         }
+    }
+}
+
+struct MuscleBody: View {
+    enum Crop { case whole, upper, lower }
+
+    let side: String
+    let paint: [String: Color]
+    var crop = Crop.whole
+    var ink: Color?
+    var paper: Color?
+
+    static func crop(for muscles: [String]) -> Crop {
+        let legs: Set<String> = ["quads", "hamstrings", "glutes", "calves"]
+        return !muscles.isEmpty && muscles.allSatisfy { legs.contains($0) } ? .lower : .upper
+    }
+
+    static func side(for muscles: [String]) -> String {
+        muscles.filter { MuscleMap.back.contains($0) }.count > muscles.filter { MuscleMap.front.contains($0) }.count ? "back" : "front"
+    }
+
+    var body: some View {
+        let fig = SVGArt.doc("muscles/\(side).svg")
+        let set = side == "back" ? MuscleMap.back : MuscleMap.front
+        let lit = paint.filter { set.contains($0.key) }.sorted { $0.key < $1.key }
+            .compactMap { m in SVGArt.doc("muscles/\(m.key).svg").map { ($0, m.value) } }
+        let part: CGRect = {
+            switch crop {
+            case .whole: return CGRect(x: 0, y: 0, width: 1, height: 1)
+            case .upper: return CGRect(x: 0.14, y: 0.02, width: 0.72, height: 0.41)
+            case .lower: return CGRect(x: 0.175, y: 0.41, width: 0.65, height: 0.41)
+            }
+        }()
+        Canvas { ctx, size in
+            guard let fig, fig.size.width > 0, fig.size.height > 0 else { return }
+            let s = min(size.width / (fig.size.width * part.width), size.height / (fig.size.height * part.height))
+            let full = CGSize(width: fig.size.width * s, height: fig.size.height * s)
+            let rect = CGRect(x: size.width / 2 - part.midX * full.width, y: size.height / 2 - part.midY * full.height,
+                              width: full.width, height: full.height)
+            SVGArt.draw(fig, in: ctx, rect: rect, ink: ink, paper: paper)
+            for (o, colour) in lit {
+                let by = CGPoint(x: fig.shift.x - o.shift.x, y: fig.shift.y - o.shift.y)
+                SVGArt.draw(SVGDoc(size: fig.size, shift: fig.shift, shapes: o.shapes), in: ctx, rect: rect, by: by, tint: colour)
+            }
+        }
+        .clipped()
+        .accessibilityHidden(true)
     }
 }
 
@@ -128,7 +198,8 @@ final class SVGReader: NSObject, XMLParserDelegate {
             var p = SVGPathData.path(d)
             let dx = top.move.x + mv.x, dy = top.move.y + mv.y
             if dx != 0 || dy != 0 { p = p.applying(CGAffineTransform(translationX: dx, y: dy)) }
-            shapes.append(SVGShape(path: p, fill: color, opacity: top.opacity * Self.op(a)))
+            let w = ["#fff", "#ffffff", "white"].contains(fill.trimmingCharacters(in: .whitespaces).lowercased())
+            shapes.append(SVGShape(path: p, fill: color, opacity: top.opacity * Self.op(a), white: w))
         default:
             break
         }

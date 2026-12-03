@@ -115,7 +115,7 @@ final class TabState: ObservableObject {
         web?.evaluateJavaScript("window.MooUI && window.MooUI.tab && window.MooUI.tab('\(key)')")
         if key == "you" { tellMoney() }
         if key == "updates" { tellDeadlines() }
-        if key == "health" { tellGoal() }
+        if key == "health" { tellGoal(); tellGymCard() }
     }
 
     func tellGoal() {
@@ -146,6 +146,13 @@ final class TabState: ObservableObject {
 
     func tellGym() {
         web?.evaluateJavaScript("window.__mxAtGym = \(Places.shared.atGym); dispatchEvent(new Event('moo:atgym'))")
+        tellGymCard()
+    }
+
+    func tellGymCard() {
+        guard let data = try? JSONSerialization.data(withJSONObject: GymBook.shared.forPage),
+              let json = String(data: data, encoding: .utf8) else { return }
+        web?.evaluateJavaScript("window.__mooGym = \(json); dispatchEvent(new Event('moo:gym'))")
     }
 
     func tellMoney() {
@@ -172,7 +179,7 @@ final class TabState: ObservableObject {
             }
             if tab == "you" { tellMoney() }
             if tab == "updates" && was != "updates" { tellDeadlines() }
-            if (tab == "gym" || tab == "health") && was != tab { tellGoal() }
+            if (tab == "gym" || tab == "health") && was != tab { tellGoal(); tellGymCard() }
             bar = (t["bar"] as? Bool) ?? bar
             if pulse && (tab != "chats" || !bar) { pulse = false }
             chats = (t["chats"] as? String) ?? ""
@@ -207,7 +214,9 @@ struct Root: View {
     var body: some View {
         VStack(spacing: 0) {
             window
-            if showBar && gym.live != nil && link.tab != "gymlive" && link.tab != "gymstart" { GymMiniBar() }
+                .overlay(alignment: .bottom) {
+                    if showBar && gym.live != nil && link.tab != "gymlive" && link.tab != "gymstart" { GymMiniBar().padding(.bottom, 12) }
+                }
             if showBar { MooTabBar(state: bar) }
         }
         .background(Color.black.ignoresSafeArea())

@@ -449,6 +449,40 @@
     const wk = $(".v2-wk", life);
     if (wk) put(wk.closest("section"), "afterend", "weeks", weeksCard());
   }
+  const GYI = {
+    check: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12.5 4 4 8-8.5"/></svg>',
+    arrow: SV('<path d="M5 12h13M13 6l6 6-6 6"/>'),
+    pin: SV('<path d="M12 21.2s-6.6-6.1-6.6-11.2a6.6 6.6 0 0 1 13.2 0c0 5.1-6.6 11.2-6.6 11.2z"/><circle cx="12" cy="10" r="2.4"/>'),
+  };
+  const gymClock = start => {
+    const t = Math.max(0, Math.round(Date.now() / 1000 - (Number(start) || 0)));
+    const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60;
+    return (h ? h + ":" + String(m).padStart(2, "0") : String(m)) + ":" + String(s).padStart(2, "0");
+  };
+  function gymCard() {
+    const g = window.__mooGym;
+    if (!g) return "";
+    const live = g.live, state = live ? "live" : g.state;
+    const right = live ? '<span class="mx-gyr">In progress</span>'
+      : state === "gym" ? `<span class="mx-gyr">${GYI.pin}At the gym</span>` : `<span class="mx-gyr dim">This week${IC.chev}</span>`;
+    let mid;
+    if (live) {
+      mid = `<span class="mx-gyl"><span><b>${esc(live.title)}</b><small>${esc(live.line)}</small></span>`
+        + `<span class="mx-gyc" data-mxclock="${Number(live.start) || 0}">${gymClock(live.start)}</span></span>${meter(live.pct)}`;
+    } else {
+      const days = (g.week || []).map(d => `<span class="${d.today ? "now" : ""}"><em>${esc(d.l)}</em><i class="${d.on ? "on" : ""}">${d.on ? GYI.check : ""}</i></span>`).join("");
+      mid = `<span class="mx-num">${Number(g.done) || 0}<small>of ${Number(g.target) || 0} workouts</small></span><span class="mx-gyw">${days}</span>`
+        + `<span class="mx-gyf"><span><b>Last</b> ${esc(g.last || "none yet")}</span><span><b>Streak</b> ${Number(g.streak) || 0} wk</span>`
+        + `<span><b>Round</b> ${esc(g.round || "")}</span></span>`
+        + (state === "gym" ? `<span class="mx-gys" data-mxgym="start">${IC.timer}<b>Start a new session</b><i>${GYI.arrow}</i></span>` : "");
+    }
+    return `<div role="button" tabindex="0" class="mx-card mx-gym" data-mx="gymcard" data-mxgym="${live ? "live" : "page"}">`
+      + `<span class="mx-row"><span class="mx-gyt">${IC.dumbbell}Gym</span>${right}</span>${mid}</div>`;
+  }
+  setInterval(() => {
+    const c = document.querySelector("[data-mxclock]");
+    if (c && !document.hidden) c.textContent = gymClock(c.dataset.mxclock);
+  }, 1000);
   function healthPage(page) {
     const tiles = $("#uiHealthNow", page);
     if (!tiles) return;
@@ -456,14 +490,13 @@
       const n = t.querySelector("strong"), e = t.querySelector("em");
       if (n && e && e.textContent.trim() && !/\d/.test(n.textContent)) t.classList.add("mx-none");
     });
-    const G = D.game;
     put(tiles, "afterend", "week", weekCard());
-    put($('[data-mx="week"]', page) || tiles, "afterend", "hlevel",
-      `<button type="button" class="mx-card mx-strip" data-mx="hlevel" data-mxgo="gym"><span class="mx-chip acc">Level ${G.level}</span><span class="mx-ct"><b>${G.streak ? plural(G.streak, "session") + " in a row" : "Moo gym"}</b>`
-      + `<small>${fmt(G.xp)} / ${fmt(G.need)} XP · ${Object.keys(G.got).length} badges</small>${meter(G.pct)}</span>${IC.chev}</button>`);
+    const lvl = $('[data-mx="hlevel"]', page);
+    if (lvl) lvl.remove();
     const lack = $("#uiLack", page);
     put(lack, "afterend", "weight", weightCard(true));
     put($('[data-mx="weight"]', page) || lack, "afterend", "protein", proteinCard());
+    if (inApp()) put($('[data-mx="protein"]', page) || lack, "afterend", "gymcard", gymCard());
   }
   const daysTo = day => {
     const [y, m, d] = String(day || "").split("-").map(Number), t = new Date();
@@ -689,6 +722,7 @@
     addEventListener("moo:money", soon);
     addEventListener("moo:deadlines", soon);
     addEventListener("moo:goal", soon);
+    addEventListener("moo:gym", soon);
     addEventListener("moo:atgym", () => { fullSync(); soon(); });
     setInterval(() => { if (!document.hidden) load().then(soon); }, 150000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) load().then(soon); });
@@ -744,6 +778,14 @@
       post({ open: "tools/" + tool });
       return;
     }
+  }, true);
+  document.addEventListener("click", e => {
+    const g = inApp() && e.target.closest && e.target.closest("[data-mxgym]");
+    if (!g) return;
+    e.preventDefault();
+    e.stopPropagation();
+    post({ vibrate: 8 });
+    post({ open: g.dataset.mxgym === "start" ? "gymstart" : g.dataset.mxgym === "live" ? "gymlive" : "gym" });
   }, true);
   document.addEventListener("click", e => {
     const hw = e.target.closest("[data-mxhow], [data-mxclose]");

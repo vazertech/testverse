@@ -21,164 +21,267 @@ struct GymCover: View {
     }
 }
 
+struct GymSwapAt: Identifiable {
+    let id = UUID()
+    let index: Int
+}
+
 struct GymSessionSetup: View {
     @ObservedObject private var book = GymBook.shared
     @ObservedObject private var places = Places.shared
     @ObservedObject private var link = MooLink.shared
     @ObservedObject private var look = Look.shared
-    @AppStorage("gym.minutes") private var minutes = 60
-    @AppStorage("gym.pace") private var pace = "steady"
     @State private var picked: [String] = []
-    @State private var dropped: Set<String> = []
-    @State private var shown: GymLift?
+    @State private var count = 5
+    @State private var minutes = 60
+    @State private var pace = "steady"
+    @State private var free = false
+    @State private var list: [GymEx] = []
+    @State private var loaded = false
+    @State private var adding = false
+    @State private var swapAt: GymSwapAt?
+    @State private var learn: GymLearn?
 
-    private var acc: Color { look.accent.color }
-    private var plan: [GymEx] {
-        book.plan(parts: picked, minutes: minutes, pace: GymPace.of(pace)).filter { !dropped.contains($0.lib) }
-    }
-    private var can: Bool { places.atGym && !plan.isEmpty }
+    private static let times = [30, 45, 60, 75, 90]
+    private var acc: Color { GymLook.acc }
+    private var can: Bool { places.atGym && (free || !list.isEmpty) }
 
     var body: some View {
         VStack(spacing: 0) {
-            TopTitle("Workout Session") {
-                TopButton(icon: "xmark", label: "Close") { link.tab = "moo" }
-            }
+            top
             ScrollView {
-                VStack(alignment: .leading, spacing: PageKit.gap) {
-                    partsSection
-                    timeSection
-                    previewSection
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Pick a part, set your time, hit start. Your phone keeps every set.")
+                        .font(.system(size: 15)).foregroundStyle(.secondary)
+                    title("Body part").padding(.top, 20)
+                    partChips
+                    if !free {
+                        HStack(alignment: .firstTextBaseline) {
+                            title("Exercises")
+                            Spacer()
+                            (Text("\(count) ").font(.system(size: 20)).foregroundColor(.primary)
+                             + Text("exercises · \(list.reduce(0) { $0 + $1.sets.count }) sets").font(.system(size: 15)).foregroundColor(.secondary))
+                                .monospacedDigit()
+                        }
+                        .padding(.top, 24)
+                        GymRuler(value: $count, range: 2...8)
+                            .padding(.top, 6)
+                    }
+                    title("Time").padding(.top, 24)
+                    dials
+                    Button {
+                        free.toggle()
+                        Haptic.tap()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: free ? "checkmark.square.fill" : "square")
+                                .font(.system(size: 22)).foregroundStyle(free ? acc : Color.secondary.opacity(0.5))
+                            Text("Start a free session (add exercises as you go)").font(.system(size: 16)).foregroundStyle(Color.primary)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 14)
+                    title("Intensity").padding(.top, 24)
+                    paces
+                    if !free { exercises }
                     if GymStart.current?.state == "new" {
-                        WideButton(title: "Not working out today", quiet: true) {
+                        Button {
                             GymStart.settle("skipped")
                             link.tab = "moo"
+                        } label: {
+                            Text("Not working out today").font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity).padding(.vertical, 14)
                         }
+                        .buttonStyle(.plain)
+                        .padding(.top, 18)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
                 .padding(.top, 18)
                 .padding(.bottom, 24)
             }
-            .background(Paper.page)
+            .background(GymLook.card)
             .clipShape(TopBar.sheet)
             .safeAreaInset(edge: .bottom, spacing: 0) { startBar }
         }
         .background(Color.black.ignoresSafeArea())
-        .onAppear {
-            places.checkHere()
-            if picked.isEmpty, let n = book.nextPart { picked = [n] }
+        .onAppear(perform: load)
+        .onChange(of: picked) { _, _ in rebuild() }
+        .onChange(of: count) { _, _ in recount() }
+        .onChange(of: pace) { _, _ in repace() }
+        .sheet(isPresented: $adding) {
+            GymPickSheet(title: "Add an exercise", part: picked.first ?? book.nextPart ?? book.parts.first?.id ?? "chest",
+                         muscle: nil, skip: Set(list.map(\.lib))) { l, p in
+                list.append(book.exercise(l, part: p, pace: GymPace.of(pace)))
+                count = min(8, max(count, list.count))
+            }
         }
-        .sheet(item: $shown) { GymLiftSheet(lift: $0) }
-    }
-
-    private var partsSection: some View {
-        PageSection("Body part", icon: "figure.arms.open", note: "one or more") {
-            VStack(spacing: 0) {
-                ForEach(Array(book.parts.enumerated()), id: \.element.id) { i, g in
-                    if i > 0 { Rectangle().fill(Paper.line).frame(height: 1).padding(.leading, 50) }
-                    partRow(g)
+        .sheet(item: $swapAt) { w in
+            if list.indices.contains(w.index) {
+                let e = list[w.index]
+                GymPickSheet(title: "Alternative", part: e.part, muscle: GymLibrary.byID[e.lib]?.muscle,
+                             skip: Set(list.map(\.lib))) { l, _ in
+                    if list.indices.contains(w.index) { list[w.index] = book.exercise(l, part: e.part, pace: GymPace.of(pace)) }
                 }
             }
-            .gymCard(12)
         }
+        .fullScreenCover(item: $learn) { GymLearnView(learn: $0) }
     }
 
-    private func partRow(_ g: GymGroup) -> some View {
-        let why = book.why(g.id)
-        let off = !why.isEmpty
-        let on = picked.contains(g.id)
-        let line = off ? why : partLine(g.id)
-        return Button {
-            if let i = picked.firstIndex(of: g.id) { picked.remove(at: i) } else { picked.append(g.id) }
-            dropped = []
-            Haptic.tap()
-        } label: {
-            HStack(spacing: 12) {
-                MuscleMap(muscles: g.muscles, dim: off).frame(width: 36, height: 56)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(g.name).font(.body.weight(.semibold)).foregroundStyle(off ? Color.secondary : Color.primary)
-                    Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    private func title(_ t: String) -> some View {
+        Text(t).font(.system(size: 21, weight: .medium)).kerning(-0.2)
+    }
+
+    private var top: some View {
+        HStack(spacing: 10) {
+            TopButton(icon: "chevron.left", label: "My Workout") { GymStart.openGymPage() }
+            Spacer(minLength: 4)
+            Text("Workout Session").font(.system(size: 17, weight: .semibold)).foregroundStyle(TopBar.ink)
+            Spacer(minLength: 4)
+            TopButton(icon: "xmark", label: "Close") { link.tab = "moo" }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color.black)
+    }
+
+    private var partChips: some View {
+        let parts = book.parts
+        let offs = parts.filter { !book.why($0.id).isEmpty && !picked.contains($0.id) }
+        return VStack(alignment: .leading, spacing: 10) {
+            GymFlow(spacing: 8) {
+                ForEach(parts) { g in
+                    let on = picked.contains(g.id)
+                    let off = !on && !book.why(g.id).isEmpty
+                    Button {
+                        if let i = picked.firstIndex(of: g.id) { picked.remove(at: i) } else { picked.append(g.id) }
+                        Haptic.tap()
+                    } label: {
+                        GymChip(text: g.name, on: on, off: off)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(off)
+                    .accessibilityValue(on ? "Picked" : off ? book.why(g.id) : "")
                 }
-                Spacer(minLength: 6)
-                Image(systemName: on ? "checkmark.circle.fill" : off ? "clock" : "circle")
-                    .font(.system(size: 22)).foregroundStyle(on ? acc : Color.secondary.opacity(off ? 0.5 : 0.8))
             }
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
+            .padding(.top, 12)
+            if !offs.isEmpty {
+                let left = parts.count - book.roundDone
+                Text("Crossed out: " + offs.map { "\($0.name) (\(book.why($0.id).lowercased()))" }.joined(separator: ", ")
+                     + ". \(left) part\(left == 1 ? "" : "s") left, then a new round.")
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if picked.isEmpty && !free {
+                Text("Pick one or more.").font(.system(size: 13)).foregroundStyle(.secondary)
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(off && !on)
-        .opacity(off && !on ? 0.55 : 1)
-        .accessibilityValue(on ? "Picked" : off ? why : "")
     }
 
-    private func partLine(_ id: String) -> String {
-        let last: String = book.lastTrained(id).map { "Last " + GymBook.ago($0) } ?? "Not trained yet"
-        return last + " · \(book.routine(id).count) in routine"
+    private var dials: some View {
+        HStack(spacing: 0) {
+            ForEach(Self.times, id: \.self) { m in
+                let short = !free && m < (count - 1) * 10
+                Button {
+                    minutes = m
+                    if short { count = max(2, m / 10 + 1) }
+                    Haptic.tap()
+                } label: {
+                    GymDial(minutes: m, on: minutes == m, off: short)
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("\(m) minutes")
+                .accessibilityAddTraits(minutes == m ? .isSelected : [])
+            }
+        }
+        .padding(.top, 12)
     }
 
-    private func exLine(_ e: GymEx) -> String {
-        var t: String = "\(e.sets.count) × \(e.sets.first?.reps ?? 0)"
-        if let l = GymText.last(book.last(e.lib)) { t += " · last " + l }
-        if let p = book.part(e.part) { t += " · " + p.name }
+    private var paces: some View {
+        let p = GymPace.of(pace)
+        return VStack(alignment: .leading, spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(GymPace.all) { q in
+                        Button {
+                            pace = q.id
+                            Haptic.tap()
+                        } label: { GymChip(text: q.name, on: pace == q.id) }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.top, 12)
+            Text("\(p.name): \(p.sets) sets of \(p.reps), \(p.rest) s rest.").font(.system(size: 13)).foregroundStyle(.secondary)
+        }
+    }
+
+    private func line(_ e: GymEx) -> String {
+        var t = "\(e.sets.count) × \(e.sets.first?.reps ?? GymPace.of(pace).reps)"
+        if let l = book.last(e.lib) { t += l.kg > 0 ? " · last \(GymText.kg(l.kg)) kg" : " · body weight" } else { t += " · new" }
         return t
     }
 
-    private var timeSection: some View {
-        let p = GymPace.of(pace)
-        return PageSection("Details", icon: "slider.horizontal.3") {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Time").font(.subheadline.weight(.semibold))
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach([30, 45, 60, 75, 90], id: \.self) { m in
-                            Button { minutes = m; dropped = []; Haptic.tap() } label: { GymChip(text: "\(m) min", on: minutes == m) }
-                                .buttonStyle(.plain)
-                        }
-                    }
+    private var exercises: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                title("Your exercises")
+                Spacer()
+                Button { adding = true } label: {
+                    Text("Add").font(.system(size: 15, weight: .semibold)).foregroundStyle(acc)
                 }
-                Text("Intensity").font(.subheadline.weight(.semibold))
-                HStack(spacing: 8) {
-                    ForEach(GymPace.all) { q in
-                        Button { pace = q.id; Haptic.tap() } label: { GymChip(text: q.name, on: pace == q.id) }.buttonStyle(.plain)
-                    }
-                }
-                Text("\(p.sets) sets of \(p.reps) · \(p.rest) s rest between sets").font(.footnote).foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+                .disabled(list.count >= 8)
             }
-            .gymCard()
+            .padding(.top, 26)
+            .padding(.bottom, 6)
+            if list.isEmpty {
+                Text(picked.isEmpty ? "Pick a body part and its exercises show here." : "Nothing in the routine for this yet: tap Add.")
+                    .font(.system(size: 15)).foregroundStyle(.secondary).padding(.vertical, 10)
+            }
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, e in
+                if i > 0 { Rectangle().fill(GymLook.rule).frame(height: 1).padding(.leading, 58) }
+                HStack(spacing: 12) {
+                    Button {
+                        learn = GymLearn(title: "Your session", note: "Today's exercises",
+                                         items: list.map { GymLearnItem(lib: $0.lib, part: $0.part) }, start: i)
+                    } label: {
+                        HStack(spacing: 12) {
+                            GymThumb(lib: e.lib, size: 46)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(e.name).font(.system(size: 15.5, weight: .medium)).lineLimit(2)
+                                    .multilineTextAlignment(.leading).foregroundStyle(Color.primary)
+                                Text(line(e)).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 4)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Button { swapAt = GymSwapAt(index: i) } label: {
+                        Image(systemName: "arrow.left.arrow.right").font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color.secondary.opacity(0.7))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Swap " + e.name)
+                }
+                .padding(.vertical, 5)
+                .contextMenu {
+                    Button { swapAt = GymSwapAt(index: i) } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }
+                    Button(role: .destructive) { leaveOut(i) } label: { Label("Leave out", systemImage: "minus.circle") }
+                }
+            }
         }
     }
 
-    @ViewBuilder private var previewSection: some View {
-        let list = plan
-        if !list.isEmpty {
-            PageSection("Exercises", icon: "list.bullet", note: "\(list.count) from your routine") {
-                VStack(spacing: 0) {
-                    ForEach(Array(list.enumerated()), id: \.element.lib) { i, e in
-                        if i > 0 { Rectangle().fill(Paper.line).frame(height: 1).padding(.leading, 62) }
-                        HStack(spacing: 12) {
-                            GymThumb(lib: e.lib, size: 50)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(e.name).font(.subheadline.weight(.semibold)).lineLimit(2)
-                                Text(exLine(e))
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                            Spacer(minLength: 4)
-                            Button { dropped.insert(e.lib); Haptic.tap() } label: {
-                                Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.secondary)
-                                    .frame(width: 32, height: 32).background(Circle().fill(Color(uiColor: .tertiarySystemFill)))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Leave out " + e.name)
-                        }
-                        .padding(.vertical, 8)
-                        .contentShape(Rectangle())
-                        .onTapGesture { shown = GymLibrary.byID[e.lib] }
-                    }
-                }
-                .gymCard(12)
-            }
-        }
+    private func leaveOut(_ i: Int) {
+        guard list.indices.contains(i) else { return }
+        list.remove(at: i)
+        if count > max(2, list.count) { count = max(2, list.count) }
+        Haptic.tap()
     }
 
     private var startBar: some View {
@@ -188,344 +291,157 @@ struct GymSessionSetup: View {
                     Image(systemName: "location.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                     Text("You're not at the gym: the session starts there.").font(.footnote).foregroundStyle(.secondary)
                     Spacer(minLength: 4)
-                    SectionLink(title: "Check", icon: nil) { places.checkHere() }
+                    Button("Check") { places.checkHere() }
+                        .font(.footnote.weight(.semibold)).foregroundStyle(acc)
                 }
-            } else if picked.isEmpty {
-                Text("Pick a body part.").font(.footnote).foregroundStyle(.secondary)
             }
-            WideButton(title: "Start session", icon: "play.fill") { start() }
+            GymStartBar(height: 60, off: !can) { start() }
                 .disabled(!can)
-                .opacity(can ? 1 : 0.45)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
         .padding(.top, 12)
         .padding(.bottom, 8)
-        .background(Paper.page)
+        .background(
+            LinearGradient(colors: [GymLook.card.opacity(0), GymLook.card], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.3))
+        )
+    }
+
+    private func load() {
+        places.checkHere()
+        guard !loaded else { return }
+        loaded = true
+        minutes = book.planMinutes
+        pace = book.planPace
+        count = book.planCount
+        if let n = book.nextPart { picked = [n] }
+        rebuild()
+    }
+
+    private func rebuild() {
+        list = picked.isEmpty ? [] : book.plan(parts: picked, count: count, pace: GymPace.of(pace))
+    }
+
+    private func recount() {
+        if !free && minutes < (count - 1) * 10 {
+            minutes = Self.times.first { $0 >= (count - 1) * 10 } ?? 90
+        }
+        if count < list.count {
+            list = Array(list.prefix(count))
+        } else if count > list.count, !picked.isEmpty {
+            var out = list
+            let have = Set(out.map(\.lib))
+            for e in book.plan(parts: picked, count: 8, pace: GymPace.of(pace)) where out.count < count && !have.contains(e.lib) {
+                out.append(e)
+            }
+            list = out
+        }
+    }
+
+    private func repace() {
+        let p = GymPace.of(pace)
+        list = list.map { e in GymLibrary.byID[e.lib].map { book.exercise($0, part: e.part, pace: p) } ?? e }
     }
 
     private func start() {
         guard can else { return }
+        book.setDefaults(minutes: minutes, pace: pace)
         let place = GymStart.current?.place ?? places.places.first(where: \.isGym)?.name ?? "Gym"
-        book.start(parts: picked, minutes: minutes, pace: GymPace.of(pace), exercises: plan, place: place)
+        var parts = picked
+        if !free { for e in list where !parts.contains(e.part) { parts.append(e.part) } }
+        book.start(parts: parts, minutes: minutes, pace: GymPace.of(pace), exercises: free ? [] : list, place: place, free: free)
         link.tab = "gymlive"
     }
 }
 
-private struct GymTyping: Identifiable {
-    let id = UUID()
-    let ex: Int
-    let set: Int
-    let kg: Bool
-}
-
-struct GymWorkoutView: View {
-    let done: (GymSession) -> Void
-    @ObservedObject private var book = GymBook.shared
-    @ObservedObject private var link = MooLink.shared
-    @ObservedObject private var look = Look.shared
-    @State private var how: GymLift?
-    @State private var swapping = false
-    @State private var adding = false
-    @State private var ending = false
-    @State private var binning = false
-    @State private var typing: GymTyping?
-    @State private var typed = ""
-
-    init(done: @escaping (GymSession) -> Void) { self.done = done }
-
-    private var acc: Color { look.accent.color }
+struct GymRuler: View {
+    @Binding var value: Int
+    let range: ClosedRange<Int>
 
     var body: some View {
-        if let s = book.live, !s.exercises.isEmpty {
-            let i = min(max(0, s.current), s.exercises.count - 1)
-            page(s, i)
-        }
-    }
-
-    private func page(_ s: GymSession, _ i: Int) -> some View {
-        let ex = s.exercises[i]
-        return VStack(spacing: 0) {
-            top(s, i)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    picture(ex)
-                    heading(ex)
-                    dots(s, i)
-                    actions(ex)
-                    sets(ex, i)
+        GeometryReader { g in
+            let span = CGFloat(range.upperBound - range.lowerBound)
+            let w = g.size.width - 12
+            let step = w / span
+            let x = 6 + CGFloat(value - range.lowerBound) * step
+            ZStack(alignment: .topLeading) {
+                ForEach(0...(Int(span) * 5), id: \.self) { k in
+                    let big = k % 5 == 0
+                    Rectangle()
+                        .fill(big ? Color.primary.opacity(0.75) : Color.secondary.opacity(0.45))
+                        .frame(width: 1.4, height: big ? 18 : 9)
+                        .offset(x: 6 + CGFloat(k) * step / 5 - 0.7, y: 38 - (big ? 18 : 9))
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 18)
-                .padding(.bottom, 20)
+                ForEach(range, id: \.self) { n in
+                    Text("\(n)")
+                        .font(.system(size: 12, weight: n == value ? .semibold : .regular)).monospacedDigit()
+                        .foregroundStyle(n == value ? Color.primary : Color.secondary)
+                        .frame(width: 24)
+                        .offset(x: 6 + CGFloat(n - range.lowerBound) * step - 12, y: 42)
+                }
+                GymTriangle().fill(GymLook.acc).frame(width: 20, height: 16).offset(x: x - 10, y: 0)
+                    .animation(.snappy(duration: 0.18), value: value)
             }
-            .background(Paper.page)
-            .clipShape(TopBar.sheet)
-            .onSideSwipe { book.go(to: i + $0) }
-            .safeAreaInset(edge: .bottom, spacing: 0) { bottom(s, i) }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { d in
+                let n = range.lowerBound + Int(((d.location.x - 6) / step).rounded())
+                let v = min(range.upperBound, max(range.lowerBound, n))
+                if v != value {
+                    value = v
+                    Haptic.tap()
+                }
+            })
         }
-        .background(Color.black.ignoresSafeArea())
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
-        .sheet(item: $how) { GymLiftSheet(lift: $0) }
-        .sheet(isPresented: $swapping) {
-            GymPickSheet(title: "Alternative", part: ex.part, muscle: GymLibrary.byID[ex.lib]?.muscle,
-                         skip: Set(s.exercises.map(\.lib))) { l, _ in book.swap(i, to: l) }
-        }
-        .sheet(isPresented: $adding) {
-            GymPickSheet(title: "Add an exercise", part: ex.part, muscle: nil, skip: Set(s.exercises.map(\.lib))) { l, p in
-                book.add(l, part: p)
+        .frame(height: 58)
+        .accessibilityElement()
+        .accessibilityLabel("Exercises")
+        .accessibilityValue("\(value)")
+        .accessibilityAdjustableAction { d in
+            switch d {
+            case .increment: value = min(range.upperBound, value + 1)
+            case .decrement: value = max(range.lowerBound, value - 1)
+            @unknown default: break
             }
-        }
-        .confirmationDialog("Finish this workout?", isPresented: $ending, titleVisibility: .visible) {
-            Button("Finish") { finish() }
-            Button("Keep going", role: .cancel) {}
-        } message: {
-            Text(s.doneSets == 0 ? "No set is ticked yet, so nothing is kept." : "\(s.doneSets) sets go in your log.")
-        }
-        .confirmationDialog("Throw this workout away?", isPresented: $binning, titleVisibility: .visible) {
-            Button("Throw away", role: .destructive) {
-                book.discard()
-                link.tab = "moo"
-            }
-            Button("Keep it", role: .cancel) {}
-        } message: {
-            Text("Its sets aren't kept.")
-        }
-        .alert(typing?.kg == true ? "Weight (kg)" : "Reps", isPresented: Binding(get: { typing != nil }, set: { if !$0 { typing = nil } })) {
-            TextField(typing?.kg == true ? "kg" : "reps", text: $typed)
-                .keyboardType(typing?.kg == true ? .decimalPad : .numberPad)
-            Button("Set") { apply() }
-            Button("Cancel", role: .cancel) { typing = nil }
         }
     }
+}
 
-    private func top(_ s: GymSession, _ i: Int) -> some View {
-        HStack(spacing: 10) {
-            TopButton(icon: "chevron.down", label: "Back to the app") { link.tab = "moo" }
-            Spacer(minLength: 4)
+struct GymTriangle: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX + 1, y: r.minY + 1))
+        p.addLine(to: CGPoint(x: r.maxX - 1, y: r.minY + 1))
+        p.addLine(to: CGPoint(x: r.midX, y: r.maxY - 1))
+        p.closeSubpath()
+        return p
+    }
+}
+
+struct GymDial: View {
+    let minutes: Int
+    var on = false
+    var off = false
+
+    var body: some View {
+        let fill: Color = on ? Color.primary : off ? GymLook.well : GymLook.well.opacity(0.6)
+        let ink: Color = on ? GymLook.light : off ? Color.secondary.opacity(0.5) : Color.primary
+        ZStack {
+            Circle().fill(fill)
+            if !off {
+                ForEach(0..<24, id: \.self) { k in
+                    Rectangle()
+                        .fill(on ? Color(uiColor: .systemBackground) : Color.secondary.opacity(0.7))
+                        .frame(width: 1.3, height: k % 3 == 0 ? 5 : 3)
+                        .offset(y: -28 + (k % 3 == 0 ? 2.5 : 1.5))
+                        .rotationEffect(.degrees(Double(k) * 15))
+                }
+            }
             VStack(spacing: 2) {
-                Text("Exercise \(i + 1) / \(s.exercises.count)").font(.headline).foregroundStyle(TopBar.ink)
-                TimelineView(.periodic(from: .now, by: 1)) { t in
-                    Text(GymText.clock(t.date.timeIntervalSince(s.start)))
-                        .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(TopBar.dim)
-                }
+                Text("\(minutes)").font(.system(size: 20, weight: .medium)).monospacedDigit()
+                Text("min").font(.system(size: 11))
             }
-            Spacer(minLength: 4)
-            Menu {
-                Button { adding = true } label: { Label("Add an exercise", systemImage: "plus") }
-                Button { book.skip(i) } label: { Label("Skip this one", systemImage: "forward") }
-                Divider()
-                Button { ending = true } label: { Label("Finish workout", systemImage: "flag.checkered") }
-                Button(role: .destructive) { binning = true } label: { Label("Throw away", systemImage: "trash") }
-            } label: {
-                TopButton.face("ellipsis")
-            }
-            .accessibilityLabel("Workout menu")
+            .foregroundStyle(ink)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(Color.black)
-    }
-
-    private func picture(_ ex: GymEx) -> some View {
-        ExercisePicture(lib: ex.lib)
-            .frame(height: 230).frame(maxWidth: .infinity)
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.white)
-                .shadow(color: Color.black.opacity(0.08), radius: 14, x: 0, y: 4))
-            .overlay(alignment: .topLeading) {
-                if ex.skipped { GymChip(text: "Skipped", dim: true).padding(12) }
-            }
-    }
-
-    private func heading(_ ex: GymEx) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(ex.name).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-            Text([book.part(ex.part)?.name, GymLibrary.byID[ex.lib]?.gear].compactMap { $0 }.joined(separator: " · "))
-                .font(.subheadline).foregroundStyle(.secondary)
-        }
-    }
-
-    private func dots(_ s: GymSession, _ i: Int) -> some View {
-        HStack(spacing: 6) {
-            ForEach(s.exercises.indices, id: \.self) { k in
-                let e = s.exercises[k]
-                Capsule()
-                    .fill(k == i ? acc : e.finished ? acc.opacity(0.4) : Color.primary.opacity(0.1))
-                    .frame(width: k == i ? 24 : 10, height: 6)
-                    .frame(height: 20)
-                    .contentShape(Rectangle())
-                    .onTapGesture { book.go(to: k); Haptic.tap() }
-            }
-        }
-        .animation(.snappy(duration: 0.2), value: i)
-        .accessibilityHidden(true)
-    }
-
-    private func actions(_ ex: GymEx) -> some View {
-        HStack(spacing: 10) {
-            pill("timer", "Timer") { GymRest.start(Double(ex.rest)); Haptic.tap() }
-            pill("book", "How to") { how = GymLibrary.byID[ex.lib] }
-            pill("arrow.triangle.swap", "Alternative") { swapping = true }
-                .disabled(ex.doneSets > 0)
-                .opacity(ex.doneSets > 0 ? 0.4 : 1)
-        }
-    }
-
-    private func pill(_ icon: String, _ label: String, _ go: @escaping () -> Void) -> some View {
-        Button(action: go) {
-            VStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(acc)
-                Text(label).font(.caption.weight(.semibold)).foregroundStyle(Color.primary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(uiColor: .tertiarySystemFill)))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func sets(_ ex: GymEx, _ i: Int) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Sets").font(.headline)
-                Spacer()
-                if let l = GymText.last(book.last(ex.lib)) { Text("Last " + l).font(.caption).foregroundStyle(.secondary) }
-            }
-            HStack(spacing: 8) {
-                Text("Set").frame(width: 34)
-                Text("kg").frame(maxWidth: .infinity)
-                Text("Reps").frame(maxWidth: .infinity)
-                Color.clear.frame(width: 44, height: 1)
-            }
-            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            ForEach(0..<ex.sets.count, id: \.self) { k in setRow(ex, i, k) }
-            HStack {
-                Button { book.addSet(i); Haptic.tap() } label: { Label("Add set", systemImage: "plus") }
-                Spacer()
-                if ex.sets.count > 1, ex.sets.last?.done == nil {
-                    Button { book.dropSet(i); Haptic.tap() } label: { Label("Remove set", systemImage: "minus") }
-                }
-            }
-            .buttonStyle(.plain)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(acc)
-            .padding(.top, 2)
-        }
-    }
-
-    private func setRow(_ ex: GymEx, _ i: Int, _ k: Int) -> some View {
-        let st = ex.sets[k]
-        let on = st.done != nil
-        return HStack(spacing: 8) {
-            Text("\(k + 1)").font(.subheadline.weight(.semibold)).monospacedDigit()
-                .foregroundStyle(on ? Color.white : Color.primary)
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(on ? acc : Color(uiColor: .tertiarySystemFill)))
-            stepper(GymText.kg(st.kg), minus: { book.setKg(i, k, st.kg - 2.5) }, plus: { book.setKg(i, k, st.kg + 2.5) }) {
-                typed = st.kg > 0 ? GymText.kg(st.kg) : ""
-                typing = GymTyping(ex: i, set: k, kg: true)
-            }
-            stepper("\(st.reps)", minus: { book.setReps(i, k, st.reps - 1) }, plus: { book.setReps(i, k, st.reps + 1) }) {
-                typed = "\(st.reps)"
-                typing = GymTyping(ex: i, set: k, kg: false)
-            }
-            Button { book.tick(i, k) } label: {
-                Image(systemName: on ? "checkmark.circle.fill" : "checkmark.circle")
-                    .font(.system(size: 30, weight: .regular))
-                    .foregroundStyle(on ? acc : Color.secondary.opacity(0.6))
-                    .frame(width: 44, height: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(on ? "Set \(k + 1) done" : "Tick set \(k + 1)")
-        }
-        .padding(6)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(on ? acc.opacity(0.10) : Paper.card)
-            .shadow(color: Color.black.opacity(on ? 0 : 0.06), radius: 8, x: 0, y: 2))
-    }
-
-    private func stepper(_ value: String, minus: @escaping () -> Void, plus: @escaping () -> Void,
-                         type: @escaping () -> Void) -> some View {
-        HStack(spacing: 0) {
-            Button { minus(); Haptic.tap() } label: { Image(systemName: "minus").frame(width: 30, height: 36) }
-            Text(value).font(.body.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity, minHeight: 36)
-                .contentShape(Rectangle())
-                .onTapGesture(perform: type)
-            Button { plus(); Haptic.tap() } label: { Image(systemName: "plus").frame(width: 30, height: 36) }
-        }
-        .buttonStyle(.plain)
-        .font(.system(size: 13, weight: .bold))
-        .background(Capsule().fill(Color(uiColor: .tertiarySystemFill)))
-        .frame(maxWidth: .infinity)
-    }
-
-    private func apply() {
-        guard let t = typing else { return }
-        typing = nil
-        let v = typed.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
-        if t.kg { if let kg = Double(v) { book.setKg(t.ex, t.set, kg) } } else if let r = Int(v) { book.setReps(t.ex, t.set, r) }
-    }
-
-    private func bottom(_ s: GymSession, _ i: Int) -> some View {
-        VStack(spacing: 10) {
-            TimelineView(.periodic(from: .now, by: 1)) { t in
-                let left = GymRest.end - t.date.timeIntervalSince1970
-                if left > 0 { rest(left) }
-            }
-            if i < s.exercises.count - 1 {
-                WideButton(title: "Next: " + s.exercises[i + 1].name, icon: "arrow.right") { book.go(to: i + 1); Haptic.tap() }
-                    .lineLimit(1)
-            } else {
-                WideButton(title: "Finish workout", icon: "flag.checkered") { ending = true }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
-        .background(Paper.page)
-    }
-
-    private func rest(_ left: Double) -> some View {
-        HStack(spacing: 8) {
-            Button { GymRest.add(-15); Haptic.tap() } label: { Text("−15s").frame(width: 56, height: 40) }
-            VStack(spacing: 2) {
-                Text("Rest").font(.caption.weight(.semibold)).foregroundStyle(TopBar.dim)
-                Text(GymText.clock(left)).font(.system(size: 24, weight: .semibold)).monospacedDigit()
-            }
-            .frame(maxWidth: .infinity)
-            Button { GymRest.add(15); Haptic.tap() } label: { Text("+15s").frame(width: 56, height: 40) }
-            Button { GymRest.stop(); Haptic.tap() } label: {
-                Image(systemName: "forward.fill").frame(width: 40, height: 40)
-            }
-            .accessibilityLabel("End the rest")
-        }
-        .buttonStyle(.plain)
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(Color.white)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
-        .background(alignment: .leading) {
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.black)
-                    RoundedRectangle(cornerRadius: 20, style: .continuous).fill(acc.opacity(0.35))
-                        .frame(width: g.size.width * CGFloat(min(1, max(0, left / GymRest.len))))
-                }
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    private func finish() {
-        guard let s = book.live else { return }
-        if s.doneSets == 0 {
-            book.discard()
-            link.tab = "moo"
-            return
-        }
-        book.finish()
-        done(book.finished.first { $0.id == s.id } ?? s)
+        .frame(width: 62, height: 62)
     }
 }
 
@@ -559,7 +475,7 @@ struct GymPickSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
                     if muscle == nil {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
@@ -567,11 +483,12 @@ struct GymPickSheet: View {
                                     Button { group = g.id } label: { GymChip(text: g.name, on: group == g.id) }.buttonStyle(.plain)
                                 }
                             }
+                            .padding(.horizontal, 2)
                         }
                     }
                     LazyVStack(spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.id) { i, l in
-                            if i > 0 { Rectangle().fill(Paper.line).frame(height: 1).padding(.leading, 66) }
+                            if i > 0 { Rectangle().fill(GymLook.rule).frame(height: 1).padding(.leading, 66) }
                             Button {
                                 pick(l, group)
                                 Haptic.tap()
@@ -579,14 +496,16 @@ struct GymPickSheet: View {
                             } label: {
                                 HStack(spacing: 12) {
                                     GymThumb(lib: l.id, size: 54)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(l.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(l.title).font(.system(size: 16, weight: .medium)).lineLimit(2)
+                                            .multilineTextAlignment(.leading).foregroundStyle(Color.primary)
                                         Text(GymText.tags(l, last: book.last(l.id)))
-                                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                            .font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
                                     }
                                     Spacer(minLength: 4)
                                     if book.inRoutine(group, l.id) {
-                                        Image(systemName: "star.fill").font(.system(size: 12)).foregroundStyle(Look.shared.accent.color)
+                                        Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(GymLook.acc)
+                                            .frame(width: 26, height: 26).background(Circle().fill(GymLook.tint))
                                     }
                                 }
                                 .padding(.vertical, 8)
@@ -595,11 +514,14 @@ struct GymPickSheet: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .gymCard(12)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(GymLook.card))
                 }
-                .padding(16)
+                .padding(12)
             }
-            .background(Paper.page)
+            .background(GymLook.page)
             .searchable(text: $q, prompt: "Find an exercise")
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -613,61 +535,72 @@ struct GymPickSheet: View {
 
 struct GymDoneView: View {
     let session: GymSession
+    var title = "Workout done"
     let close: () -> Void
     @ObservedObject private var book = GymBook.shared
     @ObservedObject private var link = MooLink.shared
 
     var body: some View {
         let s = book.saved.sessions.first { $0.id == session.id } ?? session
-        let acc = Look.shared.accent.color
+        let acc = GymLook.acc
         VStack(spacing: 0) {
-            TopTitle("Workout done") {
+            TopTitle(title) {
                 TopButton(icon: "xmark", label: "Close") { close() }
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: PageKit.gap) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Image(systemName: "checkmark.seal.fill").font(.system(size: 40)).foregroundStyle(acc)
-                        Text(GymStart.join(s.trained.compactMap { book.part($0)?.name }))
-                            .font(.title2.weight(.semibold))
-                        Text(roundLine).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 10) {
-                        stat("Time", GymText.clock((s.end ?? Date()).timeIntervalSince(s.start)))
-                        stat("Sets", "\(s.doneSets)")
-                        stat("Lifted", s.volume > 0 ? "\(Int(s.volume)) kg" : "–")
-                    }
-                    PageSection("Exercises", icon: "list.bullet") {
-                        VStack(spacing: 0) {
-                            ForEach(Array(s.exercises.filter { $0.doneSets > 0 }.enumerated()), id: \.element.id) { i, e in
-                                if i > 0 { Rectangle().fill(Paper.line).frame(height: 1).padding(.leading, 62) }
-                                HStack(spacing: 12) {
-                                    GymThumb(lib: e.lib, size: 50)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(e.name).font(.subheadline.weight(.semibold)).lineLimit(2)
-                                        Text(e.sets.filter { $0.done != nil }.map { GymText.last($0) ?? "" }.joined(separator: ", "))
-                                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.vertical, 8)
-                            }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 14) {
+                        GymBodyThumb(muscles: GymText.muscles(s), size: 64)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(book.names(s.trained.isEmpty ? s.parts : s.trained)).font(.system(size: 22, weight: .semibold))
+                            Text(s.end == nil || title != "Workout done" ? GymText.day.string(from: s.start) : roundLine)
+                                .font(.system(size: 14.5)).foregroundStyle(.secondary)
                         }
-                        .gymCard(12)
+                        Spacer(minLength: 0)
+                        if title == "Workout done" {
+                            Image(systemName: "checkmark").font(.system(size: 17, weight: .bold)).foregroundStyle(acc)
+                                .frame(width: 36, height: 36).background(Circle().fill(GymLook.tint))
+                        }
                     }
+                    .gymCard()
+                    HStack(spacing: 10) {
+                        stat("Time", GymText.clock((s.end ?? s.lastMove).timeIntervalSince(s.start)))
+                        stat("Sets", "\(s.doneSets)")
+                        stat("Lifted", s.volume > 0 ? GymBook.load(s.volume) : "–")
+                    }
+                    GymHeading(text: "Exercises")
+                    VStack(spacing: 0) {
+                        ForEach(Array(s.exercises.filter { $0.doneSets > 0 }.enumerated()), id: \.element.id) { i, e in
+                            if i > 0 { Rectangle().fill(GymLook.rule).frame(height: 1).padding(.leading, 62) }
+                            HStack(spacing: 12) {
+                                GymThumb(lib: e.lib, size: 50)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(e.name).font(.system(size: 16, weight: .medium)).lineLimit(2)
+                                    Text(e.sets.filter { $0.done != nil }.map { GymText.last($0) ?? "" }.joined(separator: ", "))
+                                        .font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.vertical, 8)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(GymLook.card))
                     Text(syncLine(s))
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4).padding(.top, 4)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 18)
+                .padding(.horizontal, 12)
+                .padding(.top, 14)
                 .padding(.bottom, 24)
             }
-            .background(Paper.page)
+            .background(GymLook.page)
             .clipShape(TopBar.sheet)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 WideButton(title: "Done", icon: "checkmark") { close() }
                     .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
-                    .background(Paper.page)
+                    .background(GymLook.page)
             }
         }
         .background(Color.black.ignoresSafeArea())
@@ -685,10 +618,10 @@ struct GymDoneView: View {
 
     private func stat(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
             Text(value).font(.system(size: 19, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
         }
-        .gymCard(12, radius: 16)
+        .gymCard(14, radius: 16)
     }
 }
 
@@ -698,30 +631,35 @@ struct GymMiniBar: View {
     var body: some View {
         if let s = book.live {
             let ex = s.exercises.indices.contains(s.current) ? s.exercises[s.current] : nil
+            let line: String = ex.map { e -> String in
+                let k = min(e.sets.count, e.doneSets + 1)
+                return e.name + " · set \(k) of \(e.sets.count)"
+            } ?? book.names(s.parts)
             Button {
                 Haptic.tap()
                 MooLink.shared.tab = "gymlive"
             } label: {
-                HStack(spacing: 10) {
-                    Circle().fill(Look.shared.accent.bright).frame(width: 8, height: 8)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Workout in progress").font(.caption.weight(.semibold)).foregroundStyle(TopBar.dim)
-                        Text(ex?.name ?? "Workout").font(.subheadline.weight(.semibold)).foregroundStyle(TopBar.ink).lineLimit(1)
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("WORKOUT IN PROGRESS").font(.system(size: 11.5, weight: .semibold)).kerning(0.4).foregroundStyle(GymLook.acc)
+                        Text(line).font(.system(size: 15.5, weight: .medium)).foregroundStyle(Color.primary).lineLimit(1)
                     }
                     Spacer(minLength: 6)
                     TimelineView(.periodic(from: .now, by: 1)) { t in
                         Text(GymText.clock(t.date.timeIntervalSince(s.start)))
-                            .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(TopBar.ink)
+                            .font(.system(size: 13.5, weight: .semibold)).monospacedDigit().foregroundStyle(GymLook.acc)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                            .frame(width: 50, height: 50)
+                            .background(Circle().fill(GymLook.tint))
                     }
-                    Image(systemName: "chevron.up").font(.system(size: 12, weight: .bold)).foregroundStyle(TopBar.dim)
                 }
+                .padding(.leading, 18)
+                .padding(.trailing, 7)
+                .frame(height: 64)
+                .background(Capsule().fill(GymLook.card).shadow(color: Color.black.opacity(0.16), radius: 18, x: 0, y: 8))
                 .padding(.horizontal, 14)
-                .frame(height: 50)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(TopBar.button))
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ToolPress())
             .accessibilityLabel("Workout in progress, back to it")
         }
     }
