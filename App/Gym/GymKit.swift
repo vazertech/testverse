@@ -221,6 +221,6 @@ enum GymText {
 
     static func muscles(_ s: GymSession) -> [String] {
         let parts = s.trained.isEmpty ? s.parts : s.trained
-        return parts.compactMap { GymStart.known.first(where: { g in g.id == $0 })?.muscles }.flatMap { $0 }
+        return parts.compactMap { p in GymStart.known.first(where: { $0.id == p })?.muscles }.flatMap { $0 }
     }
 }
