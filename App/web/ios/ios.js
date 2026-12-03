@@ -249,7 +249,7 @@
 
   const ADD = {
     activity: { mode: "task", kinds: ["did", "felt", "note"], label: "Add a task or a journal line" },
-    health: { mode: "event", kinds: ["ate", "water", "sleep"], label: "Log what you ate, drank or slept" }
+    health: { mode: "event", kinds: ["ate"], label: "Log what you ate, or a glass of water" }
   };
   function headPlus(from) {
     const head = document.querySelector("#uiPage > .v2-ph:not(.v2-sub), #uiPage .v2-ph:not(.v2-sub)");
@@ -286,9 +286,73 @@
       box.dataset.iosFrom = from;
       keepKind(box, from);
       new MutationObserver(() => keepKind(box, from)).observe(box, { attributes: true, attributeFilter: ["data-mode", "data-kind"] });
+      if (from === "health") glassRow(box);
     };
     tag();
   }
+  const GLASS = 0.25;
+  const W = { l: null, goal: 2.5 };
+  const litres = n => String(Math.round(n * 100) / 100);
+  function glassSvg(f) {
+    const top = 3.6 + 17 * (1 - Math.max(0, Math.min(1, f)));
+    return '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><defs><clipPath id="iosGlassIn">'
+      + '<path d="M6.4 3.6h11.2l-1.5 16.1a1.6 1.6 0 0 1-1.6 1.5H9.5a1.6 1.6 0 0 1-1.6-1.5z"/></clipPath></defs>'
+      + `<rect class="ios-gw" x="4" y="${top.toFixed(2)}" width="16" height="20" clip-path="url(#iosGlassIn)"/>`
+      + '<path class="ios-gl" d="M6.4 3.6h11.2l-1.5 16.1a1.6 1.6 0 0 1-1.6 1.5H9.5a1.6 1.6 0 0 1-1.6-1.5z"/></svg>';
+  }
+  function glassPaint(row) {
+    if (!row) return;
+    const has = W.l !== null;
+    const f = has && W.goal ? W.l / W.goal : 0;
+    row.querySelector(".ios-gi").innerHTML = glassSvg(f);
+    row.querySelector(".ios-gt small").textContent = has
+      ? `${litres(W.l)} of ${litres(W.goal)} L today · ${Math.round(W.l / GLASS)} glass${Math.round(W.l / GLASS) === 1 ? "" : "es"}`
+      : "250 ml a tap";
+  }
+  function glassRow(box) {
+    const put = () => {
+      if (box.dataset.iosFrom !== "health" || box.querySelector(".ios-water")) return;
+      const form = box.querySelector('form.v2-aform[data-a="log"]');
+      if (!form) return;
+      const row = document.createElement("div");
+      row.className = "ios-water";
+      row.innerHTML = '<span class="ios-gi"></span><span class="ios-gt"><b>Water</b><small></small></span>'
+        + '<button type="button" class="ios-gadd" aria-label="Add a glass of water, 250 ml">' + I.plus + "Glass</button>";
+      form.after(row);
+      glassPaint(row);
+    };
+    put();
+    new MutationObserver(put).observe(box, { childList: true });
+    if (typeof api === "function") {
+      api("/api/health").then(h => {
+        const r = (h && h.row) || {}, t = (h && h.targets) || {};
+        W.l = Number(r.water_l) || 0;
+        if (Number(t.water_l)) W.goal = Number(t.water_l);
+        glassPaint(box.querySelector(".ios-water"));
+      }).catch(() => {});
+    }
+  }
+  document.addEventListener("click", e => {
+    const b = e.target.closest && e.target.closest(".ios-water .ios-gadd");
+    if (!b || typeof api !== "function") return;
+    e.preventDefault();
+    e.stopPropagation();
+    const row = b.closest(".ios-water");
+    const before = W.l;
+    W.l = (W.l || 0) + GLASS;
+    glassPaint(row);
+    row.classList.remove("ios-gpop");
+    void row.offsetWidth;
+    row.classList.add("ios-gpop");
+    api("/api/journal", { method: "POST", body: { kind: "water", data: { liters: GLASS }, at: "" } }).then(() => {
+      if (typeof toast === "function") toast("A glass of water logged.");
+      try { window.dispatchEvent(new CustomEvent("moo:life", { detail: { kind: "water", from: "add" } })); } catch (x) { /* no redraw */ }
+    }).catch(() => {
+      W.l = before;
+      glassPaint(document.querySelector("#lifeAdd .ios-water"));
+      if (typeof toast === "function") toast("Couldn't log the glass. Try again.");
+    });
+  }, true);
   document.addEventListener("click", e => {
     const b = e.target.closest && e.target.closest(".ios-hplus[data-ios-add]");
     if (!b) return;

@@ -603,6 +603,17 @@ html.v2.ios-app .ios-newq button:active { transform: scale(.96); }
 #lifeAdd[data-ios-from="activity"] .v2-kinds [data-v="water"],
 #lifeAdd[data-ios-from="activity"] .v2-kinds [data-v="sleep"],
 #lifeAdd[data-ios-from="health"] .v2-seg2,
-#lifeAdd[data-ios-from="health"] .v2-kinds [data-v="did"],
-#lifeAdd[data-ios-from="health"] .v2-kinds [data-v="felt"],
-#lifeAdd[data-ios-from="health"] .v2-kinds [data-v="note"] { display: none !important; }
+#lifeAdd[data-ios-from="health"] .v2-kinds { display: none !important; }
+
+#lifeAdd .ios-water { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 10px 10px 10px 12px; border-radius: 18px; background: var(--fill); }
+#lifeAdd .ios-gi { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 12px; background: var(--bg, #fff); }
+#lifeAdd .ios-gi .ios-gl { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }
+#lifeAdd .ios-gi .ios-gw { fill: #4aa8ff; transition: y .35s ease; }
+#lifeAdd .ios-gt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+#lifeAdd .ios-gt b { font-weight: 600; font-size: 15px; color: var(--ink); }
+#lifeAdd .ios-gt small { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lifeAdd .ios-gadd { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 38px; padding: 0 14px 0 10px; border: 0; border-radius: 19px; background: var(--ink); color: var(--on); font: inherit; font-size: 14px; font-weight: 600; }
+#lifeAdd .ios-gadd svg { width: 16px; height: 16px; stroke-width: 2.2; }
+#lifeAdd .ios-gadd:active { transform: scale(.96); }
+#lifeAdd .ios-water.ios-gpop .ios-gi { animation: iosGpop .35s ease; }
+@keyframes iosGpop { 40% { transform: scale(1.12); } }
