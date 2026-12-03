@@ -237,11 +237,10 @@ final class MooLink: ObservableObject {
     var view: WakeView { status.map(WakeRules.view) ?? WakeView() }
     var on: Bool { status?.on == true }
 
-    var banner: String? {
-        guard paired else { return nil }
-        let wait = waiting == 0 ? "" : " · \(waiting) log\(waiting == 1 ? "" : "s") waiting"
-        if let s = status, !s.on { return "Her PC is away: logs stay on this phone" + wait }
-        return waiting == 0 ? nil : "Sending \(waiting) log\(waiting == 1 ? "" : "s") to Moo…"
+    var waitLine: String {
+        guard paired, waiting > 0 else { return "" }
+        let n = "\(waiting) log\(waiting == 1 ? "" : "s")"
+        return on ? "Sending \(n) to Moo…" : n + " on this phone: they go to Moo when she's on"
     }
 
     func saveAddress() {

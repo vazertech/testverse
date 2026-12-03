@@ -231,7 +231,8 @@ enum GymStart {
 
     static func open() {
         guard MooLink.shared.paired else { return }
-        if doneToday() { openGymPage() } else if startedToday() || inToday() { openLive() } else { present() }
+        if doneToday() { openGymPage() } else if startedToday() || inToday() { openLive() }
+        else if Places.shared.atGym { present() } else { openGymPage() }
     }
 
     static func inToday() -> Bool {
@@ -246,7 +247,7 @@ enum GymStart {
 
     static func openLive() {
         guard MooLink.shared.paired else { return }
-        openGymPage(full: true)
+        openGymPage(full: Places.shared.atGym)
     }
 
     static func startedToday() -> Bool {
@@ -1182,7 +1183,7 @@ struct GymStartView: View {
                 }
             }
             if let p = plan {
-                option("calendar", "Today's plan: " + p, away ? "Works while her PC is away" : "As planned", top: keep) {
+                option("calendar", "Today's plan: " + p, away ? "Works on this phone" : "As planned", top: keep) {
                     Task { if await m.plan() { GymStart.openLive() } }
                 }
             }
@@ -1231,10 +1232,10 @@ struct GymStartView: View {
     private var awayCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
-                Art(kind: .monitorAsleep, tint: acc).frame(width: 52, height: 52)
+                Art(kind: .dumbbell, tint: acc).frame(width: 52, height: 52)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Her PC is away").font(.headline)
-                    Text("Picking exercises needs her PC. Today's plan works without her: it goes to Moo when she's back.")
+                    Text("Today's plan is ready").font(.headline)    // 0.44: no away line here (the PC tab says it)
+                    Text("It works on this phone and reaches Moo by itself. Picking your own exercises comes back when Moo answers.")
                         .font(.footnote).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1243,15 +1244,8 @@ struct GymStartView: View {
             WideButton(title: "Start today's plan", icon: "calendar") {
                 if m.planAway() { GymStart.openLive() }
             }
-            HStack(spacing: 10) {
-                if link.view.button {
-                    PlainWide(title: "Wake her PC", icon: "power", acc: acc) {
-                        Task { await link.wake() }
-                    }
-                }
-                PlainWide(title: "Try again", icon: "arrow.clockwise", acc: acc) {
-                    Task { await m.load() }
-                }
+            PlainWide(title: "Try again", icon: "arrow.clockwise", acc: acc) {
+                Task { await m.load() }
             }
         }
         .miniCard()

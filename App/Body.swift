@@ -150,7 +150,7 @@ final class BodyStore: ObservableObject {
         defer { loading = false }
         await sendPending()
         guard let obj = await link.getJSON("/api/health") else {
-            note = "Her PC is away: these are the last numbers this phone saw."
+            note = ""
             return
         }
         let j = J(obj)

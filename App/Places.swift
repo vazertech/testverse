@@ -34,6 +34,7 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var blocked = false
     @Published private(set) var syncNote = ""
     @Published private(set) var auth = 0
+    @Published private(set) var said: [String: Bool] = [:]
     private let mgr = CLLocationManager()
     private var wanted: ((CLLocation) -> Void)?
     private var waitingAuth = false
@@ -64,6 +65,23 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
         let precise = mgr.accuracyAuthorization == .fullAccuracy ? "precise" : "Precise Location off"
         return "Location: \(a) · \(precise) · watching \(mgr.monitoredRegions.count) of \(places.count)"
             + (syncNote.isEmpty ? " · not on Moo yet" : " · " + syncNote)
+    }
+
+    var atGym: Bool {
+        let gyms = places.filter(\.isGym)
+        guard !gyms.isEmpty, mgr.authorizationStatus == .authorizedAlways else { return true }
+        return gyms.contains { said[$0.id] ?? (UserDefaults.standard.object(forKey: "moo.place.since." + $0.id) != nil) }
+    }
+
+    func checkGym() {
+        let gyms = Set(places.filter(\.isGym).map(\.id))
+        for r in mgr.monitoredRegions where gyms.contains(r.identifier) { mgr.requestState(for: r) }
+    }
+
+    private func heard(_ id: String, inside: Bool) {
+        guard said[id] != inside else { return }
+        said[id] = inside
+        TabState.shared.tellGym()
     }
 
     private static func load() -> [Place] {
@@ -207,6 +225,7 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private func crossed(_ id: String, entered: Bool) {
         guard let p = places.first(where: { $0.id == id }) else { return }
+        heard(id, inside: entered)
         let key = "moo.place.since." + id
         var text = (entered ? "Got to " : "Left ") + p.name
         if entered {
@@ -260,6 +279,11 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
     nonisolated func locationManager(_ m: CLLocationManager, didEnterRegion r: CLRegion) {
         let id = r.identifier
         Task { @MainActor in self.crossed(id, entered: true) }
+    }
+    nonisolated func locationManager(_ m: CLLocationManager, didDetermineState s: CLRegionState, for r: CLRegion) {
+        guard s != .unknown else { return }
+        let id = r.identifier, inside = s == .inside
+        Task { @MainActor in self.heard(id, inside: inside) }
     }
     nonisolated func locationManager(_ m: CLLocationManager, didExitRegion r: CLRegion) {
         let id = r.identifier

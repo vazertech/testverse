@@ -76,7 +76,7 @@ struct PCView: View {
 
     private var hero: some View {
         let v = link.view
-        let notes = [link.on ? "" : v.line, v.note, link.sleepNote].filter { !$0.isEmpty }
+        let notes = [link.on ? "" : v.line, v.note, link.sleepNote, link.waitLine].filter { !$0.isEmpty }
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 Art(kind: link.on ? .monitor : .monitorAsleep, tint: look.accent.color)

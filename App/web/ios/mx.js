@@ -387,6 +387,7 @@
     return n;
   }
   let gymShut = false, fullNow = null;
+  const atGym = () => window.__mxAtGym === true;
   const liveBar = () => `<button type="button" class="mx-live" data-mx="live" aria-label="Back to the workout full screen">`
     + `<span class="mx-lvi">${IC.dumbbell}</span><span class="mx-lvt"><b>Back to full screen</b><small>The whole workout on its own screen</small></span>${IC.chev}</button>`;
   const fullHead = (name, focus, min) => `<div class="mx-gfh" data-mx="gfh"><button type="button" class="mx-gmin" data-mx="gmin" aria-label="Smaller: the plain Gym page">${IC.down}</button>`
@@ -406,8 +407,9 @@
   function fullSync() {
     const tab = document.documentElement.dataset.tab || "", page = document.getElementById("uiPage"), life = document.getElementById("uiLife");
     const work = life && $(".v2-work", life);
-    const want = inApp() && (tab === "gym" || tab === "health") && !!work && !gymShut;
+    const want = inApp() && (tab === "gym" || tab === "health") && !!work && !gymShut && atGym();
     document.documentElement.classList.toggle("mx-gymfull", want);
+    document.documentElement.classList.toggle("mx-offgym", inApp() && window.__mxAtGym === false);
     if (page && !want) $$(".mx-ghide", page).forEach(n => n.classList.toggle("mx-ghide", false));
     if (want && page) {
       for (let a = work; a && a !== page && a.parentElement; a = a.parentElement)
@@ -425,6 +427,8 @@
     }
     const top = $(".v2-gin, .v2-sum", life);
     if (!top) return;
+    const gin = $('[data-g="in"]', top);
+    if (gin) put(gin, "afterend", "gaway", '<p class="mx-gaway" data-mx="gaway">Get in comes up when you\'re at the gym. Away from it, nothing counts as a gym day.</p>');
     const G = D.game;
     life.classList.add("mx-gym");
     put(top, "beforebegin", "level", levelCard(G));
@@ -678,6 +682,7 @@
     addEventListener("moo:money", soon);
     addEventListener("moo:deadlines", soon);
     addEventListener("moo:goal", soon);
+    addEventListener("moo:atgym", () => { fullSync(); soon(); });
     setInterval(() => { if (!document.hidden) load().then(soon); }, 150000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) load().then(soon); });
   }

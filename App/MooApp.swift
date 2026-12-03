@@ -139,6 +139,10 @@ final class TabState: ObservableObject {
         web?.evaluateJavaScript("window.__mooPulse = \(n); dispatchEvent(new Event('moo:pulse'))")
     }
 
+    func tellGym() {
+        web?.evaluateJavaScript("window.__mxAtGym = \(Places.shared.atGym); dispatchEvent(new Event('moo:atgym'))")
+    }
+
     func tellMoney() {
         let st = MoneyStats(book: MoneyStore.shared.book, month: Date())
         let link = MooLink.shared
@@ -186,7 +190,6 @@ struct Root: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
     @State private var keyboard = false
-    @State private var openedOff = false
 
     private var showBar: Bool { bar.bar && !bar.inCall && !bar.story && !bar.gymFull && !keyboard }
 
@@ -214,6 +217,7 @@ struct Root: View {
             if p == .active { link.start() } else { link.stop() }
             if p == .active { PulseStore.shared.start() } else { PulseStore.shared.stop() }
             if p == .background { Background.schedule() }
+            if p == .active { Places.shared.checkGym() }
             if p == .active { GymStart.cameToFront() }
             if p == .active { LiveTimer.sweep() }
         }
@@ -222,10 +226,6 @@ struct Root: View {
         }
         .onChange(of: link.tab) { _, t in
             if t == "moo" { GymStart.cameToFront() }
-        }
-        .onChange(of: link.status?.on) { _, on in
-            if on == false && !openedOff && link.paired && !bar.inCall { openedOff = true; bar.pc = true }
-            if on == true { openedOff = true }
         }
         .onAppear {
             if !link.paired && link.tab == "moo" { link.tab = "setup" }
@@ -249,7 +249,6 @@ struct Root: View {
     private var content: some View {
         ZStack {
             VStack(spacing: 0) {
-                AwayBanner()
                 WebPage(path: "/")
                     .ignoresSafeArea(.container, edges: edges)
             }
@@ -280,7 +279,7 @@ struct Root: View {
 
     private var edges: Edge.Set {
         var e: Edge.Set = []
-        if link.banner == nil && !blackTop { e.insert(.top) }
+        if !blackTop { e.insert(.top) }
         if !showBar { e.insert(.bottom) }
         return e
     }
@@ -537,27 +536,6 @@ struct MooTabBar: View {
     }
 }
 
-struct AwayBanner: View {
-    @ObservedObject private var link = MooLink.shared
-    var body: some View {
-        if let t = link.banner {
-            Button { TabState.shared.select("pc") } label: {
-                if LiquidGlass.on {
-                    Text(t).font(.footnote.weight(.medium)).foregroundStyle(.primary)
-                        .padding(.horizontal, 14).padding(.vertical, 7)
-                        .glass(Capsule(), tint: Color.orange.opacity(0.3))
-                        .frame(maxWidth: .infinity).padding(.vertical, 4)
-                } else {
-                    Text(t).font(.footnote.weight(.medium)).foregroundStyle(.primary)
-                        .frame(maxWidth: .infinity).padding(.vertical, 6)
-                        .background(Color.orange.opacity(0.2))
-                }
-            }
-            .buttonStyle(.plain)
-        }
-    }
-}
-
 struct VideoCall: View {
     @ObservedObject private var link = MooLink.shared
     @ObservedObject private var desk = DeskPage.shared
@@ -796,6 +774,7 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         TabState.shared.tellDeadlines()
         TabState.shared.tellGoal()
         TabState.shared.tellPulse()
+        TabState.shared.tellGym()
     }
 
     func open(_ how: String) {
