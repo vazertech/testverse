@@ -377,6 +377,12 @@ struct PulseGlance: Codable, Equatable {
     var key = ""
     var at: Date?
     var from: [String: Int]?
+    var handle: String?
+    var name: String?
+    var projects: [String]?
+    var since: [String: Date]?
+    var known: [String]?
+    var looked: Date?
 
     private static var store: UserDefaults { MooGroup.defaults ?? .standard }
 
@@ -386,7 +392,60 @@ struct PulseGlance: Codable, Equatable {
 
     func publish() {
         guard Self.saved() != self else { return }
-        Self.store.set(try? JSONEncoder().encode(self), forKey: "moo.mentions")
+        keep()
         WidgetCenter.shared.reloadTimelines(ofKind: "MooStats")
+        WidgetCenter.shared.reloadTimelines(ofKind: "MooRing")
+    }
+
+    func keep() { Self.store.set(try? JSONEncoder().encode(self), forKey: "moo.mentions") }
+
+    static func look() async {
+        guard PulseKey.ready, let was = saved(), let handle = was.handle, !handle.isEmpty, let name = was.name,
+              !name.isEmpty, let projects = was.projects, !projects.isEmpty else { return }
+        if let t = was.looked, Date().timeIntervalSince(t) < 240 { return }
+        let since = was.since ?? [:]
+        let start = Date().addingTimeInterval(-86_400)
+        let c = PulseClient.shared
+        let got = await withTaskGroup(of: (String, String?).self, returning: [(String, String?)].self) { group in
+            for p in projects {
+                let s = PulseInboxText.iso(since[p] ?? start)
+                group.addTask { (p, try? await c.call("pulse_what_changed", ["scope": p, "since": s])) }
+            }
+            var out: [(String, String?)] = []
+            for await r in group { out.append(r) }
+            return out
+        }
+        var g = was
+        var known = Set(was.known ?? [])
+        var next = since
+        var from = was.from ?? [:]
+        var added = 0
+        for (p, text) in got {
+            guard let text else { continue }
+            let ch = PulseInboxText.changes(text)
+            if let newest = ch.map(\.at).max() { next[p] = newest }
+            for e in ch {
+                guard e.kind.contains("comment"), !e.kind.hasPrefix("pr."), e.who != name,
+                      PulseInboxText.names(e.body, handle) else { continue }
+                guard known.insert(PulseInboxText.mid(e.key, e.at, e.who)).inserted else { continue }
+                added += 1
+                from[e.who, default: 0] += 1
+                if g.at.map({ e.at > $0 }) ?? true {
+                    g.who = e.who
+                    g.text = e.body
+                    g.key = e.key
+                    g.at = e.at
+                }
+            }
+        }
+        guard saved() == was else { return }
+        g.since = next
+        g.known = Array(known)
+        g.looked = Date()
+        if added > 0 {
+            g.unread += added
+            g.from = from
+        }
+        g.keep()
     }
 }

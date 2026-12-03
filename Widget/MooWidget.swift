@@ -10,10 +10,16 @@ private actor Fetcher {
     func board() async -> Board {
         if let j = job { return await j.value }
         let b = Board.saved()
-        guard b.tried.map({ Date().timeIntervalSince($0) > 600 }) ?? true else { return b }
+        let stale = b.tried.map({ Date().timeIntervalSince($0) > 600 }) ?? true
         let j = Task { () -> Board in
+            async let heard: Void = PulseGlance.look()
+            guard stale else {
+                await heard
+                return b
+            }
             let n = await Board.fetch(origin: MooGroup.address, cookie: MooGroup.cookie)
             n.save()
+            await heard
             return n
         }
         job = j
