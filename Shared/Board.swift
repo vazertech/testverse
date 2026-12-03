@@ -376,6 +376,7 @@ struct PulseGlance: Codable, Equatable {
     var text = ""
     var key = ""
     var at: Date?
+    var from: [String: Int]?
 
     private static var store: UserDefaults { MooGroup.defaults ?? .standard }
 

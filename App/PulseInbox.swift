@@ -406,8 +406,9 @@ final class PulseInbox: ObservableObject {
         UserDefaults.standard.set(try? JSONEncoder().encode(k), forKey: "pulse.inbox")
         TabState.shared.tellPulse()
         let newest = mentions.first { !read.contains($0.id) }
+        let from = Dictionary(mentions.filter { !read.contains($0.id) }.map { ($0.who, 1) }, uniquingKeysWith: +)
         PulseGlance(unread: unread, who: newest?.who ?? "", text: newest?.text ?? "", key: newest?.key ?? "",
-                    at: newest?.at).publish()
+                    at: newest?.at, from: from).publish()
     }
 
     var unread: Int { mentions.filter { !read.contains($0.id) }.count }

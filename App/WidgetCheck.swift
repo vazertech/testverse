@@ -52,10 +52,13 @@ struct WidgetsView: View {
                 WidgetFrame(size: .large) { StatsView(entry: e, family: .systemLarge) }
             case 1:
                 HStack(spacing: 12) {
-                    WidgetFrame(size: .small, opens: "pc") { RingCard(entry: e, kind: .screen) }
+                    WidgetFrame(size: .small, opens: "pc/day") { RingCard(entry: e, kind: .screen) }
                     WidgetFrame(size: .small, opens: "updates") { RingCard(entry: e, kind: .work) }
                 }
-                WidgetFrame(size: .small, opens: "health") { RingCard(entry: e, kind: .diet) }
+                HStack(spacing: 12) {
+                    WidgetFrame(size: .small, opens: "health") { RingCard(entry: e, kind: .diet) }
+                    WidgetFrame(size: .small, opens: "pulse/mentions") { RingCard(entry: e, kind: .messages) }
+                }
             case 2:
                 WidgetFrame(size: .small, opens: "updates") { TodoView(entry: e, family: .systemSmall) }
                 WidgetFrame(size: .medium, opens: "updates") { TodoView(entry: e, family: .systemMedium) }

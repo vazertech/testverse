@@ -3,7 +3,7 @@ import SwiftUI
 import WidgetKit
 
 enum RingKind: String, CaseIterable {
-    case screen, work, diet
+    case screen, work, diet, messages
 }
 
 struct MooEntry: TimelineEntry {
@@ -178,6 +178,7 @@ extension MooEntry {
         case .screen: return screenFace
         case .work: return workFace
         case .diet: return dietFace
+        case .messages: return messagesFace
         }
     }
 
@@ -254,6 +255,43 @@ extension MooEntry {
         f.total = Double(all)
         f.keys = [.init(name: "Done", value: "\(done)", color: accent),
                   .init(name: "Open", value: "\(all - done)", color: Calm.other)]
+        return f
+    }
+
+    private var messagesFace: RingFace {
+        var f = RingFace(kind: .messages, title: "Messages", icon: "bubble.left.and.bubble.right", opens: "pulse/mentions")
+        guard PulseKey.ready else {
+            f.note = "Add your Pulse key in Setup"
+            f.short = "No Pulse key"
+            return f
+        }
+        guard let g = glance else {
+            f.note = "Open Pulse in Moo once"
+            f.short = "Open Pulse once"
+            return f
+        }
+        let n = g.unread
+        f.value = "\(n)"
+        f.note = n == 0 ? "All caught up" : n == 1 ? "1 active message" : "\(n) active messages"
+        f.short = n == 0 ? "All read" : "\(n) active"
+        guard n > 0 else { return f }
+        let c = Calm.colors(for: accent)
+        let from = (g.from ?? [:]).filter { $0.value > 0 }.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+        guard !from.isEmpty else {
+            f.parts = [RingPart(value: Double(n), color: accent)]
+            return f
+        }
+        var sum = 0
+        for (i, w) in from.prefix(4).enumerated() {
+            let col = c[min(i, c.count - 1)]
+            f.parts.append(RingPart(value: Double(w.value), color: col))
+            f.keys.append(.init(name: w.key, value: "\(w.value)", color: col))
+            sum += w.value
+        }
+        if n > sum {
+            f.parts.append(RingPart(value: Double(n - sum), color: Calm.other))
+            f.keys.append(.init(name: "Others", value: "\(n - sum)", color: Calm.other))
+        }
         return f
     }
 
@@ -339,7 +377,7 @@ struct RingCard: View {
 
     var body: some View {
         let f = entry.face(kind)
-        let bad = kind == .work ? nil : entry.problem
+        let bad = kind == .work || kind == .messages ? nil : entry.problem
         VStack(alignment: .leading, spacing: 6) {
             CardHead(icon: f.icon, title: f.title, accent: entry.accent)
             RingView(face: f, line: 10, size: 20).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -366,6 +404,7 @@ private struct RingColumn: View {
             }
             VStack(spacing: 0) {
                 Text(face.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.primary).lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 if note {
                     Text(face.short).font(.system(size: 10.5)).foregroundStyle(Color.secondary)
                         .lineLimit(1).minimumScaleFactor(0.75)
@@ -455,7 +494,7 @@ struct StatsView: View {
 
     private var rectangular: some View {
         let n = entry.messages
-        return VStack(alignment: .leading, spacing: 1) {
+        return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 Image(systemName: n > 0 ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
                     .font(.system(size: 12, weight: .bold))
@@ -463,17 +502,10 @@ struct StatsView: View {
                     .font(.headline).lineLimit(1).minimumScaleFactor(0.8)
             }
             .widgetAccentable()
-            if let g = entry.glance, n > 0 {
-                Text(verbatim: g.who + ": " + g.text).font(.subheadline).lineLimit(1)
-            } else {
-                Text(!PulseKey.ready ? "Add your Pulse key in Setup" : entry.glance == nil ? "Open Pulse in Moo once" : "All caught up")
-                    .font(.subheadline).lineLimit(1)
-            }
             HStack(spacing: 4) {
-                Image(systemName: "checklist").font(.system(size: 10, weight: .semibold))
-                Text(workLine).font(.caption).lineLimit(1)
+                Image(systemName: "checklist").font(.system(size: 11, weight: .semibold))
+                Text(workLine).font(.subheadline).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .widgetURL(route("pulse/mentions"))
@@ -540,7 +572,7 @@ struct StatsView: View {
         return VStack(alignment: .leading, spacing: 8) {
             head
             HStack(alignment: .top, spacing: 10) {
-                ForEach(RingKind.allCases, id: \.self) { k in column(entry.face(k), ring: 50, note: false) }
+                ForEach(RingKind.allCases, id: \.self) { k in column(entry.face(k), ring: 46, note: false) }
             }
             Link(destination: s.link) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -579,27 +611,8 @@ struct StatsView: View {
         }
     }
 
-    @ViewBuilder private func column(_ f: RingFace, ring: CGFloat? = nil, note: Bool = true) -> some View {
-        let col = Link(destination: f.link) { RingColumn(face: f, ring: ring, note: note) }
-        if f.kind == .work && entry.messages > 0 {
-            col.overlay(alignment: .topTrailing) {
-                Link(destination: route("pulse/mentions")) { messagesBadge }
-            }
-        } else {
-            col
-        }
-    }
-
-    private var messagesBadge: some View {
-        let n = entry.messages
-        return HStack(spacing: 2) {
-            Image(systemName: "bubble.left.fill").font(.system(size: 8, weight: .bold))
-            Text(n > 99 ? "99+" : "\(n)").font(.system(size: 10, weight: .bold)).monospacedDigit()
-        }
-        .foregroundStyle(Color.white)
-        .padding(.horizontal, 5).padding(.vertical, 2)
-        .background(Capsule().fill(accent))
-        .accessibilityLabel(n == 1 ? "1 active Pulse message" : "\(n) active Pulse messages")
+    private func column(_ f: RingFace, ring: CGFloat? = nil, note: Bool = true) -> some View {
+        Link(destination: f.link) { RingColumn(face: f, ring: ring, note: note) }
     }
 
     private func section(_ title: String, _ detail: String) -> some View {
