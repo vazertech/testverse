@@ -95,7 +95,7 @@ struct MooStats: Widget {
             Sized { StatsView(entry: e, family: $0) }.containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
         }
         .configurationDisplayName("Moo today")
-        .description("Screen time by app, work done and diet as three rings. On the Lock Screen: tasks, time spent and a + for a new to-do.")
+        .description("Screen time by app, work done with your Pulse messages, and diet. On the Lock Screen: Pulse messages, and your open work items as a ring.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular, .accessoryInline])
     }
 }

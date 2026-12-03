@@ -81,6 +81,16 @@ struct Board: Codable, Equatable {
     var chats: [Line] = []
     var todo: Todo?
     var diet: Diet?
+    var work: Work?
+
+    struct Work: Codable, Equatable {
+        var open = 0
+        var progress = 0
+        var review = 0
+        var top: String?
+        var at: Date?
+        var other: Int { max(0, open - progress - review) }
+    }
 
     struct Diet: Codable, Equatable {
         var day = ""
@@ -137,9 +147,25 @@ struct Board: Codable, Equatable {
 
     static func fetch(origin: String?, cookie: String?) async -> Board {
         async let lists = pulseLists()
+        async let mine = pulseWork()
         var b = await fromPC(origin: origin, cookie: cookie)
         if let l = await lists { b.take(pulse: l) }
+        if let w = await mine { b.work = w }
         return b
+    }
+
+    private static func pulseWork() async -> Work? {
+        guard PulseKey.ready, let t = try? await PulseClient.shared.call("pulse_my_work", ["limit": 200]) else { return nil }
+        let got = PulseText.items(t)
+        var w = Work()
+        w.open = max(got.total, got.items.count)
+        for i in got.items {
+            let s = i.state.lowercased()
+            if s.contains("progress") { w.progress += 1 } else if s.contains("review") { w.review += 1 }
+        }
+        w.top = (got.items.first { $0.state.lowercased().contains("progress") } ?? got.items.first)?.title
+        w.at = Date()
+        return w
     }
 
     private static func pulseLists() async -> PulseLists? {
@@ -342,4 +368,24 @@ enum WidgetBoard {
     }
 
     static func wait() async { await WidgetBoard.job?.value }
+}
+
+struct PulseGlance: Codable, Equatable {
+    var unread = 0
+    var who = ""
+    var text = ""
+    var key = ""
+    var at: Date?
+
+    private static var store: UserDefaults { MooGroup.defaults ?? .standard }
+
+    static func saved() -> PulseGlance? {
+        store.data(forKey: "moo.mentions").flatMap { try? JSONDecoder().decode(PulseGlance.self, from: $0) }
+    }
+
+    func publish() {
+        guard Self.saved() != self else { return }
+        Self.store.set(try? JSONEncoder().encode(self), forKey: "moo.mentions")
+        WidgetCenter.shared.reloadTimelines(ofKind: "MooStats")
+    }
 }

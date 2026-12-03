@@ -81,6 +81,7 @@ final class TabState: ObservableObject {
     @Published var gymFull = false
     @Published var tool: String?
     @Published var pulse = false
+    @Published var pcFocus: String?
     @Published var money = false
     @Published var chats = ""
     @Published var updates = ""
@@ -348,6 +349,15 @@ enum MooRoute {
             withAnimation(.snappy(duration: 0.25)) { bar.money = true }
         case "pulse":
             guard link.paired else { return }
+            if parts.count > 1 {
+                let work = parts[1] == "work"
+                UserDefaults.standard.set(work ? 1 : 0, forKey: "pulse.segment")
+                if work {
+                    UserDefaults.standard.set(PulseFilter.assigned.rawValue, forKey: "pulse.filter")
+                    UserDefaults.standard.set("", forKey: "pulse.project")
+                    UserDefaults.standard.set(false, forKey: "pulse.hot")
+                }
+            }
             link.tab = "moo"
             bar.pc = false
             bar.money = false
@@ -365,7 +375,11 @@ enum MooRoute {
             guard link.paired else { return }
             link.tab = "moo"
             bar.money = false
-            if key == "pc" { bar.pc = true; return }
+            if key == "pc" {
+                bar.pc = true
+                if parts.count > 1 { bar.pcFocus = parts[1] }
+                return
+            }
             bar.pc = false
             bar.tab = key == "gym" ? "health" : key == "journal" ? "you" : key
             link.route = "tab:" + key

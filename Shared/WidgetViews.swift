@@ -13,6 +13,8 @@ struct MooEntry: TimelineEntry {
     var accent: Color = Accent.current.color
     var game: GameBoard? = GameBoard.saved()
     var ring: RingKind = .screen
+    var glance: PulseGlance? = PulseKey.ready ? PulseGlance.saved() : nil
+    var messages: Int { glance?.unread ?? 0 }
 }
 
 extension Board {
@@ -47,6 +49,9 @@ extension Board {
         d.kcalGoal = 2_100; d.proteinGoal = 120; d.waterGoal = 3
         d.at = Date()
         b.diet = d
+        var w = Work()
+        w.open = 7; w.progress = 2; w.review = 1; w.top = "Fix the login page"; w.at = Date()
+        b.work = w
         return b
     }
 }
@@ -178,7 +183,7 @@ extension MooEntry {
 
     private var screenFace: RingFace {
         let b = board, c = Calm.colors(for: accent)
-        var f = RingFace(kind: .screen, title: "Screen time", icon: "desktopcomputer", opens: "pc")
+        var f = RingFace(kind: .screen, title: "Screen time", icon: "desktopcomputer", opens: "pc/day")
         guard !b.isEmpty, isToday else {
             f.note = "Nothing from today yet"
             f.short = "Nothing yet"
@@ -449,38 +454,53 @@ struct StatsView: View {
     }
 
     private var rectangular: some View {
-        HStack(alignment: .center, spacing: 6) {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
-                    Image(systemName: "checklist").font(.system(size: 12, weight: .bold))
-                    Text(tasksLine).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
-                }
-                .widgetAccentable()
-                HStack(spacing: 4) {
-                    Image(systemName: "clock").font(.system(size: 11, weight: .semibold))
-                    Text(screen == "–" ? "No screen time yet" : "\(screen) today").font(.subheadline).lineLimit(1)
-                }
-                Text(open.first?.title ?? entry.problem ?? (b.tasksDone > 0 ? "\(b.tasksDone) done today" : "Tap to add a to-do"))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        let n = entry.messages
+        return VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                Image(systemName: n > 0 ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
+                    .font(.system(size: 12, weight: .bold))
+                Text(n == 0 ? "No active messages" : n == 1 ? "1 active message" : "\(n) active messages")
+                    .font(.headline).lineLimit(1).minimumScaleFactor(0.8)
             }
-            Spacer(minLength: 0)
-            Image(systemName: "plus.circle.fill").font(.system(size: 24, weight: .semibold)).widgetAccentable()
+            .widgetAccentable()
+            if let g = entry.glance, n > 0 {
+                Text(verbatim: g.who + ": " + g.text).font(.subheadline).lineLimit(1)
+            } else {
+                Text(!PulseKey.ready ? "Add your Pulse key in Setup" : entry.glance == nil ? "Open Pulse in Moo once" : "All caught up")
+                    .font(.subheadline).lineLimit(1)
+            }
+            HStack(spacing: 4) {
+                Image(systemName: "checklist").font(.system(size: 10, weight: .semibold))
+                Text(workLine).font(.caption).lineLimit(1)
+            }
+            .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .widgetURL(route("todo/new"))
+        .widgetURL(route("pulse/mentions"))
+    }
+
+    private var workLine: String {
+        guard let w = b.work else { return PulseKey.ready ? "Work items: open Moo once" : "No Pulse key" }
+        let n = w.open == 0 ? "No work items open" : w.open == 1 ? "1 work item open" : "\(w.open) work items open"
+        return w.progress > 0 ? n + " · \(w.progress) in progress" : n
     }
 
     private var circular: some View {
-        let f = entry.face(.work)
-        let done = f.parts.first?.value ?? 0
-        let all = max(f.total, 1)
-        return Gauge(value: min(done, all), in: 0...all) {
-            Image(systemName: "checkmark")
-        } currentValueLabel: {
-            Text(f.total > 0 ? "\(Int(done))/\(Int(f.total))" : "–")
+        let w = b.work
+        let parts: [RingPart] = w.map { [RingPart(value: Double($0.progress), color: Color.primary),
+                                         RingPart(value: Double($0.review), color: Color.primary.opacity(0.6)),
+                                         RingPart(value: Double($0.other), color: Color.primary.opacity(0.32))] } ?? []
+        return Donut(parts: parts, total: Double(w?.open ?? 0), line: 5) {
+            VStack(spacing: -2) {
+                Text(w.map { "\($0.open)" } ?? "–").font(.system(size: 19, weight: .semibold)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                Text("open").font(.system(size: 8.5, weight: .medium)).foregroundStyle(.secondary)
+            }
         }
-        .gaugeStyle(.accessoryCircularCapacity)
-        .widgetURL(route("updates"))
+        .widgetAccentable()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(w.map { "\($0.open) work items open, \($0.progress) in progress, \($0.review) in review" } ?? "Work items")
+        .widgetURL(route("pulse/work"))
     }
 
     private var head: some View {
@@ -509,10 +529,7 @@ struct StatsView: View {
         VStack(spacing: 8) {
             head
             HStack(alignment: .top, spacing: 10) {
-                ForEach(RingKind.allCases, id: \.self) { k in
-                    let f = entry.face(k)
-                    Link(destination: f.link) { RingColumn(face: f) }
-                }
+                ForEach(RingKind.allCases, id: \.self) { k in column(entry.face(k)) }
             }
             .frame(maxHeight: .infinity)
         }
@@ -523,16 +540,24 @@ struct StatsView: View {
         return VStack(alignment: .leading, spacing: 8) {
             head
             HStack(alignment: .top, spacing: 10) {
-                ForEach(RingKind.allCases, id: \.self) { k in
-                    let f = entry.face(k)
-                    Link(destination: f.link) { RingColumn(face: f, ring: 50, note: false) }
-                }
+                ForEach(RingKind.allCases, id: \.self) { k in column(entry.face(k), ring: 50, note: false) }
             }
             Link(destination: s.link) {
                 VStack(alignment: .leading, spacing: 4) {
                     section("Screen time", s.note)
                     if hasChart { chart(height: 34) }
                     keys(s.keys)
+                }
+            }
+            if let g = entry.glance, entry.messages > 0 {
+                Link(destination: route("pulse/mentions")) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        section("Pulse messages", entry.messages == 1 ? "1 active" : "\(entry.messages) active")
+                        HStack(spacing: 6) {
+                            Image(systemName: "bubble.left.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(accent)
+                            Text(verbatim: g.who + ": " + g.text).font(.system(size: 12)).foregroundStyle(Color.primary).lineLimit(1)
+                        }
+                    }
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -552,6 +577,29 @@ struct StatsView: View {
             }
             Link(destination: route("health")) { food }
         }
+    }
+
+    @ViewBuilder private func column(_ f: RingFace, ring: CGFloat? = nil, note: Bool = true) -> some View {
+        let col = Link(destination: f.link) { RingColumn(face: f, ring: ring, note: note) }
+        if f.kind == .work && entry.messages > 0 {
+            col.overlay(alignment: .topTrailing) {
+                Link(destination: route("pulse/mentions")) { messagesBadge }
+            }
+        } else {
+            col
+        }
+    }
+
+    private var messagesBadge: some View {
+        let n = entry.messages
+        return HStack(spacing: 2) {
+            Image(systemName: "bubble.left.fill").font(.system(size: 8, weight: .bold))
+            Text(n > 99 ? "99+" : "\(n)").font(.system(size: 10, weight: .bold)).monospacedDigit()
+        }
+        .foregroundStyle(Color.white)
+        .padding(.horizontal, 5).padding(.vertical, 2)
+        .background(Capsule().fill(accent))
+        .accessibilityLabel(n == 1 ? "1 active Pulse message" : "\(n) active Pulse messages")
     }
 
     private func section(_ title: String, _ detail: String) -> some View {

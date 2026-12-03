@@ -12,6 +12,7 @@ struct PCView: View {
     @State private var past: DayRecord?
     @State private var pastKept = false
     @State private var pastLoading = false
+    @ObservedObject private var tabs = TabState.shared
 
     private struct Slice: Identifiable {
         let id: Int
@@ -24,18 +25,22 @@ struct PCView: View {
         NavigationStack {
             VStack(spacing: 0) {
             if inTab { TopTitle("PC") }
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: PageKit.gap) {
                     VStack(alignment: .leading, spacing: 12) {
                         if !inTab { Text("Her PC").font(.system(size: 28, weight: .semibold)).padding(.top, 6) }
                         nowSection
                     }
-                    daySection
+                    daySection.id("day")
                     moreRows
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, inTab ? 18 : 0)
                 .padding(.bottom, 24)
+            }
+            .onAppear { focus(proxy) }
+            .onChange(of: tabs.pcFocus) { _, _ in focus(proxy) }
             }
             .background(Paper.page)
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: inTab ? 24 : 0, bottomLeadingRadius: 0, bottomTrailingRadius: 0,
@@ -51,6 +56,15 @@ struct PCView: View {
             .task(id: day) { await loadPast() }
             }
             .background(inTab ? Color.black : Paper.page)
+        }
+    }
+
+    private func focus(_ proxy: ScrollViewProxy) {
+        guard let f = tabs.pcFocus else { return }
+        tabs.pcFocus = nil
+        if f == "day" { day = "" }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(f, anchor: .top) }
         }
     }
 
