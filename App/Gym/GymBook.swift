@@ -1,0 +1,470 @@
+import SwiftUI
+
+struct GymLift: Codable, Identifiable, Hashable {
+    let id: String
+    let title: String
+    let muscle: String
+    var also: [String]?
+    var equip: String?
+    var kind: String?
+    var steps: [String]?
+    var tips: [String]?
+
+    var gear: String {
+        switch equip ?? "" {
+        case "body", "": return "Bodyweight"
+        case "ball": return "Exercise ball"
+        case "bar": return "Pull-up bar"
+        default: return (equip ?? "").prefix(1).uppercased() + (equip ?? "").dropFirst()
+        }
+    }
+
+    var muscleName: String { muscle.replacingOccurrences(of: "_", with: " ").capitalized }
+}
+
+enum GymLibrary {
+    static let all: [GymLift] = {
+        guard let got = Bundled.file("ios/gym_library.json"),
+              let list = try? JSONDecoder().decode([GymLift].self, from: got.0) else { return [] }
+        return list
+    }()
+
+    static let byID: [String: GymLift] = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+}
+
+struct GymSet: Codable, Hashable {
+    var kg: Double
+    var reps: Int
+    var done: Date?
+}
+
+struct GymEx: Codable, Identifiable, Hashable {
+    var id = UUID().uuidString
+    var lib: String
+    var name: String
+    var part: String
+    var sets: [GymSet]
+    var rest: Int
+    var skipped = false
+
+    var doneSets: Int { sets.filter { $0.done != nil }.count }
+    var finished: Bool { skipped || (!sets.isEmpty && doneSets == sets.count) }
+    var volume: Double { sets.filter { $0.done != nil }.reduce(0) { $0 + $1.kg * Double($1.reps) } }
+}
+
+struct GymSync: Codable, Hashable {
+    var plan: Int?
+    var index: [String: Int] = [:]
+    var sent: [String: Int] = [:]
+    var out = false
+    var done = false
+    var note = ""
+}
+
+struct GymSession: Codable, Identifiable, Hashable {
+    var id = UUID().uuidString
+    var start: Date
+    var end: Date?
+    var parts: [String]
+    var place: String
+    var minutes: Int
+    var intensity: String
+    var exercises: [GymEx]
+    var current = 0
+    var sync = GymSync()
+
+    var doneSets: Int { exercises.reduce(0) { $0 + $1.doneSets } }
+    var volume: Double { exercises.reduce(0) { $0 + $1.volume } }
+    var lastMove: Date { exercises.flatMap { $0.sets.compactMap(\.done) }.max() ?? start }
+    var trained: [String] { parts.filter { p in exercises.contains { $0.part == p && $0.doneSets > 0 } } }
+}
+
+struct GymSaved: Codable {
+    var sessions: [GymSession] = []
+    var round: [String] = []
+    var rounds = 1
+    var routine: [String: [String]] = [:]
+    var last: [String: GymSet] = [:]
+    var best: [String: Double] = [:]
+}
+
+struct GymPace: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let sets: Int
+    let reps: Int
+    let rest: Int
+
+    static let all = [
+        GymPace(id: "easy", name: "Easy", sets: 3, reps: 15, rest: 60),
+        GymPace(id: "steady", name: "Steady", sets: 3, reps: 12, rest: 90),
+        GymPace(id: "hard", name: "Hard", sets: 4, reps: 8, rest: 120),
+    ]
+
+    static func of(_ id: String) -> GymPace { all.first { $0.id == id } ?? all[1] }
+}
+
+@MainActor
+final class GymBook: ObservableObject {
+    static let shared = GymBook()
+
+    @Published private(set) var saved: GymSaved
+    @Published private(set) var syncing = false
+
+    private static let file: URL = {
+        let dir = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+            ?? FileManager.default.temporaryDirectory
+        return dir.appendingPathComponent("gym.json")
+    }()
+
+    static let dayF: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    private init() {
+        let d = try? Data(contentsOf: Self.file)
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .secondsSince1970
+        saved = d.flatMap { try? dec.decode(GymSaved.self, from: $0) } ?? GymSaved()
+        closeStale()
+    }
+
+    private func save() {
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .secondsSince1970
+        if let d = try? enc.encode(saved) { try? d.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+    }
+
+    private func change(_ f: (inout GymSaved) -> Void) {
+        f(&saved)
+        save()
+    }
+
+    var parts: [GymGroup] { GymStart.known }
+
+    func part(_ id: String) -> GymGroup? { parts.first { $0.id == id } }
+
+    func lifts(_ part: String) -> [GymLift] {
+        guard let g = self.part(part) else { return [] }
+        let staple = GymStart.staples[part] ?? []
+        let mine = routine(part)
+        func rank(_ l: GymLift) -> Int {
+            if let i = mine.firstIndex(of: l.id) { return i }
+            if let i = staple.firstIndex(of: l.id) { return 100 + i }
+            return l.kind == "compound" ? 200 : 300
+        }
+        return GymLibrary.all.filter { g.muscles.contains($0.muscle) }
+            .sorted { rank($0) != rank($1) ? rank($0) < rank($1) : $0.title < $1.title }
+    }
+
+    func routine(_ part: String) -> [String] {
+        if let mine = saved.routine[part], !mine.isEmpty { return mine.filter { GymLibrary.byID[$0] != nil } }
+        return Array((GymStart.staples[part] ?? []).filter { GymLibrary.byID[$0] != nil }.prefix(6))
+    }
+
+    func inRoutine(_ part: String, _ lib: String) -> Bool { routine(part).contains(lib) }
+
+    func toggleRoutine(_ part: String, _ lib: String) {
+        var r = routine(part)
+        if let i = r.firstIndex(of: lib) { r.remove(at: i) } else { r.append(lib) }
+        change { $0.routine[part] = r }
+        Haptic.tap()
+    }
+
+    func moveRoutine(_ part: String, from: IndexSet, to: Int) {
+        var r = routine(part)
+        r.move(fromOffsets: from, toOffset: to)
+        change { $0.routine[part] = r }
+    }
+
+    func lastTrained(_ part: String) -> Date? {
+        let here = saved.sessions.filter { $0.end != nil && $0.trained.contains(part) }.map(\.start).max()
+        let kept = GymStart.days().filter { $0.value.contains(part) }.keys.max().flatMap { Self.dayF.date(from: $0) }
+        return [here, kept].compactMap { $0 }.max()
+    }
+
+    func inRound(_ part: String) -> Bool { saved.round.contains(part) }
+
+    private func recent(_ part: String) -> Bool {
+        guard let d = lastTrained(part) else { return false }
+        return Date().timeIntervalSince(d) < 14 * 86_400
+    }
+
+    var openParts: [String] {
+        let left = parts.map(\.id).filter { !inRound($0) }
+        let fresh = left.filter { !recent($0) }
+        return fresh.isEmpty ? left : fresh
+    }
+
+    func why(_ part: String) -> String {
+        if openParts.contains(part) { return "" }
+        if inRound(part) { return "Done this round" }
+        return lastTrained(part).map { "Trained " + Self.ago($0) } ?? "Trained lately"
+    }
+
+    var nextPart: String? {
+        openParts.min { (lastTrained($0) ?? .distantPast) < (lastTrained($1) ?? .distantPast) }
+    }
+
+    var roundDone: Int { parts.filter { inRound($0.id) }.count }
+
+    static func ago(_ d: Date) -> String {
+        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: d),
+                                                   to: Calendar.current.startOfDay(for: Date())).day ?? 0
+        switch days {
+        case ..<1: return "today"
+        case 1: return "yesterday"
+        default: return "\(days) days ago"
+        }
+    }
+
+    var workoutDays: Set<String> {
+        var out = Set(saved.sessions.filter { $0.end != nil && $0.doneSets > 0 }.map { Self.dayF.string(from: $0.start) })
+        for (day, groups) in GymStart.days() where !groups.isEmpty { out.insert(day) }
+        return out
+    }
+
+    var finished: [GymSession] { saved.sessions.filter { $0.end != nil }.sorted { $0.start > $1.start } }
+
+    var live: GymSession? { saved.sessions.last { $0.end == nil } }
+
+    var doneToday: Bool { finished.contains { Calendar.current.isDateInToday($0.start) } }
+
+    func last(_ lib: String) -> GymSet? { saved.last[lib] }
+
+    func best(_ lib: String) -> Double? { saved.best[lib] }
+
+    func plan(parts picked: [String], minutes: Int, pace: GymPace) -> [GymEx] {
+        let count = max(2, min(8, minutes / 15 + 1))
+        var queues = picked.map { p in routine(p).isEmpty ? lifts(p).prefix(6).map(\.id) : routine(p) }
+        var out: [GymEx] = []
+        var used = Set<String>()
+        var i = 0
+        while out.count < count, queues.contains(where: { !$0.isEmpty }) {
+            let k = i % max(1, queues.count)
+            i += 1
+            guard !queues[k].isEmpty else { continue }
+            let lib = queues[k].removeFirst()
+            guard !used.contains(lib), let l = GymLibrary.byID[lib] else { continue }
+            used.insert(lib)
+            out.append(exercise(l, part: picked[k], pace: pace))
+        }
+        return out
+    }
+
+    func exercise(_ l: GymLift, part: String, pace: GymPace) -> GymEx {
+        let was = saved.last[l.id]
+        let one = GymSet(kg: was?.kg ?? 0, reps: was?.reps ?? pace.reps, done: nil)
+        return GymEx(lib: l.id, name: l.title, part: part, sets: Array(repeating: one, count: pace.sets), rest: pace.rest)
+    }
+
+    func start(parts picked: [String], minutes: Int, pace: GymPace, exercises: [GymEx], place: String) {
+        guard live == nil, !exercises.isEmpty else { return }
+        let s = GymSession(start: Date(), parts: picked, place: place, minutes: minutes, intensity: pace.id, exercises: exercises)
+        change { $0.sessions.append(s) }
+        GymStart.settle("picked")
+        Haptic.done()
+    }
+
+    private func editLive(_ f: (inout GymSession) -> Void) {
+        guard let i = saved.sessions.lastIndex(where: { $0.end == nil }) else { return }
+        change { f(&$0.sessions[i]) }
+    }
+
+    func go(to ex: Int) { editLive { s in s.current = max(0, min(ex, s.exercises.count - 1)) } }
+
+    func setKg(_ ex: Int, _ set: Int, _ kg: Double) {
+        editLive { s in
+            guard s.exercises.indices.contains(ex), s.exercises[ex].sets.indices.contains(set) else { return }
+            s.exercises[ex].sets[set].kg = max(0, (kg * 4).rounded() / 4)
+        }
+    }
+
+    func setReps(_ ex: Int, _ set: Int, _ reps: Int) {
+        editLive { s in
+            guard s.exercises.indices.contains(ex), s.exercises[ex].sets.indices.contains(set) else { return }
+            s.exercises[ex].sets[set].reps = max(1, min(100, reps))
+        }
+    }
+
+    func tick(_ ex: Int, _ set: Int) {
+        var rest = 0
+        editLive { s in
+            guard s.exercises.indices.contains(ex), s.exercises[ex].sets.indices.contains(set) else { return }
+            var e = s.exercises[ex]
+            if e.sets[set].done != nil {
+                e.sets[set].done = nil
+            } else {
+                e.sets[set].done = Date()
+                for k in (set + 1)..<e.sets.count where e.sets[k].done == nil {
+                    e.sets[k].kg = e.sets[set].kg
+                    e.sets[k].reps = e.sets[set].reps
+                }
+                rest = e.doneSets < e.sets.count ? e.rest : 0
+            }
+            e.skipped = false
+            s.exercises[ex] = e
+        }
+        guard let s = live, s.exercises.indices.contains(ex) else { return }
+        let e = s.exercises[ex]
+        if e.sets.indices.contains(set), e.sets[set].done != nil {
+            change { $0.last[e.lib] = GymSet(kg: e.sets[set].kg, reps: e.sets[set].reps, done: nil) }
+            Haptic.bump()
+            if rest > 0 { GymRest.start(Double(rest)) } else { GymRest.stop() }
+        }
+    }
+
+    func addSet(_ ex: Int) {
+        editLive { s in
+            guard s.exercises.indices.contains(ex) else { return }
+            let l = s.exercises[ex].sets.last ?? GymSet(kg: 0, reps: 10, done: nil)
+            s.exercises[ex].sets.append(GymSet(kg: l.kg, reps: l.reps, done: nil))
+        }
+    }
+
+    func dropSet(_ ex: Int) {
+        editLive { s in
+            guard s.exercises.indices.contains(ex), let l = s.exercises[ex].sets.last, l.done == nil,
+                  s.exercises[ex].sets.count > 1 else { return }
+            s.exercises[ex].sets.removeLast()
+        }
+    }
+
+    func skip(_ ex: Int) {
+        editLive { s in
+            guard s.exercises.indices.contains(ex) else { return }
+            s.exercises[ex].skipped = true
+            if let n = s.exercises.indices.first(where: { $0 > ex && !s.exercises[$0].finished }) { s.current = n }
+        }
+        GymRest.stop()
+    }
+
+    func swap(_ ex: Int, to l: GymLift) {
+        editLive { s in
+            guard s.exercises.indices.contains(ex), s.exercises[ex].doneSets == 0 else { return }
+            let pace = GymPace.of(s.intensity)
+            var n = exercise(l, part: s.exercises[ex].part, pace: pace)
+            n.sets = Array(repeating: n.sets.first ?? GymSet(kg: 0, reps: pace.reps), count: s.exercises[ex].sets.count)
+            n.id = s.exercises[ex].id
+            s.exercises[ex] = n
+        }
+        Haptic.tap()
+    }
+
+    func add(_ l: GymLift, part: String) {
+        editLive { s in
+            guard !s.exercises.contains(where: { $0.lib == l.id }), s.exercises.count < GymStart.exMax else { return }
+            s.exercises.append(exercise(l, part: part, pace: GymPace.of(s.intensity)))
+            s.current = s.exercises.count - 1
+            if !s.parts.contains(part) { s.parts.append(part) }
+        }
+    }
+
+    func finish(at end: Date = Date()) {
+        guard let s = live else { return }
+        GymRest.stop()
+        if s.doneSets == 0 {
+            discard()
+            return
+        }
+        change { saved in
+            guard let i = saved.sessions.lastIndex(where: { $0.end == nil }) else { return }
+            saved.sessions[i].end = end
+            for p in s.trained where !saved.round.contains(p) { saved.round.append(p) }
+            if GymStart.known.allSatisfy({ saved.round.contains($0.id) }) {
+                saved.round = []
+                saved.rounds += 1
+            }
+            for e in s.exercises {
+                for st in e.sets where st.done != nil && st.kg > (saved.best[e.lib] ?? 0) { saved.best[e.lib] = st.kg }
+            }
+        }
+        GymStart.remember(s.trained, Dictionary(uniqueKeysWithValues: s.trained.map { p in
+            (p, s.exercises.filter { $0.part == p && $0.doneSets > 0 }.map(\.lib)) }))
+        Haptic.done()
+        Task { await sync() }
+    }
+
+    func discard() {
+        GymRest.stop()
+        change { $0.sessions.removeAll { $0.end == nil } }
+    }
+
+    func closeStale() {
+        guard let s = live, Date().timeIntervalSince(s.lastMove) > 4 * 3600 else { return }
+        finish(at: s.lastMove)
+    }
+
+    func sync() async {
+        let link = MooLink.shared
+        guard !syncing, link.paired, link.on else { return }
+        syncing = true
+        defer { syncing = false }
+        for id in saved.sessions.filter({ $0.end != nil && !$0.sync.done }).map(\.id) {
+            guard await send(id) else { break }
+        }
+        NotificationCenter.default.post(name: .mooGym, object: nil)
+    }
+
+    private func put(_ id: String, _ f: (inout GymSync) -> Void) {
+        guard let i = saved.sessions.firstIndex(where: { $0.id == id }) else { return }
+        change { f(&$0.sessions[i].sync) }
+    }
+
+    private func gone(_ id: String, _ why: String) {
+        put(id) { $0.done = true; $0.note = why.isEmpty ? "Moo didn't take it" : why }
+    }
+
+    private func send(_ id: String) async -> Bool {
+        let link = MooLink.shared
+        guard var s = saved.sessions.first(where: { $0.id == id }), let end = s.end else { return true }
+        if s.sync.plan == nil {
+            let r = await link.postJSON("/api/gym/in", ["mode": "free", "at": GymStart.stamp(s.start)])
+            if r.code == 0 { return false }
+            guard r.code == 200, let plan = (r.json?["session"] as? [String: Any])?["id"] as? Int else {
+                gone(id, r.why)
+                return true
+            }
+            put(id) { $0.plan = plan }
+            s.sync.plan = plan
+        }
+        guard let plan = s.sync.plan else { return true }
+        for e in s.exercises where e.doneSets > 0 {
+            var at = s.sync.index[e.id]
+            if at == nil {
+                let r = await link.postJSON("/api/gym/add", ["plan_id": plan, "lib": e.lib])
+                if r.code == 0 { return false }
+                guard r.code == 200, let got = r.json?["added"] as? Int else {
+                    gone(id, r.why)
+                    return true
+                }
+                put(id) { $0.index[e.id] = got }
+                at = got
+            }
+            guard let place = at else { continue }
+            let done = e.sets.filter { $0.done != nil }
+            var sent = s.sync.sent[e.id] ?? 0
+            while sent < done.count {
+                let st = done[sent]
+                var body: [String: Any] = ["plan_id": plan, "ex": place, "reps": st.reps, "at": GymStart.stamp(st.done ?? end)]
+                if st.kg > 0 { body["kg"] = st.kg }
+                let r = await link.postJSON("/api/gym/set", body)
+                if r.code == 0 { return false }
+                sent += 1
+                put(id) { $0.sent[e.id] = sent }
+            }
+        }
+        if !s.sync.out {
+            let r = await link.postJSON("/api/gym/out", ["at": GymStart.stamp(end)])
+            if r.code == 0 { return false }
+            put(id) { $0.out = true }
+        }
+        put(id) { $0.done = true; $0.note = "" }
+        return true
+    }
+
+    var waiting: Int { saved.sessions.filter { $0.end != nil && !$0.sync.done }.count }
+}

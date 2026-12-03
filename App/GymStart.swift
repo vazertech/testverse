@@ -154,7 +154,6 @@ enum GymStart {
         } else {
             notify(place)
         }
-        getIn(at: now)
         return true
     }
 
@@ -225,13 +224,13 @@ enum GymStart {
 
     static func cameToFront() {
         guard UIApplication.shared.applicationState != .background, let v = current, v.state == "new", !v.shown,
-              !startedToday() else { return }
+              GymBook.shared.live == nil else { return }
         present()
     }
 
     static func open() {
         guard MooLink.shared.paired else { return }
-        if doneToday() { openGymPage() } else if startedToday() || inToday() { openLive() }
+        if GymBook.shared.live != nil { MooLink.shared.tab = "gymlive" }
         else if Places.shared.atGym { present() } else { openGymPage() }
     }
 
@@ -247,7 +246,7 @@ enum GymStart {
 
     static func openLive() {
         guard MooLink.shared.paired else { return }
-        openGymPage(full: Places.shared.atGym)
+        if GymBook.shared.live != nil { MooLink.shared.tab = "gymlive" } else { open() }
     }
 
     static func startedToday() -> Bool {
@@ -258,10 +257,15 @@ enum GymStart {
     static func openGymPage(full: Bool = false) {
         let link = MooLink.shared, bar = TabState.shared
         bar.pc = false
-        bar.tab = "health"
+        bar.money = false
+        bar.pulse = false
         link.tab = "moo"
-        link.route = full ? "gym-full" : "gym-fresh"
-        NotificationCenter.default.post(name: .mooRoute, object: nil)
+        if bar.tab != "health" {
+            bar.tab = "health"
+            link.route = "tab:health"
+            NotificationCenter.default.post(name: .mooRoute, object: nil)
+        }
+        withAnimation(.snappy(duration: 0.25)) { bar.gym = true }
     }
 
     static func settle(_ state: String) {

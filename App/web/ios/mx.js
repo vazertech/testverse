@@ -3,6 +3,13 @@
   window.__mooMX = true;
   const post = m => { try { webkit.messageHandlers.shell.postMessage(m); } catch (_) {} };
   const $ = (s, r = document) => r.querySelector(s);
+  document.addEventListener("click", e => {
+    if (!inApp() || !e.target.closest || !e.target.closest('[data-act="gym-in"]')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    post({ vibrate: 8 });
+    post({ open: "gymstart" });
+  }, true);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const get = u => fetch(u, { credentials: "same-origin" }).then(r => (r.ok ? r.json() : Promise.reject(r.status)));

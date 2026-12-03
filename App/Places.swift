@@ -69,8 +69,24 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     var atGym: Bool {
         let gyms = places.filter(\.isGym)
-        guard !gyms.isEmpty, mgr.authorizationStatus == .authorizedAlways else { return true }
+        guard !gyms.isEmpty else { return true }
+        if let near = nearGym { return near }
+        let s = mgr.authorizationStatus
+        guard s == .authorizedAlways || s == .authorizedWhenInUse else { return true }
         return gyms.contains { said[$0.id] ?? (UserDefaults.standard.object(forKey: "moo.place.since." + $0.id) != nil) }
+    }
+
+    var nearGym: Bool? {
+        guard let l = here, Date().timeIntervalSince(l.timestamp) < 600, l.horizontalAccuracy >= 0, l.horizontalAccuracy <= 250
+        else { return nil }
+        return places.filter(\.isGym).contains {
+            CLLocation(latitude: $0.lat, longitude: $0.lon).distance(from: l) <= Double($0.radius ?? 150) + 100 + min(l.horizontalAccuracy, 120)
+        }
+    }
+
+    func checkHere() {
+        checkGym()
+        once()
     }
 
     func checkGym() {
@@ -208,7 +224,9 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private func found(_ l: CLLocation) {
         guard l.horizontalAccuracy >= 0 else { return }
+        let was = atGym
         here = l
+        if atGym != was { TabState.shared.tellGym() }
         guard let then = wanted else { return }
         if l.horizontalAccuracy > 100 {
             if Date().timeIntervalSince(askedAt) < 20 { note = "Finding where you are… (±\(Int(l.horizontalAccuracy)) m)"; return }

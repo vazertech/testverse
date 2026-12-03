@@ -83,6 +83,7 @@ final class TabState: ObservableObject {
     @Published var pulse = false
     @Published var pcFocus: String?
     @Published var money = false
+    @Published var gym = false
     @Published var chats = ""
     @Published var updates = ""
     @Published var me: UIImage? = UserDefaults.standard.data(forKey: "moo.me").flatMap(UIImage.init(data:))
@@ -93,6 +94,10 @@ final class TabState: ObservableObject {
 
     func select(_ key: String) {
         UISelectionFeedbackGenerator().selectionChanged()
+        if gym {
+            withAnimation(.snappy(duration: 0.25)) { gym = false }
+            if key == "health" && lit == "health" { return }
+        }
         if pulse {
             withAnimation(.snappy(duration: 0.25)) { pulse = false }
             if key == "chats" && lit == "chats" { return }
@@ -160,6 +165,11 @@ final class TabState: ObservableObject {
         if let t = d["tabs"] as? [String: Any] {
             let was = tab
             if let k = t["tab"] as? String, !k.isEmpty { tab = k }
+            if tab == "gym" {
+                tab = "health"
+                web?.evaluateJavaScript("window.MooUI && window.MooUI.tab && window.MooUI.tab('health')")
+                withAnimation(.snappy(duration: 0.25)) { gym = true }
+            }
             if tab == "you" { tellMoney() }
             if tab == "updates" && was != "updates" { tellDeadlines() }
             if (tab == "gym" || tab == "health") && was != tab { tellGoal() }
@@ -187,6 +197,7 @@ struct Root: View {
     @ObservedObject private var bar = TabState.shared
     @ObservedObject private var pulse = PulseStore.shared
     @ObservedObject private var look = Look.shared
+    @ObservedObject private var gym = GymBook.shared
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
     @State private var keyboard = false
@@ -196,6 +207,7 @@ struct Root: View {
     var body: some View {
         VStack(spacing: 0) {
             window
+            if showBar && gym.live != nil && link.tab != "gymlive" && link.tab != "gymstart" { GymMiniBar() }
             if showBar { MooTabBar(state: bar) }
         }
         .background(Color.black.ignoresSafeArea())
@@ -210,7 +222,7 @@ struct Root: View {
         .sheet(isPresented: cover("here")) { HereSheet().presentationDragIndicator(.visible) }
         .sheet(isPresented: cover("deadlines")) { DeadlinesView().presentationDragIndicator(.visible) }
         .fullScreenCover(isPresented: cover("video")) { VideoCall() }
-        .fullScreenCover(isPresented: cover("gymstart")) { GymStartView() }
+        .fullScreenCover(isPresented: covers(["gymstart", "gymlive"])) { GymCover() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
         .onChange(of: phase) { _, p in
@@ -218,6 +230,7 @@ struct Root: View {
             if p == .active { PulseStore.shared.start() } else { PulseStore.shared.stop() }
             if p == .background { Background.schedule() }
             if p == .active { Places.shared.checkGym() }
+            if p == .active { GymBook.shared.closeStale(); Task { await GymBook.shared.sync() } }
             if p == .active { GymStart.cameToFront() }
             if p == .active { LiveTimer.sweep() }
         }
@@ -226,6 +239,9 @@ struct Root: View {
         }
         .onChange(of: link.tab) { _, t in
             if t == "moo" { GymStart.cameToFront() }
+        }
+        .onChange(of: link.on) { _, on in
+            if on { Task { await GymBook.shared.sync() } }
         }
         .onAppear {
             if !link.paired && link.tab == "moo" { link.tab = "setup" }
@@ -255,6 +271,7 @@ struct Root: View {
             if bar.pulse && bar.tab == "chats" && !bar.pc && !bar.inCall { PulseView().transition(.opacity) }
             if bar.pc && !bar.inCall { PCView(inTab: true).transition(.opacity) }
             if bar.money && !bar.pc && !bar.inCall { NavigationStack { MoneyTool(inTab: true) }.transition(.opacity) }
+            if bar.gym && bar.tab == "health" && !bar.pc && !bar.money && !bar.inCall { GymHome().transition(.opacity) }
         }
     }
 
@@ -289,6 +306,12 @@ struct Root: View {
             if !on && link.tab == name { link.tab = link.paired || name == "setup" ? "moo" : "setup" }
         })
     }
+
+    private func covers(_ names: Set<String>) -> Binding<Bool> {
+        Binding(get: { names.contains(link.tab) }, set: { on in
+            if !on && names.contains(link.tab) { link.tab = "moo" }
+        })
+    }
 }
 
 @MainActor
@@ -298,7 +321,7 @@ enum StatusBar {
 
 @MainActor
 enum MooRoute {
-    private static let free: Set<String> = ["moo", "setup", "tools", "widgets", "gymstart", "body", "goal"]
+    private static let free: Set<String> = ["moo", "setup", "tools", "widgets", "gymstart", "gymlive", "body", "goal"]
 
     static func open(_ url: URL) {
         guard url.scheme == "mooapp", let key = url.host else { return }
@@ -319,6 +342,9 @@ enum MooRoute {
             GymStart.open()
         case "gymlive":
             GymStart.openLive()
+        case "gym":
+            guard link.paired else { return }
+            GymStart.openGymPage()
         case "deadlines":
             Deadlines.shared.startNew = parts.count > 1 && parts[1] == "new"
             link.tab = "deadlines"
@@ -370,17 +396,18 @@ enum MooRoute {
                 if away { try? await Task.sleep(nanoseconds: 600_000_000) }
                 withAnimation(.snappy(duration: 0.25)) { bar.pulse = true }
             }
-        case "pc", "chats", "updates", "health", "gym", "journal":
+        case "pc", "chats", "updates", "health", "journal":
             guard link.paired else { return }
             link.tab = "moo"
             bar.money = false
+            bar.gym = false
             if key == "pc" {
                 bar.pc = true
                 if parts.count > 1 { bar.pcFocus = parts[1] }
                 return
             }
             bar.pc = false
-            bar.tab = key == "gym" ? "health" : key == "journal" ? "you" : key
+            bar.tab = key == "journal" ? "you" : key
             link.route = "tab:" + key
             NotificationCenter.default.post(name: .mooRoute, object: nil)
         default:
