@@ -87,9 +87,18 @@ struct MoneyAll: View {
     @State private var filter: MoneyFilter
     @State private var showFilters = false
     @State private var editing: MoneyEditTarget?
+    @State private var profile: String?
+    private let title: String
 
-    init(filter: MoneyFilter = MoneyFilter()) {
+    init(filter: MoneyFilter = MoneyFilter(), title: String = "All payments") {
         _filter = State(initialValue: filter)
+        self.title = title
+    }
+
+    static func person(_ who: String) -> MoneyAll {
+        var f = MoneyFilter()
+        f.people = [who]
+        return MoneyAll(filter: f, title: who)
     }
 
     static func unmapped(_ e: MoneyEntry) -> Bool { e.check || (e.category == "other" && e.parts.isEmpty) }
@@ -132,12 +141,13 @@ struct MoneyAll: View {
         .listStyle(.plain)
         .paperList()
         .blackBar()
-        .navigationTitle("All payments")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Payee, note, #tag, person or ₹ amount")
         .sheet(isPresented: $showFilters) { MoneyFilterSheet(filter: $filter).presentationDetents([.large]) }
         .sheet(item: $editing) { t in MoneyEditor(target: t) { e in store.remove(e.id) } }
+        .navigationDestination(item: $profile) { w in MoneyAll.person(w) }
     }
 
     private var quickRow: some View {
@@ -199,7 +209,10 @@ struct MoneyAll: View {
     }
 
     private func line(_ e: MoneyEntry) -> some View {
-        MoneyLine(e: e, who: store.book.person(e.payee))
+        let who = store.book.person(e.payee)
+        var open: ((String) -> Void)? = nil
+        if !who.isEmpty && filter.people != [who] { open = { w in profile = w } }
+        return MoneyLine(e: e, who: who, openWho: open)
             .contentShape(Rectangle())
             .onTapGesture { editing = MoneyEditTarget(id: e.id, entry: e, isNew: false) }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -232,6 +245,7 @@ enum MoneyLook {
 struct MoneyLine: View {
     let e: MoneyEntry
     var who = ""
+    var openWho: ((String) -> Void)? = nil
 
     var body: some View {
         let k = MoneyKind.of(e.category)
@@ -244,16 +258,32 @@ struct MoneyLine: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(e.payee.isEmpty ? k.name : e.payee).font(.system(size: 16, weight: .medium)).lineLimit(1)
-                    if !who.isEmpty && who.lowercased() != e.payee.lowercased() {
-                        Text(who).font(.caption.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(Capsule().fill(MoneyLook.lime)).foregroundStyle(Color.black).lineLimit(1)
-                    }
+                    if !who.isEmpty { whoChip }
                 }
                 Text(sub).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
             Text((e.income ? "+" : "−") + MoneyFmt.rupees(e.amount)).font(.system(size: 16, weight: .medium)).monospacedDigit()
                 .foregroundStyle(e.income ? MoneyLook.inInk : Color.primary)
+        }
+    }
+
+    @ViewBuilder private var whoChip: some View {
+        let same = who.lowercased() == e.payee.lowercased()
+        if !same || openWho != nil {
+            let face = HStack(spacing: 3) {
+                if same { Image(systemName: "person.fill").font(.system(size: 10, weight: .semibold)) } else { Text(who) }
+                if openWho != nil { Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)) }
+            }
+            .font(.caption.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 2)
+            .background(Capsule().fill(MoneyLook.lime)).foregroundStyle(Color.black).lineLimit(1)
+            if let openWho {
+                Button { openWho(who) } label: { face.contentShape(Capsule()) }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("\(who)'s profile")
+            } else {
+                face
+            }
         }
     }
 

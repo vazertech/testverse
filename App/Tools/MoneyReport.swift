@@ -837,21 +837,104 @@ struct MoneyReport: View {
         return row(k.icon, e.payee.isEmpty ? k.name : e.payee, sub: sub, value: e.amount)
     }
 
+    private enum Source: Int {
+        case income, people, savings, refunds, other
+        var name: String { ["Income", "From people", "Savings", "Refunds", "Other"][rawValue] }
+        var icon: String { ["briefcase", "person.2", "banknote", "arrow.uturn.backward", "square.grid.2x2"][rawValue] }
+    }
+
+    private struct Giver: Identifiable {
+        let id: String
+        let person: Bool
+        var total = 0.0
+        var n = 0
+        var kinds = Set<String>()
+    }
+
+    private struct SourceGroup: Identifiable {
+        let source: Source
+        let total: Double
+        let list: [Giver]
+        var id: Int { source.rawValue }
+    }
+
+    private func source(_ e: MoneyEntry) -> (Source, String, Bool) {
+        let who = store.book.person(e.payee)
+        let payee = e.payee.isEmpty ? MoneyKind.of(e.category).name : e.payee
+        if MoneyKind.of(e.category).name.lowercased() == "savings" { return (.savings, payee, false) }
+        if !who.isEmpty && !["me", "company"].contains(who.lowercased()) { return (.people, who, true) }
+        switch e.category {
+        case "people": return (.people, payee, false)
+        case "refund": return (.refunds, payee, false)
+        case "other": return (.other, payee, false)
+        default: return (.income, payee, false)
+        }
+    }
+
+    private func sourceGroups(_ st: MoneyStats) -> [SourceGroup] {
+        var all: [Source: [String: Giver]] = [:]
+        for e in st.ins {
+            let (s, id, person) = source(e)
+            var g = all[s]?[id] ?? Giver(id: id, person: person)
+            g.total += e.amount
+            g.n += 1
+            g.kinds.insert(MoneyKind.of(e.category).name)
+            all[s, default: [:]][id] = g
+        }
+        var out: [SourceGroup] = []
+        for (s, givers) in all {
+            let list = givers.values.sorted { $0.total != $1.total ? $0.total > $1.total : $0.id < $1.id }
+            out.append(SourceGroup(source: s, total: list.reduce(0) { $0 + $1.total }, list: list))
+        }
+        return out.sorted { $0.total != $1.total ? $0.total > $1.total : $0.id < $1.id }
+    }
+
     private func cameIn(_ st: MoneyStats) -> some View {
-        let parts = Dictionary(grouping: st.ins, by: \.category)
-            .map { Part(id: $0.key, name: MoneyKind.of($0.key).name, total: $0.value.reduce(0) { $0 + $1.amount }, n: $0.value.count) }
-            .sorted { $0.total != $1.total ? $0.total > $1.total : $0.id < $1.id }
+        let groups = sourceGroups(st)
         return ReportBlock("Where it came from") {
             viewAll(periodFilter(st, type: 2))
         } content: {
-            VStack(spacing: 0) {
-                ForEach(Array(parts.enumerated()), id: \.element.id) { i, p in
-                    row(MoneyKind.of(p.id).icon, p.name, sub: "\(p.n) payment\(p.n == 1 ? "" : "s")",
-                        value: p.total, sign: "+", ink: MoneyLook.inInk)
-                    if i < parts.count - 1 { Divider().padding(.leading, 48) }
+            VStack(alignment: .leading, spacing: 16) {
+                if groups.count > 1 { ReportSplit(parts: groups.map(\.total), height: 10) }
+                ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in
+                    sourceGroup(i, g, st.earned)
                 }
             }
         }
+    }
+
+    private func sourceGroup(_ i: Int, _ g: SourceGroup, _ earned: Double) -> some View {
+        let pct = Int((g.total / max(earned, 1) * 100).rounded())
+        let shown = Array(g.list.prefix(5))
+        let rest = g.list.count - shown.count
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Capsule().fill(Color.primary.opacity(ReportSplit.shade(i))).frame(width: 14, height: 8)
+                Text(g.source.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                Text("\(pct)%").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                Spacer(minLength: 8)
+                ReportAmount(value: g.total, sign: "+", ink: MoneyLook.inInk)
+            }
+            .padding(.bottom, 2)
+            ForEach(shown) { x in
+                if x.person {
+                    NavigationLink { MoneyAll.person(x.id) } label: { giverRow(g.source, x) }
+                        .buttonStyle(.plain)
+                } else {
+                    giverRow(g.source, x)
+                }
+            }
+            if rest > 0 {
+                Text("and \(rest) more").font(.footnote).foregroundStyle(.secondary).padding(.leading, 48)
+            }
+        }
+    }
+
+    private func giverRow(_ s: Source, _ x: Giver) -> some View {
+        let count = "\(x.n) payment\(x.n == 1 ? "" : "s")"
+        let kinds: String = x.kinds.sorted().joined(separator: ", ")
+        let sub: String = s == .income ? kinds + " · " + count : count
+        return row(x.person ? "person" : s.icon, x.id, sub: sub, value: x.total, sign: "+", ink: MoneyLook.inInk, chevron: x.person)
     }
 
     @ViewBuilder private var accounts: some View {

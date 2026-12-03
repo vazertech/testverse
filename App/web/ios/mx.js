@@ -682,7 +682,7 @@
     document.addEventListener("visibilitychange", () => { if (!document.hidden) load().then(soon); });
   }
 
-  const CARD_TOOL = [['.v2-tile2[data-k="water"]', "water"], ['.v2-tile2[data-k="sleep"]', "sleep"], ['[data-mx="weight"]', "bmi"],
+  const CARD_TOOL = [['.v2-tile2[data-k="water"]', "water"], ['[data-mx="weight"]', "bmi"],
     ['[data-mx="protein"]', "calories"]];
   let restAt = 0;
   setInterval(() => {

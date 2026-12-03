@@ -36,7 +36,7 @@ struct MoneyPeople: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             ForEach(list) { p in
-                NavigationLink { MoneyAll(filter: only(p.id)) } label: { row(p) }
+                NavigationLink { MoneyAll.person(p.id) } label: { row(p) }
             }
         }
         .listStyle(.insetGrouped)
@@ -46,12 +46,6 @@ struct MoneyPeople: View {
         .navigationTitle("People")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-    }
-
-    private func only(_ who: String) -> MoneyFilter {
-        var f = MoneyFilter()
-        f.people = [who]
-        return f
     }
 
     private func row(_ p: Who) -> some View {

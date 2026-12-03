@@ -1217,6 +1217,12 @@ struct MoneyEditor: View {
                         .textInputAutocapitalization(.words)
                 }
             }
+            let saved = target.isNew ? "" : store.book.person(target.entry.payee)
+            if !saved.isEmpty {
+                Rectangle().fill(Paper.line).frame(height: 1)
+                NavigationLink { MoneyAll.person(saved) } label: { profileRow(saved) }
+                    .buttonStyle(.plain)
+            }
             Rectangle().fill(Paper.line).frame(height: 1)
             field("Note") {
                 TextField("Optional", text: $e.note).multilineTextAlignment(.trailing)
@@ -1250,6 +1256,20 @@ struct MoneyEditor: View {
             input()
         }
         .padding(.vertical, 13)
+    }
+
+    private func profileRow(_ who: String) -> some View {
+        let n = store.book.entries.filter { store.book.person($0.payee) == who }.count
+        return HStack(spacing: 10) {
+            Text(String(who.prefix(1)).uppercased()).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.black)
+                .frame(width: 28, height: 28).background(Circle().fill(MoneyLook.lime))
+            Text(who + "'s profile").lineLimit(1)
+            Spacer(minLength: 8)
+            Text("\(n) payment\(n == 1 ? "" : "s")").foregroundStyle(.secondary).monospacedDigit()
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 11)
+        .contentShape(Rectangle())
     }
 
     private var smsCard: some View {
