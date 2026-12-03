@@ -133,6 +133,11 @@ final class TabState: ObservableObject {
         Task { await Deadlines.shared.sync() }
     }
 
+    func tellPulse() {
+        let n = PulseKey.ready ? PulseInbox.shared.unread : 0
+        web?.evaluateJavaScript("window.__mooPulse = \(n); dispatchEvent(new Event('moo:pulse'))")
+    }
+
     func tellMoney() {
         let st = MoneyStats(book: MoneyStore.shared.book, month: Date())
         let link = MooLink.shared
@@ -776,6 +781,7 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         (w as? MooWebView)?.retell(); showChat(); showRoute(); runPending()
         TabState.shared.tellDeadlines()
         TabState.shared.tellGoal()
+        TabState.shared.tellPulse()
     }
 
     func open(_ how: String) {

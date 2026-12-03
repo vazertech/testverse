@@ -617,3 +617,7 @@ html.v2.ios-app .ios-newq button:active { transform: scale(.96); }
 #lifeAdd .ios-gadd:active { transform: scale(.96); }
 #lifeAdd .ios-water.ios-gpop .ios-gi { animation: iosGpop .35s ease; }
 @keyframes iosGpop { 40% { transform: scale(1.12); } }
+
+html.v2.ios-app .ios-seg .ios-segn { display: inline-block; min-width: 20px; height: 20px; margin-left: 5px; padding: 0 6px; border-radius: 10px;
+  background: var(--ios-accent); color: #fff; font: 600 12px/20px var(--sans); font-style: normal; letter-spacing: 0; text-align: center;
+  vertical-align: 12px; }

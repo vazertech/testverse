@@ -763,7 +763,9 @@
 
   function pulseRow() {
     const head = document.getElementById("uiHead");
-    if (!head || head.querySelector(".ios-seg")) return;
+    if (!head) return;
+    const had = head.querySelector(".ios-seg");
+    if (had) { pulseCount(had); return; }
     const r = document.createElement("div");
     r.className = "ios-seg";
     r.setAttribute("role", "tablist");
@@ -771,7 +773,25 @@
       + '<button type="button" role="tab" aria-selected="false" data-mxopen="pulse">Pulse</button>';
     r.firstChild.addEventListener("click", () => { const l = document.getElementById("chatList"); if (l) l.scrollTo({ top: 0, behavior: "smooth" }); });
     head.prepend(r);
+    pulseCount(r);
   }
+  function pulseCount(r) {
+    const b = r.querySelector('[data-mxopen="pulse"]');
+    if (!b) return;
+    const n = Math.max(0, Math.floor(Number(window.__mooPulse) || 0));
+    let i = b.querySelector(".ios-segn");
+    if (!n) {
+      if (i) i.remove();
+      if (b.getAttribute("aria-label") !== "Pulse") b.setAttribute("aria-label", "Pulse");
+      return;
+    }
+    if (!i) { i = document.createElement("i"); i.className = "ios-segn"; b.appendChild(i); }
+    const t = n > 99 ? "99+" : String(n);
+    if (i.textContent !== t) i.textContent = t;
+    const label = `Pulse, ${n} unread`;
+    if (b.getAttribute("aria-label") !== label) b.setAttribute("aria-label", label);
+  }
+  addEventListener("moo:pulse", () => { const r = document.querySelector("#uiHead .ios-seg"); if (r) pulseCount(r); });
 
   function who() {
     const t = document.getElementById("chatTitle"), m = document.getElementById("messages");

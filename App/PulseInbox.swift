@@ -404,6 +404,7 @@ final class PulseInbox: ObservableObject {
         let k = Kept(mentions: keep, read: read.filter { ids.contains($0) }.sorted(), replied: replied.filter { ids.contains($0) }.sorted(),
                      handle: handle, name: name, created: created, since: since, titles: titles, ticketTurn: ticketTurn)
         UserDefaults.standard.set(try? JSONEncoder().encode(k), forKey: "pulse.inbox")
+        TabState.shared.tellPulse()
     }
 
     var unread: Int { mentions.filter { !read.contains($0.id) }.count }
