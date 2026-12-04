@@ -184,9 +184,10 @@ struct Board: Codable, Equatable {
         async let deck = get(o, c, "/api/deck?parts=activity")
         async let chats = get(o, c, "/api/chats")
         async let health = get(o, c, "/api/health")
-        let (r, d, ch, h) = await (relay, deck, chats, health)
+        async let screen = get(o, c, "/relay/screen?day=" + dayF.string(from: Date()))
+        let (r, d, ch, h, sc) = await (relay, deck, chats, health, screen)
         if let s = r.obj { b.pcOn = s["on"] as? Bool }
-        let got = [d, ch].filter { $0.obj != nil }
+        let got = [d, ch, sc].filter { $0.obj != nil }
         if got.isEmpty {
             b.why = [d, ch].first { !$0.why.isEmpty }?.why ?? "no answer"
             if r.obj != nil && b.pcOn == false { b.why = "her PC is asleep" }
@@ -200,7 +201,7 @@ struct Board: Codable, Equatable {
             b.diet = nil
         }
         b.day = today
-        if let x = d.obj { b.take(deck: x) }
+        if let x = ScreenMerge.merge(deck: d.obj, relay: sc.obj) { b.take(deck: x) }
         if let x = ch.obj { b.take(chats: x) }
         if let x = h.obj { b.take(health: x) }
         return b

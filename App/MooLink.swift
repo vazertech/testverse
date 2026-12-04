@@ -435,11 +435,19 @@ final class MooLink: ObservableObject {
         return (got.1 as? HTTPURLResponse)?.statusCode == 200
     }
 
+    private nonisolated static func fetchJSON(_ s: URLSession, _ req: URLRequest?) async -> [String: Any]? {
+        guard let req, let got = try? await s.data(for: req), (got.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return (try? JSONSerialization.jsonObject(with: got.0)) as? [String: Any]
+    }
+
     func loadToday() async {
-        guard let req = request("/api/deck?parts=activity") else { return }
+        guard let pcReq = request("/api/deck?parts=activity") else { return }
+        let relayReq = request("/relay/screen?day=" + Board.dayF.string(from: Date()))
         todayAt = Date()
-        guard let got = try? await session.data(for: req), (got.1 as? HTTPURLResponse)?.statusCode == 200,
-              let obj = try? JSONSerialization.jsonObject(with: got.0) else { return }
+        let s = session
+        async let pc = Self.fetchJSON(s, pcReq)
+        async let relay = Self.fetchJSON(s, relayReq)
+        guard let obj = ScreenMerge.merge(deck: await pc, relay: await relay) else { return }
         let at = Date()
         if let t = Today(deck: obj, at: at) {
             today = t
@@ -455,14 +463,24 @@ final class MooLink: ObservableObject {
     }
 
     func loadDay(_ day: String) async -> DayAnswer? {
-        if on, let req = request("/api/deck?parts=activity&day=" + day),
-           let got = try? await session.data(for: req), (got.1 as? HTTPURLResponse)?.statusCode == 200,
-           let obj = try? JSONSerialization.jsonObject(with: got.0) {
+        let s = session
+        let pcReq = on ? request("/api/deck?parts=activity&day=" + day) : nil
+        let relayReq = request("/relay/screen?day=" + day)
+        async let pc = Self.fetchJSON(s, pcReq)
+        async let relay = Self.fetchJSON(s, relayReq)
+        var deck = await pc
+        if let d = deck, Today(deck: d, at: Date())?.day != day { deck = nil }
+        if let obj = ScreenMerge.merge(deck: deck, relay: await relay) {
             let at = Date()
+            let laps = Laptop.all(deck: obj, at: at) ?? []
             if let t = Today(deck: obj, at: at), t.day == day {
-                let r = DayRecord(today: t, laptops: Laptop.all(deck: obj, at: at) ?? [])
+                let r = DayRecord(today: t, laptops: laps)
                 DayStore.keep(r)
                 return DayAnswer(record: r, kept: false)
+            }
+            if laps.contains(where: { $0.today?.day == day }),
+               let t = DayStore.get(day)?.today ?? Today(day: ["day": day], at: at) {
+                return DayAnswer(record: DayRecord(today: t, laptops: laps), kept: true)
             }
         }
         return DayStore.get(day).map { DayAnswer(record: $0, kept: true) }

@@ -20,8 +20,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Moo
-        CFBundleShortVersionString: "0.50"
-        CFBundleVersion: "50"
+        CFBundleShortVersionString: "0.51"
+        CFBundleVersion: "51"
         CFBundleURLTypes:
           - CFBundleURLName: app.moo.phone.open
             CFBundleURLSchemes: [mooapp]
@@ -62,8 +62,8 @@ targets:
       path: Widget/Info.plist
       properties:
         CFBundleDisplayName: Moo
-        CFBundleShortVersionString: "0.50"
-        CFBundleVersion: "50"
+        CFBundleShortVersionString: "0.51"
+        CFBundleVersion: "51"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
