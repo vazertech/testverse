@@ -253,31 +253,33 @@ struct DayCard: View {
         NavigationLink {
             DayReport(day: day, pc: pc, laptops: laptops)
         } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Your day").font(.headline)
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                }
-                DayBar(blocks: DayLog.blocks(hours, day: day, names: log.names))
-                HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                HealthHead(title: "Your day", icon: "clock.fill", tint: .purple, opens: true)
+                DayBar(blocks: DayLog.blocks(hours, day: day, names: log.names)).padding(.top, 16)
+                HStack(spacing: 0) {
                     total("Work", t.work, .blue)
                     total("Break", t.rest, .green)
                     total("Out", t.out, .orange)
                 }
+                .padding(.top, 14)
             }
-            .miniCard()
+            .healthCard()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
     private func total(_ name: String, _ minutes: Double, _ tint: Color) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(tint).frame(width: 7, height: 7)
-            Text(name).font(.footnote).foregroundStyle(.secondary)
-            Text(DayLog.span(minutes)).font(.footnote.weight(.semibold))
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Circle().fill(tint).frame(width: 7, height: 7)
+                Text(name).font(.footnote).foregroundStyle(.secondary)
+            }
+            Text(DayLog.span(minutes)).font(.system(size: 17, weight: .semibold)).monospacedDigit().lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 

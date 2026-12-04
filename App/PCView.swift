@@ -13,6 +13,8 @@ struct PCView: View {
     @State private var pastKept = false
     @State private var pastLoading = false
     @ObservedObject private var tabs = TabState.shared
+    @ObservedObject private var log = DayLog.shared
+    @State private var records: [String: DayRecord] = [:]
 
     private struct Slice: Identifiable {
         let id: Int
@@ -24,25 +26,34 @@ struct PCView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-            if inTab { TopTitle("PC") }
+            if inTab { TopTitle("PC") { powerButton } }
             ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: PageKit.gap) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if !inTab { Text("Her PC").font(.system(size: 28, weight: .semibold)).padding(.top, 6) }
-                        nowSection
+                VStack(alignment: .leading, spacing: 12) {
+                    if !inTab {
+                        HStack {
+                            Text("Her PC").font(.system(size: 28, weight: .semibold))
+                            Spacer()
+                            powerButton
+                        }
+                        .padding(.top, 6)
                     }
-                    daySection.id("day")
+                    pageHead("Now")
+                    stateCard
+                    pageHead("Work time")
+                    workCard.id("day")
+                    pageHead(dayTitle)
+                    daySection
                     moreRows
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, inTab ? 18 : 0)
+                .padding(.top, 4)
                 .padding(.bottom, 24)
             }
             .onAppear { focus(proxy) }
             .onChange(of: tabs.pcFocus) { _, _ in focus(proxy) }
             }
-            .background(Paper.page)
+            .background(PCLook.ground)
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: inTab ? 24 : 0, bottomLeadingRadius: 0, bottomTrailingRadius: 0,
                                               topTrailingRadius: inTab ? 24 : 0, style: .continuous))
             .toolbar(.hidden, for: .navigationBar)
@@ -54,6 +65,7 @@ struct PCView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .mooBoard)) { _ in boardTick += 1 }
             .task(id: day) { await loadPast() }
+            .task { await fillWeeks() }
             }
             .background(inTab ? Color.black : Paper.page)
         }
@@ -68,39 +80,93 @@ struct PCView: View {
         }
     }
 
-    private var nowSection: some View {
-        PageSection("Now", icon: "power", rule: false) {
-            hero
-        }
+    private func pageHead(_ s: String) -> some View {
+        Text(s).font(.system(size: 22, weight: .semibold)).padding(.horizontal, 4).padding(.top, 8)
+            .accessibilityAddTraits(.isHeader)
     }
 
-    private var hero: some View {
-        let v = link.view
-        let notes = [link.on ? "" : v.line, v.note, link.sleepNote, link.waitLine].filter { !$0.isEmpty }
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                Art(kind: link.on ? .monitor : .monitorAsleep, tint: look.accent.color)
-                    .frame(width: 66, height: 66)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(stateWord).font(.system(size: 22, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                    Text(stateSub).font(.subheadline).foregroundStyle(.secondary)
-                        .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+    private var away: Bool { link.status != nil && !link.on }
+
+    private var stateTint: Color { sleepIn > 0 ? .orange : link.on ? .green : .gray }
+
+    private var stateCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HealthHead(title: "Her PC", icon: "desktopcomputer", tint: stateTint, when: stateWhen)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(stateWord).font(.system(size: 34, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                if sleepIn > 0 {
+                    Text("in \(sleepIn) s").font(.system(size: 17, weight: .semibold)).foregroundStyle(.secondary).monospacedDigit()
                 }
-                Spacer(minLength: 0)
             }
-            .accessibilityElement(children: .combine)
-            if link.paired { button(v) }
-            if !notes.isEmpty || !link.paired || !link.problem.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(notes, id: \.self) { Text($0) }
-                    if !link.paired { Text("Pair this phone in Setup first.") }
-                    if !link.problem.isEmpty { Text(link.problem).foregroundStyle(.orange) }
-                }
-                .font(.footnote).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 20)
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(stateNotes, id: \.self) { Text($0) }
+                if !link.problem.isEmpty { Text(link.problem).foregroundStyle(.orange) }
             }
+            .font(.footnote).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 6)
         }
-        .miniCard()
+        .healthCard()
+        .animation(.easeInOut(duration: 0.25), value: stateWord)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var stateWhen: String {
+        guard link.status != nil else { return "" }
+        if link.on { return "Now" }
+        let s = link.stateLine, seen = "away · last seen "
+        return s.hasPrefix(seen) ? "Seen " + s.dropFirst(seen.count) : ""
+    }
+
+    private var stateNotes: [String] {
+        guard link.paired else { return ["Pair this phone in Setup first."] }
+        let v = link.view
+        var out: [String] = []
+        if sleepIn > 0 {
+            out.append("Tap the power button to keep her on.")
+        } else if link.on {
+            if let t = link.today, isToday(t.day), let f = t.first { out.append("At the keys since \(f) today.") }
+            out.append("The power button puts her to sleep, with 5 s to change your mind.")
+        } else if link.status != nil {
+            if !v.line.isEmpty { out.append(v.line.prefix(1).uppercased() + v.line.dropFirst()) }
+            else if v.button { out.append("The power button wakes her through the desk phone.") }
+        }
+        out += [v.note, link.sleepNote, link.waitLine].filter { !$0.isEmpty }
+        return out
+    }
+
+    @ViewBuilder private var powerButton: some View {
+        if link.paired {
+            let canWake = link.view.button
+            Button {
+                if sleepIn > 0 {
+                    stopCountdown()
+                } else if link.on {
+                    startCountdown()
+                } else {
+                    UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                    Task { await link.wake() }
+                }
+            } label: {
+                ZStack {
+                    Circle().fill(sleepIn > 0 ? Color.orange : away ? look.accent.color : Color.white.opacity(0.14))
+                    if link.busy {
+                        ProgressView().tint(.white)
+                    } else if sleepIn > 0 {
+                        Text("\(sleepIn)").font(.system(size: 17, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
+                    } else {
+                        Image(systemName: "power").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 40, height: 40)
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(link.busy || (!link.on && sleepIn == 0 && !canWake))
+            .opacity(!link.on && !canWake && !link.busy ? 0.5 : 1)
+            .accessibilityLabel(sleepIn > 0 ? "Keep her on" : link.on ? "Put her PC to sleep" : "Wake her PC")
+        }
     }
 
     private var stateWord: String {
@@ -108,50 +174,6 @@ struct PCView: View {
         guard link.status != nil else { return link.paired ? "Checking…" : "Not paired" }
         if link.on { return "On" }
         return link.view.note.hasPrefix("The desk phone pressed a key") ? "Off" : "Asleep"
-    }
-
-    private var stateSub: String {
-        if sleepIn > 0 { return "In \(sleepIn) s. Tap the button to keep her on." }
-        guard link.status != nil else { return link.paired ? "Asking the relay" : "Pair this phone in Setup" }
-        if link.on {
-            if let t = link.today, isToday(t.day), let f = t.first { return "Online · at the keys since \(f)" }
-            return "Online now"
-        }
-        let s = link.stateLine.replacingOccurrences(of: "away · ", with: "")
-        if s == "away" { return "Not online" }
-        return s.prefix(1).uppercased() + s.dropFirst()
-    }
-
-    @ViewBuilder private func button(_ v: WakeView) -> some View {
-        if sleepIn > 0 {
-            bigButton("Sleeping in \(sleepIn) · tap to cancel", "xmark", fill: Color.orange.opacity(0.16), ink: Color.orange) {
-                stopCountdown()
-            }
-        } else if link.on {
-            bigButton("Sleep", "moon.fill", fill: Color.primary, ink: Paper.page) { startCountdown() }
-                .disabled(link.busy)
-        } else {
-            bigButton(link.busy ? "Asking the desk phone…" : v.button ? "Wake" : "Waking her…", "power",
-                      fill: look.accent.color, ink: Color.white) {
-                UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-                Task { await link.wake() }
-            }
-            .disabled(link.busy || !v.button)
-            .opacity(v.button || link.busy ? 1 : 0.6)
-            .accessibilityLabel("Wake her PC")
-        }
-    }
-
-    private func bigButton(_ title: String, _ icon: String, fill: Color, ink: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.headline)
-                .foregroundStyle(ink)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .background(Capsule().fill(fill))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 
     private static let dayF: DateFormatter = {
@@ -173,6 +195,11 @@ struct PCView: View {
     private static let dateF: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "d MMM"
+        return f
+    }()
+    private static let longF: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "EEEE d MMM"
         return f
     }()
 
@@ -200,8 +227,7 @@ struct PCView: View {
     private var shownAll: Today? { Today.joined(shown, dayLaptops) }
 
     private var daySection: some View {
-        PageSection("The day", icon: "calendar", note: dayNote) {
-            dayStrip
+        VStack(alignment: .leading, spacing: PageKit.inner) {
             DayCard(day: day.isEmpty ? Self.ymd(Date()) : day, pc: shown, laptops: shownLaptops.compactMap(\.today))
             VStack(alignment: .leading, spacing: PageKit.inner) {
                 if let t = shownAll { dayCards(t) } else { emptyCard }
@@ -220,6 +246,12 @@ struct PCView: View {
         return Self.dayF.date(from: day).map { Self.chipF.string(from: $0) } ?? day
     }
 
+    private var dayTitle: String {
+        if day.isEmpty { return "Today" }
+        if let y = Calendar.current.date(byAdding: .day, value: -1, to: Date()), day == Self.ymd(y) { return "Yesterday" }
+        return Self.dayF.date(from: day).map { Self.longF.string(from: $0) } ?? day
+    }
+
     private func moveDay(_ step: Int) {
         let days: [String] = Self.lastDays()
         guard !days.isEmpty else { return }
@@ -230,20 +262,143 @@ struct PCView: View {
         day = next == 0 ? "" : days[next]
     }
 
-    private var dayStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(Self.lastDays(), id: \.self) { d in dayChip(d) }
-            }
-            .padding(.horizontal, 16)
-        }
-        .padding(.horizontal, -16)
+    private struct WorkDay: Identifiable {
+        let id: String
+        let minutes: Double
     }
 
-    private func dayChip(_ d: String) -> some View {
+    private func parts(_ d: String) -> (Today?, [Today]) {
+        if isToday(d) {
+            let pc = link.today.flatMap { $0.day == d ? $0 : nil }
+            return (pc, link.laptops.compactMap(\.today).filter { $0.day == d })
+        }
+        guard let r = (d == day ? past : nil) ?? records[d] else { return (nil, []) }
+        return (r.today.day == d ? r.today : nil, r.laptops.compactMap(\.today).filter { $0.day == d })
+    }
+
+    private var workDays: [WorkDay] {
+        Self.lastDays().reversed().map { d in
+            let (pc, laps) = parts(d)
+            let w: Double = pc == nil && laps.isEmpty ? 0 : DayLog.totals(log.hours(day: d, pc: pc, laptops: laps)).work
+            return WorkDay(id: d, minutes: w)
+        }
+    }
+
+    private static let letterF: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "EEEEE"
+        return f
+    }()
+
+    private var workCard: some View {
+        let days: [WorkDay] = workDays
+        let sel: String = day.isEmpty ? Self.ymd(Date()) : day
+        let worked: [Double] = days.map(\.minutes).filter { $0 >= 1 }
+        let avg: Double = worked.isEmpty ? 0 : worked.reduce(0, +) / Double(worked.count)
+        let cur: Double = days.first { $0.id == sel }?.minutes ?? 0
+        let tint: Color = PCLook.work
+        let last7: Double = days.suffix(7).reduce(0.0) { $0 + $1.minutes }
+        let before7: Double = days.prefix(max(0, days.count - 7)).reduce(0.0) { $0 + $1.minutes }
+        return VStack(alignment: .leading, spacing: 0) {
+            HealthHead(title: "Work time", icon: "briefcase.fill", tint: tint, when: dayNote)
+            bigSpan(cur * 60).padding(.top, 20)
+            Text(againstAverage(cur, avg, today: sel == Self.ymd(Date())))
+                .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
+            Chart {
+                ForEach(days) { w in
+                    BarMark(x: .value("Day", w.id), y: .value("Hours", max(w.minutes, 6) / 60), width: .ratio(0.6))
+                        .cornerRadius(4)
+                        .foregroundStyle(w.id == sel ? tint : tint.opacity(w.minutes >= 1 ? 0.26 : 0.1))
+                }
+                if avg > 0 {
+                    RuleMark(y: .value("Average", avg / 60))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .foregroundStyle(Color.secondary.opacity(0.6))
+                }
+            }
+            .chartXAxis {
+                AxisMarks(values: days.map(\.id)) { v in
+                    AxisValueLabel {
+                        let d: String = v.as(String.self) ?? ""
+                        Text(Self.dayF.date(from: d).map { Self.letterF.string(from: $0) } ?? "")
+                            .font(.caption2.weight(d == sel ? .bold : .regular))
+                            .foregroundStyle(d == sel ? Color.primary : Color.secondary)
+                    }
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in
+                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
+                    AxisValueLabel { Text("\(v.as(Double.self).map { Int($0.rounded()) } ?? 0) h").font(.caption2) }
+                }
+            }
+            .chartOverlay { proxy in
+                GeometryReader { g in
+                    Rectangle().fill(Color.clear).contentShape(Rectangle())
+                        .gesture(SpatialTapGesture().onEnded { e in
+                            guard let plot = proxy.plotFrame else { return }
+                            let x: CGFloat = e.location.x - g[plot].origin.x
+                            if let d: String = proxy.value(atX: x) { pick(d) }
+                        })
+                }
+            }
+            .frame(height: 140)
+            .padding(.top, 14)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Work time, last two weeks. " + dayNote + ": " + DayLog.span(cur))
+            .accessibilityAdjustableAction { dir in moveDay(dir == .increment ? 1 : -1) }
+            if last7 + before7 >= 1 {
+                HStack(spacing: 0) {
+                    smallStat("Last 7 days", DayLog.span(last7), tint)
+                    smallStat("The 7 before", DayLog.span(before7), .secondary)
+                }
+                .padding(.top, 14)
+            }
+        }
+        .healthCard()
+    }
+
+    private func againstAverage(_ cur: Double, _ avg: Double, today: Bool) -> String {
+        let mean: String = avg >= 1 ? "your two-week average of " + DayLog.span(avg) : ""
+        if today { return mean.isEmpty ? "So far today." : "So far today. That's against " + mean + "." }
+        if cur < 1 { return "No work time this day." }
+        guard !mean.isEmpty else { return "Time at her PC or your laptop." }
+        let d: Double = cur - avg
+        if abs(d) < 10 { return "About " + mean + "." }
+        return DayLog.span(abs(d)) + (d > 0 ? " over " : " under ") + mean + "."
+    }
+
+    private func smallStat(_ name: String, _ value: String, _ tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Circle().fill(tint).frame(width: 7, height: 7)
+                Text(name).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Text(value).font(.system(size: 17, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func pick(_ d: String) {
         let key = isToday(d) ? "" : d
-        let name = key.isEmpty ? "Today" : (Self.dayF.date(from: d).map { Self.chipF.string(from: $0) } ?? d)
-        return FilterPill(title: name, on: key == day) { day = key }
+        guard key != day else { return }
+        Haptic.tap()
+        withAnimation(.snappy(duration: 0.25)) { day = key }
+    }
+
+    private func fillWeeks() async {
+        records = DayStore.all()
+        let days: [String] = Array(Self.lastDays().dropFirst())
+        for d in days where !PCWeeks.asked.contains(d) {
+            guard records[d] == nil || d == days.first else { continue }
+            PCWeeks.asked.insert(d)
+            guard let got = await link.loadDay(d) else { continue }
+            if Task.isCancelled { return }
+            records[d] = got.record
+        }
     }
 
     private func loadPast() async {
@@ -285,38 +440,37 @@ struct PCView: View {
 
     @ViewBuilder private var emptyCard: some View {
         if !day.isEmpty && pastLoading {
-            ProgressView().frame(maxWidth: .infinity, minHeight: 60).miniCard()
-        } else if day.isEmpty {
-            ArtCard(link.on ? .monitor : .monitorAsleep, title: link.on ? "Loading…" : "Nothing kept yet",
-                    text: link.on ? "" : "It shows once her PC has answered.")
+            ProgressView().frame(maxWidth: .infinity, minHeight: 60).healthCard()
         } else {
-            ArtCard(.calendar, title: "Nothing kept for this day",
-                    text: "The phone keeps each day it sees from now on, and her PC answers for older days when it's on.")
+            VStack(alignment: .leading, spacing: 0) {
+                HealthHead(title: "Screen time", icon: "hourglass", tint: PCLook.screen)
+                Text(day.isEmpty && link.on ? "Loading…" : "No Data").font(.system(size: 24, weight: .semibold)).padding(.top, 20)
+                let why: String = !day.isEmpty
+                    ? "The phone keeps each day it sees from now on, and her PC answers for older days when it's on."
+                    : link.on ? "" : "It shows once her PC has answered."
+                if !why.isEmpty {
+                    Text(why).font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+                }
+            }
+            .healthCard()
         }
-    }
-
-    private func cardLabel(_ s: String) -> some View {
-        Text(s).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
     }
 
     @ViewBuilder private func dayCards(_ t: Today) -> some View {
         screenCard(t)
         if t.hours != nil {
-            HStack(spacing: PageKit.inner) {
-                MiniStat(label: "Active", value: Today.span(t.active), icon: "circle.fill", tint: Color.primary)
-                MiniStat(label: "Idle", value: Today.span(t.away), icon: "circle.fill", tint: Color.gray)
-                MiniStat(label: "Busy", value: Today.span(t.busySeconds), icon: "circle.fill", tint: look.accent.color)
-            }
+            keysCard(t)
             if let hours = t.hours, hours.count == 24 { hoursCard(t, hours) }
         }
     }
 
     private func slices(_ t: Today) -> [Slice] {
-        let shades: [Double] = [1, 0.68, 0.44, 0.26]
+        let shades: [Double] = [1, 0.66, 0.42, 0.24]
         let named = t.apps.filter { $0.app != "Other" && $0.seconds > 0 }.sorted { $0.seconds > $1.seconds }
         var out: [Slice] = []
         for (i, a) in named.prefix(shades.count).enumerated() {
-            out.append(Slice(id: i, app: a.app, seconds: a.seconds, color: look.accent.color.opacity(shades[i])))
+            out.append(Slice(id: i, app: a.app, seconds: a.seconds, color: PCLook.screen.opacity(shades[i])))
         }
         let all = t.apps.reduce(0.0) { $0 + $1.seconds }
         let rest = all - out.reduce(0.0) { $0 + $1.seconds }
@@ -326,27 +480,16 @@ struct PCView: View {
 
     private func screenCard(_ t: Today) -> some View {
         let parts = slices(t)
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                cardLabel("Screen time")
-                Spacer()
-                if let f = t.first, let l = t.last {
-                    Text("\(f) – \(l)").font(.footnote).foregroundStyle(.secondary).monospacedDigit()
-                }
-            }
-            HStack(alignment: .center, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    bigSpan(t.active)
-                    Text(dayLaptops.isEmpty ? "at the keys on her PC" : "at the keys, her PC and your laptop")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    if !dayLaptops.isEmpty {
-                        Text(split).font(.footnote.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                }
-                Spacer(minLength: 0)
-                if !parts.isEmpty { donut(parts) }
-            }
+        let span: String = t.first.flatMap { f in t.last.map { f + " – " + $0 } } ?? ""
+        return VStack(alignment: .leading, spacing: 0) {
+            HealthHead(title: "Screen time", icon: "hourglass", tint: PCLook.screen, when: span)
+            bigSpan(t.active).padding(.top, 20)
+            Text(dayLaptops.isEmpty ? "At the keys on her PC." : split)
+                .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.top, 4)
             if !parts.isEmpty {
+                appBar(parts).padding(.top, 14)
                 VStack(spacing: 10) {
                     ForEach(parts) { p in
                         HStack(spacing: 9) {
@@ -355,26 +498,28 @@ struct PCView: View {
                             Spacer(minLength: 8)
                             Text(Today.span(p.seconds)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                         }
+                        .accessibilityElement(children: .combine)
                     }
                 }
+                .padding(.top, 14)
             }
         }
-        .miniCard()
+        .healthCard()
     }
 
     private var split: String {
         let lap: Double = dayLaptops.reduce(0.0) { $0 + $1.active }
-        return "PC \(Today.span(shown?.active ?? 0)) · Laptop \(Today.span(lap))"
+        return "Her PC \(Today.span(shown?.active ?? 0)) · your laptop \(Today.span(lap))"
     }
 
     private func bigSpan(_ s: Double) -> some View {
         let m = Int(s / 60)
         return HStack(alignment: .firstTextBaseline, spacing: 3) {
             if m >= 60 {
-                Text("\(m / 60)").font(.system(size: 36, weight: .semibold)).monospacedDigit()
+                Text("\(m / 60)").font(.system(size: 34, weight: .semibold)).monospacedDigit()
                 Text("h").font(.system(size: 17, weight: .semibold)).foregroundStyle(.secondary).padding(.trailing, 5)
             }
-            Text("\(m % 60)").font(.system(size: 36, weight: .semibold)).monospacedDigit()
+            Text("\(m % 60)").font(.system(size: 34, weight: .semibold)).monospacedDigit()
             Text("m").font(.system(size: 17, weight: .semibold)).foregroundStyle(.secondary)
         }
         .lineLimit(1)
@@ -383,26 +528,43 @@ struct PCView: View {
         .accessibilityLabel(Today.span(s))
     }
 
-    private func donut(_ parts: [Slice]) -> some View {
-        Chart(parts) { p in
-            SectorMark(angle: .value("Time", p.seconds), innerRadius: .ratio(0.64), angularInset: 1.5)
-                .cornerRadius(4)
-                .foregroundStyle(p.color)
+    private func appBar(_ parts: [Slice]) -> some View {
+        let total: Double = max(1, parts.reduce(0.0) { $0 + $1.seconds })
+        return GeometryReader { g in
+            let room: CGFloat = max(0, g.size.width - CGFloat(parts.count - 1) * 2)
+            HStack(spacing: 2) {
+                ForEach(parts) { p in
+                    p.color.frame(width: max(3, room * CGFloat(p.seconds / total)))
+                }
+            }
         }
-        .chartLegend(.hidden)
-        .frame(width: 96, height: 96)
+        .frame(height: 10)
+        .clipShape(Capsule())
         .accessibilityHidden(true)
+    }
+
+    private func keysCard(_ t: Today) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HealthHead(title: "At the keys", icon: "keyboard", tint: PCLook.keys)
+            HStack(spacing: 0) {
+                smallStat("Active", Today.span(t.active), Color.primary.opacity(0.78))
+                smallStat("Idle", Today.span(t.away), Color.gray.opacity(0.4))
+                smallStat("Busy", Today.span(t.busySeconds), PCLook.busy)
+            }
+            .padding(.top, 14)
+        }
+        .healthCard()
     }
 
     private func hoursCard(_ t: Today, _ hours: [Today.Hour]) -> some View {
         let slots: [DialHour] = Self.dial(hours)
         return VStack(alignment: .leading, spacing: 12) {
-            cardLabel("By the hour")
+            HealthHead(title: "By the hour", icon: "clock.fill", tint: PCLook.busy, when: t.busySpans.isEmpty ? "" : "Busy " + t.busySpans)
             HStack(alignment: .center, spacing: 16) {
-                DayDial(hours: slots, now: nowHour(t), color: look.accent.color)
+                DayDial(hours: slots, now: nowHour(t), color: PCLook.busy)
                     .frame(width: 124, height: 124)
                 VStack(alignment: .leading, spacing: 8) {
-                    dialKey("Busy", Self.count(slots, .busy), look.accent.color)
+                    dialKey("Busy", Self.count(slots, .busy), PCLook.busy)
                     dialKey("At the keys", Self.count(slots, .active), Color.primary.opacity(0.78))
                     dialKey("Idle", Self.count(slots, .idle), Color.gray.opacity(0.4))
                     dialKey("Off", Self.count(slots, .off), Color.primary.opacity(0.1))
@@ -412,10 +574,10 @@ struct PCView: View {
             .accessibilityElement(children: .combine)
             distribution(hours)
             Text(t.busySpans.isEmpty ? "No busy hour yet: busy is an hour with 50 minutes or more at the keys."
-                 : "Busy \(t.busySpans): hours with 50 minutes or more at the keys. Idle: no key or mouse for a while, or locked.")
+                 : "Busy: an hour with 50 minutes or more at the keys. Idle: no key or mouse for a while, or locked.")
                 .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .miniCard()
+        .healthCard()
     }
 
     private static func dial(_ hours: [Today.Hour]) -> [DialHour] {
@@ -461,7 +623,7 @@ struct PCView: View {
                     .foregroundStyle(by: .value("Kind", "Idle"))
             }
         }
-        .chartForegroundStyleScale(["Active": Color.primary.opacity(0.78), "Busy": look.accent.color, "Idle": Color.gray.opacity(0.28)])
+        .chartForegroundStyleScale(["Active": Color.primary.opacity(0.78), "Busy": PCLook.busy, "Idle": Color.gray.opacity(0.28)])
         .chartXAxis { AxisMarks(values: ["0", "6", "12", "18", "23"]) }
         .chartYScale(domain: 0...60)
         .chartYAxis { AxisMarks(values: [0, 30, 60]) }
@@ -487,7 +649,7 @@ struct PCView: View {
                 }
             }
             .buttonStyle(.plain)
-            .miniCard(0)
+            .healthCard(0)
         }
     }
 
@@ -512,58 +674,45 @@ struct PCView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
         }
-        .background(Paper.page)
+        .background(PCLook.ground)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
     }
 
     private var laptopSection: some View {
-        PageSection("Office laptop", icon: "laptopcomputer") {
+        VStack(alignment: .leading, spacing: 12) {
             ForEach(shownLaptops) { laptopCard($0) }
         }
+        .padding(.top, 8)
     }
 
     private func laptopCard(_ l: Laptop) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 14) {
-                Art(kind: .laptop, tint: look.accent.color).frame(width: 58, height: 58)
-                VStack(alignment: .leading, spacing: 3) {
-                    cardLabel(l.name)
-                    if let t = l.today {
-                        Text(Today.span(t.active)).font(.system(size: 22, weight: .semibold)).monospacedDigit()
-                            .lineLimit(1).minimumScaleFactor(0.7)
-                        laptopLine(t)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .accessibilityElement(children: .combine)
+        VStack(alignment: .leading, spacing: 0) {
+            HealthHead(title: l.name, icon: "laptopcomputer", tint: PCLook.screen, when: l.today.map(laptopText) ?? "")
             if let t = l.today {
-                ForEach(t.apps.prefix(3), id: \.self) { a in
-                    HStack {
-                        Text(a.app).lineLimit(1)
-                        Spacer()
-                        Text(Today.span(a.seconds)).foregroundStyle(.secondary).monospacedDigit()
+                bigSpan(t.active).padding(.top, 20)
+                VStack(spacing: 10) {
+                    ForEach(t.apps.prefix(3), id: \.self) { a in
+                        HStack {
+                            Text(a.app).lineLimit(1)
+                            Spacer()
+                            Text(Today.span(a.seconds)).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        .font(.subheadline)
                     }
-                    .font(.subheadline)
                 }
+                .padding(.top, 14)
             } else {
-                Text("Nothing from it yet: MooLaptop.bat sends its day every 5 minutes.")
-                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("No Data").font(.system(size: 24, weight: .semibold)).padding(.top, 20)
+                Text("MooLaptop.bat sends its day every 5 minutes while it's on.")
+                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
             }
             if let s = l.synced {
-                Text("Sent to her PC at \(s).").font(.footnote).foregroundStyle(.secondary)
+                Text("Sent at \(s).").font(.footnote).foregroundStyle(.secondary).padding(.top, 10)
             }
         }
-        .miniCard()
-    }
-
-    @ViewBuilder private func laptopLine(_ t: Today) -> some View {
-        let text: String = laptopText(t)
-        if !text.isEmpty {
-            Text(text).font(.footnote).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
-        }
+        .healthCard()
     }
 
     private func laptopText(_ t: Today) -> String {
@@ -607,7 +756,7 @@ struct PCView: View {
                 }
             }
             .foregroundStyle(Color.primary)
-            .miniCard()
+            .healthCard()
             .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -677,5 +826,49 @@ extension Today {
         self.idle = idle
         self.locked = 0
         self.hours = hours
+    }
+}
+
+enum PCLook {
+    static let ground = Color(uiColor: .systemGroupedBackground)
+    static let work = Color.blue
+    static let screen = Color.indigo
+    static let keys = Color.teal
+    static let busy = Color.orange
+}
+
+private enum PCWeeks {
+    static var asked = Set<String>()
+}
+
+struct HealthHead: View {
+    let title: String
+    let icon: String
+    let tint: Color
+    var when = ""
+    var opens = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold))
+            Text(title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+            Spacer(minLength: 8)
+            if !when.isEmpty {
+                Text(when).font(.subheadline).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+            }
+            if opens {
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary)
+            }
+        }
+        .foregroundStyle(tint)
+    }
+}
+
+extension View {
+    func healthCard(_ pad: CGFloat = 16) -> some View {
+        padding(.horizontal, pad)
+            .padding(.vertical, pad == 0 ? 0 : 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Paper.card))
     }
 }

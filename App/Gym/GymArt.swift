@@ -72,6 +72,7 @@ struct ExercisePicture: View {
     var moving = true
     var ink: Color?
     var paper: Color?
+    var fill = false
     @State private var tense = false
 
     @MainActor @ViewBuilder private func pose(_ p: String) -> some View {
@@ -83,6 +84,25 @@ struct ExercisePicture: View {
     }
 
     var body: some View {
+        filled
+    }
+
+    @MainActor @ViewBuilder private var filled: some View {
+        if fill, GymPhoto.has(lib), let b = GymPhoto.box(lib) {
+            GeometryReader { g in
+                let w: CGFloat = b.width * 1.1, h: CGFloat = b.height * 1.08
+                let side: CGFloat = min(g.size.width * 1.6, min(g.size.width / w, g.size.height / h))
+                poses
+                    .frame(width: side, height: side)
+                    .position(x: g.size.width / 2 + (0.5 - b.midX) * side, y: g.size.height / 2 + (0.5 - b.midY) * side)
+            }
+            .clipped()
+        } else {
+            poses
+        }
+    }
+
+    @ViewBuilder private var poses: some View {
         if moving {
             ZStack {
                 pose("relaxation").opacity(tense ? 0 : 1)
@@ -114,6 +134,16 @@ enum GymPhoto {
     }
 
     static func has(_ lib: String) -> Bool { image(lib + "-relaxation") != nil && image(lib + "-tension") != nil }
+
+    private static var boxes: [String: [Double]]?
+
+    static func box(_ lib: String) -> CGRect? {
+        if boxes == nil {
+            boxes = Bundled.file("ios/gym3d/boxes.json").flatMap { try? JSONDecoder().decode([String: [Double]].self, from: $0.0) } ?? [:]
+        }
+        guard let b = boxes?[lib], b.count == 4, b[2] > b[0], b[3] > b[1] else { return nil }
+        return CGRect(x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1])
+    }
 }
 
 struct MuscleBody: View {

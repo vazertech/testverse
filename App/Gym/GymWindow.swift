@@ -351,6 +351,61 @@ struct GymRestPill: View {
     }
 }
 
+struct GymStage<Picture: View, Over: View, Panel: View>: View {
+    var bottomRoom: CGFloat = 110
+    @ViewBuilder var picture: () -> Picture
+    @ViewBuilder var over: () -> Over
+    @ViewBuilder var panel: () -> Panel
+    @State private var panelH: CGFloat = 0
+    @State private var scrolled: CGFloat = 0
+
+    private static var overlap: CGFloat { 40 }
+
+    var body: some View {
+        GeometryReader { g in
+            let h: CGFloat = g.size.height
+            let fit: CGFloat = h - panelH - bottomRoom + Self.overlap
+            let pic: CGFloat = min(h * 0.66, max(h * 0.46, fit))
+            let pull: CGFloat = min(1, max(0, scrolled / max(1, pic * 0.7)))
+            ZStack(alignment: .top) {
+                picture()
+                    .frame(width: g.size.width, height: pic)
+                    .scaleEffect(1 - 0.16 * pull, anchor: .top)
+                    .opacity(1 - 0.5 * Double(pull))
+                    .accessibilityHidden(true)
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Color.clear
+                            .frame(height: max(0, pic - Self.overlap))
+                            .overlay(alignment: .bottom) { cover }
+                            .overlay { over().padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 12) }
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("gymStage")).minY } action: { scrolled = -$0 }
+                        panel()
+                            .frame(maxWidth: .infinity)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { v in
+                                guard abs(v - panelH) > 0.5 else { return }
+                                withAnimation(.snappy(duration: 0.3)) { panelH = v }
+                            }
+                            .padding(.bottom, bottomRoom)
+                            .background(GymLook.dark)
+                    }
+                }
+                .coordinateSpace(.named("gymStage"))
+                .scrollIndicators(.hidden)
+            }
+        }
+    }
+
+    private var cover: some View {
+        LinearGradient(stops: [.init(color: GymLook.dark.opacity(0), location: 0),
+                               .init(color: GymLook.dark.opacity(0.82), location: 0.7),
+                               .init(color: GymLook.dark, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+            .frame(height: 72)
+            .allowsHitTesting(false)
+    }
+}
+
 struct GymWorkoutView: View {
     let done: (GymSession) -> Void
     @ObservedObject private var book = GymBook.shared
@@ -448,17 +503,19 @@ struct GymWorkoutView: View {
             } menu: {
                 menu(s, i)
             }
-            ScrollView {
+            GymStage {
+                ExercisePicture(lib: ex.lib, ink: Color.white.opacity(0.92), paper: GymLook.dark, fill: true)
+            } over: {
+                ZStack {
+                    if ex.skipped {
+                        Text("Skipped").font(.system(size: 13, weight: .semibold)).foregroundStyle(GymLook.dim)
+                            .padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(GymLook.dark2))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                    GymMuscleBadge(lib: ex.lib).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                }
+            } panel: {
                 VStack(spacing: 10) {
-                    ExercisePicture(lib: ex.lib, ink: Color.white.opacity(0.92), paper: GymLook.dark)
-                        .frame(height: 210).frame(maxWidth: .infinity)
-                        .overlay(alignment: .bottomTrailing) { GymMuscleBadge(lib: ex.lib).padding(.trailing, 2) }
-                        .overlay(alignment: .topLeading) {
-                            if ex.skipped {
-                                Text("Skipped").font(.system(size: 13, weight: .semibold)).foregroundStyle(GymLook.dim)
-                                    .padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(GymLook.dark2))
-                            }
-                        }
                     GymHeadCard(name: ex.name,
                                 more: { details = GymLibrary.byID[ex.lib] },
                                 timer: { GymRest.start(Double(ex.rest)) },
@@ -475,9 +532,7 @@ struct GymWorkoutView: View {
                     sets(ex, i)
                 }
                 .padding(.horizontal, 12)
-                .padding(.bottom, 110)
             }
-            .scrollIndicators(.hidden)
             .onSideSwipe { book.go(to: i + $0) }
         }
         .overlay(alignment: .bottom) { bottom(s, i) }
@@ -683,11 +738,12 @@ struct GymLearnView: View {
                 Divider()
                 Button { dismiss() } label: { Label("Close", systemImage: "xmark") }
             }
-            ScrollView {
+            GymStage {
+                ExercisePicture(lib: l.id, ink: Color.white.opacity(0.92), paper: GymLook.dark, fill: true)
+            } over: {
+                GymMuscleBadge(lib: l.id).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            } panel: {
                 VStack(spacing: 10) {
-                    ExercisePicture(lib: l.id, ink: Color.white.opacity(0.92), paper: GymLook.dark)
-                        .frame(height: 200).frame(maxWidth: .infinity)
-                        .overlay(alignment: .bottomTrailing) { GymMuscleBadge(lib: l.id).padding(.trailing, 2) }
                     GymHeadCard(name: l.title,
                                 more: { details = l },
                                 timer: { GymRest.start(Double(pace.rest)) },
@@ -714,9 +770,7 @@ struct GymLearnView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 }
                 .padding(.horizontal, 12)
-                .padding(.bottom, 110)
             }
-            .scrollIndicators(.hidden)
             .onSideSwipe { d in
                 let n = i + d
                 if items.indices.contains(n) {
