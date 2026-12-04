@@ -35,7 +35,12 @@
     phone: ic('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>'),
     photo: ic('<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>'),
     camera: ic('<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>'),
-    play: ic('<circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/>')
+    play: ic('<circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/>'),
+    cal: ic('<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
+    headset: ic('<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="6.5" rx="2"/><rect x="16.5" y="14" width="4.5" height="6.5" rx="2"/>'),
+    video: ic('<rect x="3" y="6.5" width="12.5" height="11" rx="3"/><path d="M15.5 10.5l5-3v9l-5-3z"/>'),
+    doc: ic('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5M9 13h6M9 17h4"/>'),
+    canvas: ic('<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 9h8M8 13h8M8 17h5"/>')
   };
 
   const EMO = {
@@ -172,13 +177,9 @@
         out += `<pre>${esc(plain.replace(/^\n+|\n+$/g, ""))}</pre>`;
         return;
       }
-      let h = "", last = 0;
-      seg.replace(/<([^<>]+)>/g, (all, t, at) => {
-        h += inline(unent(seg.slice(last, at))) + token(t);
-        last = at + all.length;
-        return all;
-      });
-      h += inline(unent(seg.slice(last)));
+      const toks = [];
+      const held = seg.replace(/[]/g, "").replace(/<([^<>]+)>/g, (all, t) => { toks.push(token(t)); return "" + (toks.length - 1) + ""; });
+      let h = inline(unent(held)).replace(/(\d+)/g, (all, k) => toks[Number(k)] || "");
       const lines = h.split("\n");
       h = lines.map((l, k) => {
         const q = /^&gt;\s?/.test(l);
@@ -258,11 +259,15 @@
       rowEls.forEach((v, k) => { if (!ids.has(k)) rowEls.delete(k); });
     }
     const moo = Array.from(ul.querySelectorAll(":scope > li.v2-row:not(.sk-row), :scope > li.chat-li:not(.sk-row)"));
-    const pinned = moo.filter(li => li.classList.contains("pinned")), rest = moo.filter(li => !li.classList.contains("pinned"));
+    if (typeof window.iosPinMark === "function") window.iosPinMark(moo.concat(sk));
+    const rank = typeof window.iosPinRank === "function" ? window.iosPinRank : () => 0;
+    const isPin = li => li.classList.contains("pinned");
+    const pinned = moo.concat(sk).filter(isPin).sort((a, b) => rank(a) - rank(b));
+    const rest = moo.filter(li => !isPin(li)), skRest = sk.filter(li => !isPin(li));
     const order = pinned.slice();
     let i = 0, j = 0;
-    while (i < rest.length || j < sk.length) {
-      if (j < sk.length && (i >= rest.length || sk[j]._t > mooTime(rest[i].dataset.id))) order.push(sk[j++]);
+    while (i < rest.length || j < skRest.length) {
+      if (j < skRest.length && (i >= rest.length || skRest[j]._t > mooTime(rest[i].dataset.id))) order.push(skRest[j++]);
       else order.push(rest[i++]);
     }
     const now = Array.from(ul.querySelectorAll(":scope > li.v2-row, :scope > li.chat-li"));
@@ -607,8 +612,89 @@
     }
   }
 
-  const who = m => m.u || "b:" + (m.bn || "");
+  const who = m => m.note ? "n:" + m.ts : m.u || "b:" + (m.bn || "");
   function nameOf(m, ppl) { const p = ppl[m.u]; return p ? p.n : m.bn || "Someone"; }
+
+  const urlOk = s => /^https:\/\/[^\s"'<>]+$/i.test(String(s || ""));
+  const hasBody = m => !!(m && (m.note || String(m.text || "").trim() || (m.files || []).length || (m.cards || []).length));
+  function howLong(s) {
+    s = Math.max(0, Math.round(Number(s) || 0));
+    if (s < 60) return "under a minute";
+    const all = Math.round(s / 60), h = Math.floor(all / 60), r = all % 60;
+    return h ? h + " h" + (r ? " " + r + " min" : "") : all + " min";
+  }
+  function whoLine(ids, ppl) {
+    const named = ids.map(u => String((ppl[u] || {}).n || "")).filter(Boolean);
+    const show = named.slice(0, named.length > 3 ? 2 : 3), rest = ids.length - show.length;
+    if (!show.length) return rest > 0 ? rest + (rest === 1 ? " person" : " people") : "";
+    if (rest > 0) return show.join(", ") + " and " + rest + " more";
+    return show.length > 1 ? show.slice(0, -1).join(", ") + " and " + show[show.length - 1] : show[0];
+  }
+  function btnsHtml(list) {
+    const bs = (Array.isArray(list) ? list : []).filter(b => b && urlOk(b.url)).slice(0, 8);
+    if (!bs.length) return "";
+    return '<div class="sk-cd-bs">' + bs.map(b => {
+      const label = String(b.label || "Open").slice(0, 60);
+      return `<a class="sk-cd-b${b.main ? " sk-cd-go" : ""}" href="${esc(b.url)}" target="_blank" rel="noopener">`
+        + `${b.main && /join/i.test(label) ? I.video : ""}<span>${inline(label)}</span></a>`;
+    }).join("") + "</div>";
+  }
+  function partHtml(p) {
+    if (!p || typeof p !== "object") return "";
+    if (p.t === "hr") return '<i class="sk-cd-hr"></i>';
+    if (p.t === "f") {
+      const xs = (Array.isArray(p.xs) ? p.xs : []).filter(x => String(x || "").trim()).slice(0, 10);
+      return xs.length ? `<div class="sk-cd-f">${xs.map(x => `<span class="sk-tx">${fmt(x)}</span>`).join("")}</div>` : "";
+    }
+    const x = String(p.x || "");
+    if (!x.trim()) return "";
+    return `<div class="${p.t === "h" ? "sk-cd-h" : p.t === "c" ? "sk-cd-c" : "sk-cd-p"} sk-tx">${fmt(x)}</div>`;
+  }
+  const noLinks = html => String(html).replace(/<a\b[^>]*>|<\/a>/g, "");
+  function roomHtml(c, ppl) {
+    const huddle = c.kind === "huddle", live = !!c.live, name = String(c.name || "");
+    const ids = (Array.isArray(c.people) ? c.people : []).filter(uidOk);
+    const start = Number(c.start) || 0, end = Number(c.end) || 0;
+    let title, sub = "";
+    if (c.missed) title = huddle ? "Missed huddle" : "Missed call";
+    else if (huddle) title = live ? "Huddle started" : "Huddle ended";
+    else title = (name || "Call") + (live ? "" : " ended");
+    if (live && start) sub = "since " + hm(start * 1000);
+    else if (!live && !c.missed && start && end > start) sub = howLong(end - start);
+    let h = `<div class="sk-cd k-room${live ? " live" : ""}"><div class="sk-cd-k">${live ? '<i class="sk-live" aria-hidden="true"></i>' : ""}`
+      + `${huddle ? I.headset : I.phone}<b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div>`;
+    if (huddle && name) h += `<div class="sk-cd-p">${esc(name)}</div>`;
+    if (ids.length) {
+      const pics = ids.slice(0, 5).map(u => { const q = ppl[u] || {}; return `<span data-u="${esc(u)}">${av(q.a, q.c, initials(q.f || q.n || "?"), "xs")}</span>`; }).join("");
+      const line = whoLine(ids, ppl);
+      h += `<div class="sk-cd-ppl"><span class="sk-rcp">${pics}</span>${line ? `<span>${esc((live ? "In it: " : "") + line)}</span>` : ""}</div>`;
+    }
+    return h + btnsHtml(c.buttons) + "</div>";
+  }
+  function cardHtml(c, m, ppl) {
+    if (!c || typeof c !== "object") return "";
+    const kind = String(c.kind || "card");
+    if (kind === "huddle" || kind === "call") return roomHtml(c, ppl);
+    const bar = /^#[0-9A-Fa-f]{6}$/.test(String(c.color || "")) ? c.color : "";
+    let h = c.pre && String(c.pre).trim() ? `<div class="sk-cd-pre sk-tx">${fmt(c.pre)}</div>` : "";
+    h += `<div class="sk-cd k-${/^[a-z]{2,10}$/.test(kind) ? kind : "card"}${bar ? " bar" : ""}"${bar ? ` style="--bar:${bar}"` : ""}>`;
+    const tag = kind === "cal" ? [I.cal, m.bn || c.by || "Calendar"] : kind === "doc" ? [I.doc, c.by || m.bn || "Document"] : null;
+    if (tag) h += `<div class="sk-cd-k">${tag[0]}<span>${esc(String(tag[1]).slice(0, 80))}</span></div>`;
+    else if (c.by) h += `<div class="sk-cd-by">${esc(String(c.by).slice(0, 100))}</div>`;
+    if (c.title && String(c.title).trim()) {
+      h += urlOk(c.link)
+        ? `<a class="sk-cd-t" href="${esc(c.link)}" target="_blank" rel="noopener">${noLinks(fmt(c.title))}</a>`
+        : `<div class="sk-cd-t sk-tx">${fmt(c.title)}</div>`;
+    }
+    h += (Array.isArray(c.parts) ? c.parts : []).slice(0, 40).map(partHtml).join("");
+    return h + btnsHtml(c.buttons) + "</div>";
+  }
+  function cardsHtml(m, ppl) {
+    const cs = (Array.isArray(m.cards) ? m.cards : []).slice(0, 6).map(c => cardHtml(c, m, ppl)).filter(Boolean);
+    return cs.length ? `<div class="sk-cds">${cs.join("")}</div>` : "";
+  }
+  const noteHtml = m => `<div class="sk-sys" role="note"><span class="sk-tx">${fmt(m.note)}</span></div>`;
+
   function filesHtml(m, cap) {
     return (m.files || []).map(f => {
       const src = picOk(f.src), full = picOk(f.full);
@@ -618,25 +704,32 @@
           + `<img src="${esc(src)}" alt=""${ar} loading="lazy" draggable="false"></button>`;
       }
       const vid = /^video\//.test(String(f.mime || ""));
-      const meta = [f.kind ? String(f.kind).slice(0, 30) : "", Number(f.size) > 0 ? fmtSize(f.size) : ""].filter(Boolean).join(" · ");
-      const inner = `${vid ? I.play : I.file}<span class="sk-fn"><b>${esc(f.name || "File")}</b>${meta ? `<small>${esc(meta)}</small>` : ""}</span>`;
+      const what = String(f.kind || "") + " " + String(f.mime || "");
+      const canvas = /canvas|slack-docs/i.test(what);
+      const doc = !canvas && /google (docs|sheets|slides)|pdf|word|excel|powerpoint|document|spreadsheet|presentation/i.test(what);
+      const verb = /^(shared|edited)$/.test(String(f.verb || "")) ? f.verb : "";
+      const meta = [f.kind ? String(f.kind).slice(0, 30) : "", Number(f.size) > 0 ? fmtSize(f.size) : "", verb].filter(Boolean).join(" · ");
+      const inner = `${vid ? I.play : canvas ? I.canvas : doc ? I.doc : I.file}<span class="sk-fn"><b>${esc(f.name || "File")}</b>${meta ? `<small>${esc(meta)}</small>` : ""}</span>`;
       if (full) return `<button type="button" class="sk-file" data-full="${esc(full)}" data-name="${esc(f.name || "file")}">${inner}</button>`;
       const link = /^https:\/\//.test(String(f.link || "")) ? f.link : "";
       return link ? `<a class="sk-file" href="${esc(link)}" target="_blank" rel="noopener">${inner}</a>` : `<span class="sk-file">${inner}</span>`;
     }).join("");
   }
   function msgHtml(m, o) {
-    const p = o.ppl[m.u] || {}, color = colorOk(p.c), big = !(m.files || []).length && jumbo(m.text);
+    const cards = cardsHtml(m, o.ppl);
+    const p = o.ppl[m.u] || {}, color = colorOk(p.c), big = !(m.files || []).length && !cards && jumbo(m.text);
     const at = Number(m.ts) * 1000, u = uidOk(m.u) ? ` data-u="${esc(m.u)}"` : "";
     const cap = (o.mine ? "You" : nameOf(m, o.ppl)) + " · " + dayLabel(at) + ", " + hm(at);
     let h = `<div class="sk-m ${o.mine ? "mine" : "theirs"}${o.first ? " first" : ""}${o.last ? " last" : ""}" data-ts="${esc(m.ts)}">`;
-    if (o.group && !o.mine) h += o.last ? `<span class="sk-mav"${u}>${av(p.a, p.c, initials(nameOf(m, o.ppl)))}</span>` : '<span class="sk-mav"></span>';
+    if (o.group && !o.mine) h += o.last ? `<span class="sk-mav"${u}>${av(p.a || m.bp, p.c, initials(nameOf(m, o.ppl)))}</span>` : '<span class="sk-mav"></span>';
     h += '<div class="sk-col">';
-    h += `<div class="sk-b${big ? " big" : ""}${(m.files || []).some(f => f.img && picOk(f.src)) ? " pic" : ""}">`;
+    h += `<div class="sk-b${big ? " big" : ""}${(m.files || []).some(f => f.img && picOk(f.src)) ? " pic" : ""}${cards ? " cards" : ""}">`;
     if (o.group && !o.mine && o.first) h += `<b class="sk-n" style="color:${color}"${u}>${esc(nameOf(m, o.ppl))}</b>`;
     h += filesHtml(m, cap);
-    if (m.text) h += `<div class="sk-tx">${big ? fmt(m.text).replace(/\s+/g, "") : fmt(m.text)}</div>`;
-    h += `<span class="sk-tm">${m.ed ? "edited · " : ""}${hm(at)}</span></div>`;
+    const words = String(m.text || "").trim() ? m.text : "";
+    if (words) h += `<div class="sk-tx">${big ? fmt(words).replace(/\s+/g, "") : fmt(words)}</div>`;
+    h += cards;
+    h += `<span class="sk-tm">${m.ed && words ? "edited · " : ""}${hm(at)}</span></div>`;
     if ((m.rx || []).length) {
       h += '<div class="sk-rx">' + m.rx.map(r => `<button type="button" class="${r.m ? "mine" : ""}" data-rx="${esc(r.n)}" aria-label="${esc(r.n)}, ${Number(r.c) || 0}">`
         + `${emo(r.n) ? emo(r.n) : ":" + esc(r.n) + ":"}<small>${Number(r.c) || 0}</small></button>`).join("") + "</div>";
@@ -653,9 +746,11 @@
   function listHtml(list, ctx) {
     const group = ctx.kind !== "im";
     let h = "", prevDay = ctx.day || "";
+    list = list.filter(hasBody);
     list.forEach((m, i) => {
       const at = Number(m.ts) * 1000, day = dayKey(at);
       if (day !== prevDay) { h += `<div class="sk-day"><span>${esc(dayLabel(at))}</span></div>`; prevDay = day; }
+      if (m.note) { h += noteHtml(m); return; }
       const prev = list[i - 1], next = list[i + 1];
       const first = !prev || who(prev) !== who(m) || at - Number(prev.ts) * 1000 > 300000 || dayKey(Number(prev.ts) * 1000) !== day;
       const last = !next || who(next) !== who(m) || Number(next.ts) * 1000 - at > 300000 || dayKey(Number(next.ts) * 1000) !== day;
@@ -689,7 +784,7 @@
     if (first || near) { box.scrollTop = box.scrollHeight; box._seen = newest(list); box._new = 0; }
     else {
       if (topTs && nt && nt.dataset.ts !== topTs && Number(nt.dataset.ts) < Number(topTs)) box.scrollTop = box.scrollHeight - fromBottom;
-      box._new = list.filter(m => Number(m.ts) > (box._seen || 0) && m.u !== me).length;
+      box._new = list.filter(m => Number(m.ts) > (box._seen || 0) && m.u !== me && hasBody(m) && !m.note).length;
     }
     downBtn(box);
   }
@@ -1049,7 +1144,7 @@
           d.held = true;
           b.classList.remove("pressing");
           post({ vibrate: 10 });
-          msgSheet(d.ts, d.inThread, m.querySelector(".sk-tx"));
+          msgSheet(d.ts, d.inThread, m.querySelector(".sk-b > .sk-tx") || m.querySelector(".sk-cds"));
         }, 430);
       }
     }, { passive: true });

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WebKit
 import WidgetKit
 
@@ -42,6 +43,7 @@ final class PulseStore: ObservableObject {
     private var gen = 0
     private var holdProblem = Date.distantPast
     private var timer: Timer?
+    private var doneOnPulse: Set<String> = []
 
     private init() {
         hasKey = PulseKey.ready
@@ -62,7 +64,13 @@ final class PulseStore: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { _ in
             Task { @MainActor in await PulseStore.shared.look() }
         }
-        if Date().timeIntervalSince(lastLook) > 20 { Task { await look() } }
+        if !doneOnPulse.isEmpty {
+            doneOnPulse = []
+            lastStats = .distantPast
+            Task { await look(numbers: true, force: true) }
+        } else if Date().timeIntervalSince(lastLook) > 20 {
+            Task { await look() }
+        }
     }
 
     func stop() {
@@ -104,6 +112,7 @@ final class PulseStore: ObservableObject {
         if let s = try? await PulseSync.stats() {
             stats = s
             UserDefaults.standard.set(try? JSONEncoder().encode(s), forKey: "pulse.stats")
+            publishWork()
         }
         counting = false
         push()
@@ -112,6 +121,10 @@ final class PulseStore: ObservableObject {
     private func take(_ l: PulseLists) {
         lists = l
         UserDefaults.standard.set(try? JSONEncoder().encode(l), forKey: "pulse.lists")
+        toBoard(l)
+    }
+
+    private func toBoard(_ l: PulseLists) {
         if let b = badge { TabState.shared.updates = b }
         var board = Board.saved()
         let before = board
@@ -122,11 +135,22 @@ final class PulseStore: ObservableObject {
         }
     }
 
+    private func publishWork() {
+        guard let s = stats else { return }
+        let w = Board.Work.of(s.mine, total: s.mineTotal)
+        var board = Board.saved()
+        guard !w.same(board.work) else { return }
+        board.work = w
+        board.save()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
     private func write(_ local: (inout PulseLists) -> Void, _ send: @escaping () async throws -> Void) {
         if var l = lists {
             local(&l)
             lists = l
             push()
+            toBoard(l)
         }
         saving += 1
         gen += 1
@@ -219,6 +243,7 @@ final class PulseStore: ObservableObject {
                 s.review.append(it)
             }
             stats = s
+            publishWork()
         }
         let c = PulseClient.shared
         defer {
@@ -227,6 +252,20 @@ final class PulseStore: ObservableObject {
         }
         if let state { _ = try await c.call("pulse_set_state", ["key": key, "to": state]) }
         if let priority { _ = try await c.call("pulse_set_priority", ["key": key, "priority": priority]) }
+    }
+
+    func resolve(ticket key: String) async throws {
+        _ = try await PulseClient.shared.call("pulse_update_ticket", ["key": key, "action": "resolve", "close": true])
+    }
+
+    func markDoneOnPulse(_ key: String) {
+        guard let u = PulseLook.web(key) else { return }
+        doneOnPulse.insert(key)
+        UIApplication.shared.open(u)
+    }
+
+    nonisolated static func canMarkDoneOnPulse(_ key: String, state: String) -> Bool {
+        !PulseStates.closed(state) && PulseLook.web(key) != nil
     }
 
     func openStory(_ id: String, slide: Int, block: [String] = [], prev: Bool = false, more: Bool = false) {

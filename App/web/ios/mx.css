@@ -489,3 +489,46 @@ html.ios-app .mx-lgb svg { width: 17px; height: 17px; }
 html.ios-app .mx-lgb button:active, html.ios-app .mx-lgq button:active, html.ios-app .mx-lgd button:active { transform: scale(.96); }
 html.ios-app .mx-lgu { justify-self: center; border: 0; background: none; padding: 2px 8px; font: 600 14px/1.2 var(--sans); color: var(--mx-acc); }
 html.ios-app .mx-lgn { margin: 0; text-align: center; font: 400 13px/1.35 var(--sans); color: var(--muted); }
+
+html.ios-app .v2-you .v2-quote { cursor: text; border-radius: 12px; padding: 2px 6px; -webkit-tap-highlight-color: transparent; transition: background .15s; }
+html.ios-app .v2-you .v2-quote:active { background: var(--soft); }
+html.ios-app .v2-you .v2-quote.mx-qhide { display: none; }
+html.ios-app .mx-qed { display: block; width: min(100%, 320px); margin: 2px auto 0; padding: 10px 14px; border: 0; border-radius: 14px;
+  background: var(--soft); color: var(--ink); caret-color: var(--mx-acc); font: italic 400 16px/1.4 var(--sans); text-align: center;
+  resize: none; overflow: hidden; outline: none; box-shadow: none; -webkit-appearance: none; appearance: none; }
+html.ios-app .mx-qed::placeholder { color: var(--muted); }
+
+html.ios-app .mx-tot { margin: 6px 0 12px; }
+html.ios-app .mx-totr { display: grid; grid-auto-flow: column; grid-auto-columns: 100%; gap: 12px; overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; border-radius: 22px; }
+html.ios-app .mx-totr::-webkit-scrollbar { display: none; }
+html.ios-app .mx-tc { scroll-snap-align: start; scroll-snap-stop: always; display: flex; flex-direction: column; min-width: 0; padding: 16px 18px 15px;
+  border: 0; border-radius: 22px; background: var(--soft); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; transition: transform .15s; }
+html.ios-app .mx-tc:active { transform: scale(.98); }
+html.ios-app .mx-th { display: flex; align-items: center; gap: 8px; min-width: 0; }
+html.ios-app .mx-ti { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 9px; background: var(--mx-tint); color: var(--mx-acc); }
+html.ios-app .mx-ti svg { width: 16px; height: 16px; }
+html.ios-app .mx-tl { flex: 1; min-width: 0; font: 600 15px/1.2 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.ios-app .mx-ts { flex: none; font: 400 11px/1.2 var(--sans); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+html.ios-app .mx-tn { margin-top: 14px; font: 600 40px/1 var(--sans); letter-spacing: -1.2px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+html.ios-app .mx-tn small { margin-left: 6px; font: 500 15px/1 var(--sans); letter-spacing: 0; color: var(--muted); }
+html.ios-app .mx-tv { display: flex; flex-direction: column; min-height: 76px; margin-top: 16px; }
+html.ios-app .mx-tb { display: flex; align-items: flex-end; gap: 5px; height: 56px; }
+html.ios-app .mx-tb i { flex: 1; min-width: 0; min-height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 16%, transparent); }
+html.ios-app .mx-tb i.now { background: var(--mx-acc); }
+html.ios-app .mx-tg { display: grid; grid-template-rows: repeat(7, 6px); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px 5px; }
+html.ios-app .mx-tg i { border-radius: 3px; background: var(--mx-track); }
+html.ios-app .mx-tg i.d { background: var(--mx-acc); }
+html.ios-app .mx-tg i.f { background: transparent; }
+html.ios-app .mx-tm { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 5px; margin-top: 6px;
+  font: 400 11px/1.2 var(--sans); color: var(--muted); }
+html.ios-app .mx-tm span { white-space: nowrap; }
+html.v2.ios-app .mx-tv .mx-ticks { display: block; height: 56px; }
+html.ios-app .mx-tf { margin-top: auto; padding-top: 12px; font: 400 13px/1.3 var(--sans); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.ios-app .mx-dots { display: flex; justify-content: center; gap: 6px; margin-top: 10px; }
+html.ios-app .mx-dots button { position: relative; width: 6px; height: 6px; padding: 0; border: 0; border-radius: 3px; background: var(--mx-rule);
+  transition: width .25s ease, background .25s ease; -webkit-tap-highlight-color: transparent; }
+html.ios-app .mx-dots button::after { content: ""; position: absolute; inset: -9px -4px; }
+html.ios-app .mx-dots button.on { width: 16px; background: var(--ink); }
+@media (prefers-reduced-motion: reduce) { html.ios-app .mx-dots button { transition: none; } html.ios-app .mx-tc { transition: none; } }

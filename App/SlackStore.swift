@@ -56,9 +56,8 @@ final class SlackStore: ObservableObject {
                                   "#5F3DC4", "#5C940D", "#364FC7"]
     private static let token = try! NSRegularExpression(pattern: "<([^<>]+)>")
     private static let mention = try! NSRegularExpression(pattern: "<@([UW][A-Z0-9]+)")
-    private static let quiet: Set<String> = ["channel_join", "channel_leave", "group_join", "group_leave", "channel_purpose",
-                                             "channel_topic", "channel_name", "group_purpose", "group_topic", "group_name",
-                                             "bot_add", "bot_remove", "channel_archive", "channel_unarchive"]
+    private static let quiet: Set<String> = ["channel_join", "channel_leave", "group_join", "group_leave",
+                                             "bot_add", "bot_remove"]
 
     private init() {
         live.onEvent = { [weak self] e in self?.event(e) }
@@ -70,7 +69,7 @@ final class SlackStore: ObservableObject {
         }
     }
 
-    static func shown(_ m: SlackMsg) -> Bool { !quiet.contains(m.sub ?? "") }
+    static func shown(_ m: SlackMsg) -> Bool { !quiet.contains(m.sub ?? "") && m.hasBody }
 
     func start() {
         active = true
@@ -208,12 +207,12 @@ final class SlackStore: ObservableObject {
             if let r = ch["last_read"] as? String { c.lastRead = r }
             if let n = ch["num_members"] as? Int { c.members = n }
             if let top = list.first, top.at >= (Double(c.latest ?? "") ?? 0) {
-                c.latest = top.ts; c.preview = previewText(top); c.who = top.user
+                c.latest = top.ts; c.preview = previewText(top); c.who = top.note == nil ? top.user : nil
             }
             if id == openId {
                 c.unread = 0
             } else if let r = c.lastRead, let read = Double(r) {
-                c.unread = list.filter { $0.at > read && $0.user != me }.count
+                c.unread = list.filter { $0.at > read && $0.user != me && $0.note == nil }.count
             }
             chats[id] = c
             if msgs[id] == nil, SlackCache.load([SlackMsg].self, "m-\(id).json") == nil {
@@ -237,7 +236,7 @@ final class SlackStore: ObservableObject {
             msgs[id] = keep + got
             if keep.isEmpty || more[id] == nil { more[id] = (h["has_more"] as? Bool) ?? false }
             if var c = chats[id], let top = got.last, top.at >= (Double(c.latest ?? "") ?? 0) {
-                c.latest = top.ts; c.preview = previewText(top); c.who = top.user
+                c.latest = top.ts; c.preview = previewText(top); c.who = top.note == nil ? top.user : nil
                 chats[id] = c
             }
             loading.remove(id)
@@ -283,7 +282,7 @@ final class SlackStore: ObservableObject {
                 let j = try await SlackAPI.call("conversations.replies", ["channel": id, "ts": ts, "limit": "200"])
                 let got = ((j["messages"] as? [[String: Any]]) ?? []).compactMap { SlackMsg($0, me: self.me) }
                 guard let t = self.openThread, t.id == id, t.ts == ts else { return }
-                self.threadMsgs = got.sorted { $0.at < $1.at }
+                self.threadMsgs = got.filter { $0.ts == ts || SlackStore.shown($0) }.sorted { $0.at < $1.at }
                 self.threadSeen[id + " " + ts] = max(got.count - 1, self.threadSeen[id + " " + ts] ?? 0)
                 for m in got { self.seenReplies.insert(m.ts) }
                 self.threadLoading = false
@@ -321,7 +320,7 @@ final class SlackStore: ObservableObject {
             if sub != "thread_broadcast" { return }
         }
         addTop(ch, m)
-        if m.user != me && openId != ch { chats[ch]?.unread += 1 }
+        if m.user != me && m.note == nil && openId != ch { chats[ch]?.unread += 1 }
         if openId == ch { markRead(ch) }
         pushList()
     }
@@ -336,7 +335,7 @@ final class SlackStore: ObservableObject {
         }
         msgs[ch] = list
         if var c = chats[ch], m.at >= (Double(c.latest ?? "") ?? 0) {
-            c.latest = m.ts; c.preview = previewText(m); c.who = m.user
+            c.latest = m.ts; c.preview = previewText(m); c.who = m.note == nil ? m.user : nil
             chats[ch] = c
         }
         dirty.insert(ch)
@@ -683,7 +682,7 @@ final class SlackStore: ObservableObject {
         guard let j = try? await SlackAPI.call("conversations.replies", ["channel": id, "ts": ts, "limit": "200"]) else { return }
         let got = ((j["messages"] as? [[String: Any]]) ?? []).compactMap { SlackMsg($0, me: me) }
         guard let t = openThread, t.id == id, t.ts == ts else { return }
-        threadMsgs = got.sorted { $0.at < $1.at }
+        threadMsgs = got.filter { $0.ts == ts || SlackStore.shown($0) }.sorted { $0.at < $1.at }
         for m in got { seenReplies.insert(m.ts) }
         threadSeen[id + " " + ts] = max(got.count - 1, threadSeen[id + " " + ts] ?? 0)
         pushThread()
@@ -917,10 +916,16 @@ final class SlackStore: ObservableObject {
                 if let m = f.mime { x["mime"] = String(m.prefix(80)) }
                 if let z = f.size { x["size"] = z }
                 if let k = f.kind { x["kind"] = String(k.prefix(40)) }
+                if let v = f.verb { x["verb"] = v }
                 return x
             }
         }
         if !m.reacts.isEmpty { o["rx"] = m.reacts.map { ["n": $0.name, "c": $0.count, "m": $0.mine] as [String: Any] } }
+        if let cs = m.cards, !cs.isEmpty, let d = try? JSONEncoder().encode(cs), let a = try? JSONSerialization.jsonObject(with: d) {
+            o["cards"] = a
+        }
+        if let n = m.note { o["note"] = n }
+        if let a = SlackImages.url(m.botPic) { o["bp"] = a }
         return o
     }
 
@@ -929,8 +934,10 @@ final class SlackStore: ObservableObject {
         for m in list {
             if let u = m.user { ids.insert(u) }
             for u in m.replyUsers { ids.insert(u) }
-            let ns = m.text as NSString
-            for r in Self.mention.matches(in: m.text, range: NSRange(location: 0, length: ns.length)) {
+            for u in m.cardPeople { ids.insert(u) }
+            let all = m.allText
+            let ns = all as NSString
+            for r in Self.mention.matches(in: all, range: NSRange(location: 0, length: ns.length)) {
                 ids.insert(ns.substring(with: r.range(at: 1)))
             }
         }
@@ -982,7 +989,7 @@ final class SlackStore: ObservableObject {
     }
 
     private func previewText(_ m: SlackMsg) -> String {
-        let raw = m.text
+        let raw = SlackRich.blank(m.text) ? (m.brief ?? "") : m.text
         let ns = raw as NSString
         var out = ""
         var last = 0

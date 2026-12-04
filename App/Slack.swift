@@ -203,6 +203,7 @@ struct SlackFile: Codable {
     var mime: String?
     var size: Int?
     var kind: String?
+    var verb: String?
 }
 
 struct SlackReact: Codable {
@@ -223,6 +224,10 @@ struct SlackMsg: Codable {
     var reacts: [SlackReact]
     var edited: Bool
     var sub: String?
+    var cards: [SlackCard]?
+    var note: String?
+    var brief: String?
+    var botPic: String?
 }
 
 extension SlackFile {
@@ -239,6 +244,27 @@ extension SlackFile {
         mime = d["mimetype"] as? String
         size = d["size"] as? Int
         kind = d["pretty_type"] as? String
+        let pretty = (kind ?? "").lowercased()
+        let canvas = (d["filetype"] as? String) == "quip" || pretty == "canvas" || (mime ?? "").contains("slack-docs")
+        let external = (d["is_external"] as? Bool) == true
+        if canvas || external {
+            if let t = d["title"] as? String, !SlackRich.blank(t) { name = t }
+            if external, let u = SlackRich.safeURL(d["url_private"]) { link = u }
+            full = nil
+            if canvas && pretty.isEmpty { kind = "Canvas" }
+        }
+    }
+
+    static func usable(_ d: [String: Any]) -> Bool {
+        let mode = (d["mode"] as? String) ?? ""
+        guard mode != "tombstone", mode != "hidden_by_limit" else { return false }
+        return d["name"] is String || d["title"] is String
+    }
+
+    static func isDoc(_ d: [String: Any]) -> Bool {
+        let pretty = ((d["pretty_type"] as? String) ?? "").lowercased()
+        return (d["filetype"] as? String) == "quip" || pretty == "canvas" || ((d["mimetype"] as? String) ?? "").contains("slack-docs")
+            || (d["is_external"] as? Bool) == true
     }
 }
 
@@ -248,20 +274,27 @@ extension SlackMsg {
         self.ts = ts
         user = (d["user"] as? String) ?? (d["bot_id"] as? String)
         botName = ((d["bot_profile"] as? [String: Any])?["name"] as? String) ?? (d["username"] as? String)
-        var t = (d["text"] as? String) ?? ""
-        if t.isEmpty, let a = (d["attachments"] as? [[String: Any]])?.first {
-            t = (a["fallback"] as? String) ?? (a["text"] as? String) ?? ""
-        }
-        text = t
+        let rich = SlackRich.read(d)
+        text = rich.text
+        cards = rich.cards.isEmpty ? nil : rich.cards
+        note = rich.note
+        brief = rich.brief
+        let icons = ((d["bot_profile"] as? [String: Any])?["icons"] as? [String: Any]) ?? (d["icons"] as? [String: Any]) ?? [:]
+        botPic = [icons["image_72"], icons["image_48"], icons["image_36"]].compactMap { $0 as? String }.first
         thread = d["thread_ts"] as? String
         replies = (d["reply_count"] as? Int) ?? 0
         replyUsers = (d["reply_users"] as? [String]) ?? []
-        files = ((d["files"] as? [[String: Any]]) ?? []).map { SlackFile($0) }
+        let verb = SlackRich.fileVerb(d)
+        files = ((d["files"] as? [[String: Any]]) ?? []).filter { SlackFile.usable($0) }.map { f -> SlackFile in
+            var x = SlackFile(f)
+            if SlackFile.isDoc(f) { x.verb = verb }
+            return x
+        }
         reacts = ((d["reactions"] as? [[String: Any]]) ?? []).compactMap { r -> SlackReact? in
             guard let n = r["name"] as? String else { return nil }
             return SlackReact(name: n, count: (r["count"] as? Int) ?? 1, mine: ((r["users"] as? [String]) ?? []).contains(me))
         }
-        edited = d["edited"] != nil
+        edited = d["edited"] != nil && !SlackRich.blank(text)
         sub = d["subtype"] as? String
     }
 

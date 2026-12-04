@@ -24,6 +24,16 @@ struct MoneyBucketSheet: View {
     }
 
     private var builtIn: Bool { bucket.map { b in MoneyBucket.builtIn.contains { $0.id == b.id } } ?? false }
+    private var isSaved: Bool { bucket?.id == "saved" }
+    private var planHint: String { isSaved ? "No goal" : "No plan" }
+
+    private var planNote: String {
+        switch bucket?.id ?? "" {
+        case "spent": return "This is your monthly budget."
+        case "saved": return "What you mean to keep of each month's money in. Savings (tap Saved on the Money page) shows every month against it."
+        default: return "Its row under Buckets on the Money page shows how much of it this month has used."
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -52,15 +62,14 @@ struct MoneyBucketSheet: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Plan for a month").font(.system(size: 16, weight: .semibold))
+                        Text(isSaved ? "Savings goal for a month" : "Plan for a month").font(.system(size: 16, weight: .semibold))
                         HStack {
                             Text("₹").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
-                            TextField("No plan", text: $planText).keyboardType(.numberPad).font(.title2.weight(.semibold))
+                            TextField(planHint, text: $planText).keyboardType(.numberPad).font(.title2.weight(.semibold))
                         }
                         .padding(14)
                         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(MoneyLook.soft))
-                        Text(bucket?.id == "spent" ? "This is your monthly budget." : "The card shows how much of it this month has used.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                        Text(planNote).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if let b = bucket { kinds(b) }
                     if let b = bucket, !builtIn {
@@ -97,7 +106,7 @@ struct MoneyBucketSheet: View {
         let here = MoneyKind.list(income: false).filter { store.book.bucket(of: $0.id) == b.id }
         let used = Dictionary(st.slices.map { ($0.id, $0.amount) }, uniquingKeysWith: +)
         VStack(alignment: .leading, spacing: 8) {
-            Text("Counts in it").font(.system(size: 16, weight: .semibold))
+            Text(b.id == "saved" ? "Put into savings (counts as saved)" : "Counts in it").font(.system(size: 16, weight: .semibold))
             if here.isEmpty {
                 Text("No kind yet. Pick one for it in Money › Categories.").font(.subheadline).foregroundStyle(.secondary)
             }

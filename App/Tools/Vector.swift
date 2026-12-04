@@ -11,10 +11,14 @@ enum TopBar {
 
 struct TopTitle<Trailing: View>: View {
     let title: String
+    var dot: Color? = nil
+    var dotLabel = ""
     @ViewBuilder var trailing: () -> Trailing
 
-    init(_ title: String, @ViewBuilder trailing: @escaping () -> Trailing) {
+    init(_ title: String, dot: Color? = nil, dotLabel: String = "", @ViewBuilder trailing: @escaping () -> Trailing) {
         self.title = title
+        self.dot = dot
+        self.dotLabel = dotLabel
         self.trailing = trailing
     }
 
@@ -22,6 +26,11 @@ struct TopTitle<Trailing: View>: View {
         HStack(spacing: 10) {
             Text(title).font(TopBar.title).kerning(-0.4).foregroundStyle(TopBar.ink).lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
+            if let dot {
+                Circle().fill(dot).frame(width: 9, height: 9)
+                    .shadow(color: dot.opacity(0.6), radius: 4)
+                    .accessibilityLabel(dotLabel)
+            }
             Spacer(minLength: 8)
             trailing()
         }

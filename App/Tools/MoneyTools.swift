@@ -114,14 +114,14 @@ struct MoneyTool: View {
 
     var body: some View {
         let st = MoneyStats(book: store.book, month: month)
-        let use = bucketUse(st)
+        let sp = MoneyMonthSplit(stats: st, book: store.book)
         VStack(spacing: 0) {
             topRow
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    overview(st, use)
-                    bucketsRow(use)
-                    budgetCard(use)
+                    hero(sp)
+                    bucketsSection(sp)
+                    budgetCard(sp.spent)
                     mapCard
                     recentCard
                     moreRows
@@ -176,18 +176,6 @@ struct MoneyTool: View {
         .onChange(of: phase) { _, p in if p == .active { store.reload() } }
     }
 
-    private func bucketUse(_ st: MoneyStats) -> [String: Double] {
-        var u: [String: Double] = [:]
-        let b = store.book
-        for e in st.outs {
-            for p in e.pieces {
-                let k = b.bucket(of: p.kind)
-                if !k.isEmpty { u[k, default: 0] += p.amount }
-            }
-        }
-        return u
-    }
-
     private var topRow: some View {
         HStack(spacing: 10) {
             if !inTab { TopButton(icon: "chevron.left", label: "Back") { dismiss() } }
@@ -200,11 +188,11 @@ struct MoneyTool: View {
         .padding(.vertical, 14)
     }
 
-    private func overview(_ st: MoneyStats, _ use: [String: Double]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
+    private func hero(_ sp: MoneyMonthSplit) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
                 monthArrow("chevron.left", off: false) { shift(-1) }
-                Text(monthTitle).font(.subheadline.weight(.medium))
+                Text(monthTitle).font(.subheadline.weight(.semibold))
                 monthArrow("chevron.right", off: isThisMonth) { shift(1) }
                 Spacer()
                 if MoneySync.last != nil {
@@ -212,27 +200,23 @@ struct MoneyTool: View {
                         .accessibilityLabel("Kept on her PC too")
                 }
             }
-            Text("Spent").font(.subheadline).foregroundStyle(.secondary).padding(.top, 10)
-            amount(use["spent"] ?? 0)
-            Text(heroLine(st, use)).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
-            HStack(spacing: 8) {
-                pill("Add expense", "arrow.up.right", dark: true) { new(income: false) }
-                pill("Money in", "arrow.down.left", dark: false) { new(income: true) }
-                Button {
-                    Haptic.tap()
-                    showReport = true
-                } label: {
-                    Image(systemName: "chart.bar").font(.system(size: 15, weight: .medium)).foregroundStyle(Color.primary)
-                        .frame(width: 44, height: 44).background(Circle().fill(Paper.page))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Report")
+            Text(isThisMonth ? "Spent this month" : "Spent in " + monthTitle)
+                .font(.subheadline).foregroundStyle(.secondary)
+                .padding(.top, 22)
+            amount(sp.spent).padding(.top, 2)
+            Text(compareLine(sp.spent)).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
+                .padding(.top, 4)
+            HStack(spacing: 10) {
+                action("Add expense", "arrow.up.right", solid: true) { new(income: false) }
+                action("Money in", "arrow.down.left", solid: false) { new(income: true) }
+                action("Report", "chart.bar", solid: false) { showReport = true }
             }
-            .padding(.top, 12)
+            .padding(.top, 20)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+        .padding(.horizontal, 4)
+        .padding(.bottom, 8)
+        .contentShape(Rectangle())
+        .onSideSwipe { shift($0) }
     }
 
     private func amount(_ v: Double) -> some View {
@@ -241,22 +225,24 @@ struct MoneyTool: View {
             Text(parts.first ?? "")
             if parts.count > 1 { Text("." + parts[1]).foregroundStyle(.secondary) }
         }
-        .font(.system(size: 36, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+        .font(.system(size: 40, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+        .contentTransition(.numericText())
     }
 
-    private func pill(_ t: String, _ icon: String, dark: Bool, _ go: @escaping () -> Void) -> some View {
+    private func action(_ t: String, _ icon: String, solid: Bool, _ go: @escaping () -> Void) -> some View {
         Button {
             Haptic.tap()
             go()
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 13, weight: .semibold))
-                Text(t).font(.subheadline.weight(.medium)).lineLimit(1)
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 16, weight: .semibold))
+                Text(t).font(.footnote.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .foregroundStyle(dark ? MoneyLook.onSolid : Color.primary)
+            .foregroundStyle(solid ? MoneyLook.onSolid : Color.primary)
             .frame(maxWidth: .infinity)
-            .frame(height: 44)
-            .background(Capsule().fill(dark ? MoneyLook.solid : Paper.page))
+            .frame(height: 64)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(solid ? MoneyLook.solid : MoneyLook.soft))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -265,19 +251,28 @@ struct MoneyTool: View {
         Text(t).font(.system(size: 17, weight: .semibold)).accessibilityAddTraits(.isHeader)
     }
 
-    private func heroLine(_ st: MoneyStats, _ use: [String: Double]) -> String {
-        var p = ["In " + MoneyFmt.short(st.earned)]
-        if let v = use["invested"], v > 0 { p.append("invested " + MoneyFmt.short(v)) }
-        if let v = use["saved"], v > 0 { p.append("saved " + MoneyFmt.short(v)) }
-        let kept = st.earned - st.spent
-        if st.earned > 0 { p.append((kept >= 0 ? "kept " : "over ") + MoneyFmt.short(abs(kept))) }
-        return p.joined(separator: " · ")
+    private func compareLine(_ spent: Double) -> String {
+        let cal = Calendar.current
+        guard let before = cal.date(byAdding: .month, value: -1, to: month) else { return "" }
+        var end: Date = month
+        if isThisMonth { end = min(month, before.addingTimeInterval(Date().timeIntervalSince(month))) }
+        let prev: Double = MoneyMonthSplit(stats: MoneyStats(book: store.book, from: before, to: end), book: store.book).spent
+        let name: String = isThisMonth ? "this time last month" : before.formatted(.dateTime.month(.wide))
+        if prev <= 0 {
+            if spent <= 0 { return isThisMonth ? "Nothing spent yet" : "Nothing spent" }
+            return isThisMonth ? "Nothing spent by this time last month" : "Nothing spent in " + name
+        }
+        let d: Double = spent - prev
+        if abs(d) < max(1, prev * 0.01) { return "About the same as " + name }
+        let by: String = MoneyFmt.short(abs(d))
+        let way: String = d < 0 ? "less" : "more"
+        return "\(by) \(way) than \(name)"
     }
 
     private func monthArrow(_ icon: String, off: Bool, _ go: @escaping () -> Void) -> some View {
         Button(action: go) {
             Image(systemName: icon).font(.system(size: 11, weight: .semibold))
-                .frame(width: 26, height: 26).background(Circle().fill(Paper.page))
+                .frame(width: 28, height: 28).background(Circle().fill(MoneyLook.soft))
                 .opacity(off ? 0.35 : 1)
         }
         .buttonStyle(.plain)
@@ -301,69 +296,134 @@ struct MoneyTool: View {
         .accessibilityLabel("Import, export, sync")
     }
 
-    private func bucketsRow(_ use: [String: Double]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Buckets")
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(store.book.allBuckets) { b in bucketCard(b, use[b.id] ?? 0) }
-                    Button {
-                        Haptic.tap()
-                        bucketOpen = BucketOpen(bucket: MoneyBucket(), isNew: true)
-                    } label: {
-                        Image(systemName: "plus").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.primary)
-                            .frame(width: 58, height: 112)
-                            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Paper.page))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("New bucket")
+    private func bucketsSection(_ sp: MoneyMonthSplit) -> some View {
+        let parts: [MoneySplitPart] = MoneySaving.parts(sp, book: store.book)
+        let middle: [MoneySplitPart] = parts.filter { $0.id != "spent" && $0.id != "saved" }
+        let over: Bool = sp.earned > 0 && sp.saved < 0
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center) {
+                sectionTitle("Buckets")
+                Spacer()
+                Button {
+                    Haptic.tap()
+                    bucketOpen = BucketOpen(bucket: MoneyBucket(), isNew: true)
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.primary)
+                        .frame(width: 32, height: 32).background(Circle().fill(Paper.page))
                 }
-                .padding(.horizontal, 16)
+                .buttonStyle(.plain)
+                .accessibilityLabel("New bucket")
             }
-            .padding(.horizontal, -16)
+            VStack(alignment: .leading, spacing: 10) {
+                spentVsSaved(sp)
+                MoneySplitBar(parts: parts)
+                Text(splitLine(sp)).font(.footnote).foregroundStyle(over ? Color.red : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !middle.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(middle.enumerated()), id: \.element.id) { i, p in
+                        if i > 0 { Divider().padding(.leading, 22) }
+                        bucketRow(p, sp)
+                    }
+                }
+            }
         }
         .padding(16)
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
     }
 
-    private func bucketCard(_ b: MoneyBucket, _ used: Double) -> some View {
-        let plan = store.book.plan(b.id)
-        let dark = b.id == "spent"
+    private func spentVsSaved(_ sp: MoneyMonthSplit) -> some View {
+        let hasIn: Bool = sp.earned > 0
+        let savedInk: Color = hasIn && sp.saved < 0 ? Color.red : MoneyLook.inInk
+        let savedText: String = hasIn ? MoneySaving.signed(sp.saved) : "–"
+        return HStack(alignment: .bottom) {
+            Button {
+                Haptic.tap()
+                bucketOpen = BucketOpen(bucket: MoneySaving.builtInBucket("spent"), isNew: false)
+            } label: {
+                splitEnd("Spent", MoneyFmt.short(sp.spent), Color.primary, lead: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Spent " + MoneyFmt.short(sp.spent))
+            Spacer(minLength: 12)
+            NavigationLink { MoneySavings() } label: {
+                splitEnd("Saved", savedText, savedInk, lead: false)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(hasIn ? "Saved " + savedText : "Saved: nothing came in yet")
+            .accessibilityHint("Savings month by month")
+        }
+    }
+
+    private func splitEnd(_ name: String, _ value: String, _ ink: Color, lead: Bool) -> some View {
+        VStack(alignment: lead ? .leading : .trailing, spacing: 2) {
+            HStack(spacing: 3) {
+                Text(name).font(.subheadline)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(.secondary)
+            Text(value).font(.system(size: 24, weight: .semibold)).monospacedDigit().foregroundStyle(ink)
+                .lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func splitLine(_ sp: MoneyMonthSplit) -> String {
+        let when: String = isThisMonth ? "this month" : "in " + monthTitle
+        if sp.earned <= 0 {
+            if sp.out > 0 { return "No money in logged \(when) yet, so no savings to show" }
+            return "Nothing logged \(when) yet"
+        }
+        if sp.saved < 0 {
+            let more: String = MoneyFmt.short(-sp.saved), came: String = MoneyFmt.short(sp.earned)
+            return "\(more) more went out than the \(came) that came in"
+        }
+        let spent: String = MoneySaving.percent(sp.spent / sp.earned)
+        let saved: String = MoneySaving.percent(sp.saved / sp.earned)
+        let came: String = MoneyFmt.short(sp.earned)
+        return "Of \(came) in \(when): \(spent) spent, \(saved) saved"
+    }
+
+    private func bucketRow(_ p: MoneySplitPart, _ sp: MoneyMonthSplit) -> some View {
+        let plan: Double = store.book.plan(p.id)
+        let over: Bool = plan > 0 && p.amount > plan
+        let sub: String
+        let planText: String = MoneyFmt.short(plan)
+        if over {
+            let past: String = MoneyFmt.short(p.amount - plan)
+            sub = "\(past) over its \(planText) plan"
+        } else if plan > 0 {
+            let left: String = MoneyFmt.short(plan - p.amount)
+            sub = "\(left) left of \(planText)"
+        } else if sp.earned > 0 {
+            sub = MoneySaving.percent(p.amount / sp.earned) + " of what came in"
+        } else {
+            sub = "Tap to plan"
+        }
+        let b: MoneyBucket = store.book.allBuckets.first(where: { $0.id == p.id }) ?? MoneyBucket(id: p.id, name: p.name, icon: p.icon)
         return Button {
             Haptic.tap()
             bucketOpen = BucketOpen(bucket: b, isNew: false)
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: b.icon).font(.system(size: 13, weight: .semibold))
-                    Text(b.name).font(.subheadline.weight(.medium)).lineLimit(1)
+            HStack(spacing: 12) {
+                Circle().fill(p.color).frame(width: 10, height: 10)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.name).font(.system(size: 16, weight: .medium)).lineLimit(1)
+                    Text(sub).font(.footnote).foregroundStyle(over ? Color.red : Color.secondary).lineLimit(1)
                 }
-                .opacity(0.8)
-                Spacer(minLength: 0)
-                Text(MoneyFmt.short(used)).font(.system(size: 22, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                if plan > 0 {
-                    Capsule().fill(dark ? Color.white.opacity(0.18) : Color.primary.opacity(0.1)).frame(height: 5)
-                        .overlay(alignment: .leading) {
-                            GeometryReader { g in
-                                Capsule().fill(used > plan ? Color.red : (dark ? MoneyLook.lime : Color.primary))
-                                    .frame(width: g.size.width * min(1, used / plan))
-                            }
-                        }
-                    Text("of " + MoneyFmt.short(plan)).font(.caption).opacity(0.65)
-                } else {
-                    Text("Tap to plan").font(.caption).opacity(0.55)
-                }
+                Spacer(minLength: 8)
+                Text(MoneyFmt.short(p.amount)).font(.system(size: 16, weight: .semibold)).monospacedDigit()
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
-            .foregroundStyle(dark ? Color.white : Color.primary)
-            .padding(14)
-            .frame(width: 150, height: 112, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(dark ? Color.black : Paper.page))
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    private func budgetCard(_ use: [String: Double]) -> some View {
-        let plan = store.book.budget, spent = use["spent"] ?? 0
+    private func budgetCard(_ spent: Double) -> some View {
+        let plan = store.book.budget
         return Button {
             budgetText = MoneyFmt.field(plan)
             askBudget = true

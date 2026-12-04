@@ -156,6 +156,7 @@ final class TabState: ObservableObject {
     }
 
     func tellMoney() {
+        YouTotals.tell()
         let st = MoneyStats(book: MoneyStore.shared.book, month: Date())
         let link = MooLink.shared
         let d: [String: Any] = ["spent": st.spent, "earned": st.earned, "budget": st.budget, "count": st.outs.count,

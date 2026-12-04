@@ -89,7 +89,30 @@ struct Board: Codable, Equatable {
         var review = 0
         var top: String?
         var at: Date?
-        var other: Int { max(0, open - progress - review) }
+        var other: Int { max(0, open - progress) }
+
+        static func of(_ items: [PulseItem], total: Int, at: Date? = Date()) -> Work {
+            var w = Work()
+            for i in items {
+                if PulseStates.closed(i.state) { continue }
+                if PulseStates.review(i.state) {
+                    w.review += 1
+                    continue
+                }
+                w.open += 1
+                if PulseStates.progress(i.state) { w.progress += 1 }
+            }
+            w.open += max(0, total - items.count)
+            let live = items.filter { PulseStates.open($0.state) }
+            w.top = (live.first { PulseStates.progress($0.state) } ?? live.first)?.title
+            w.at = at
+            return w
+        }
+
+        func same(_ o: Work?) -> Bool {
+            guard let o else { return false }
+            return open == o.open && progress == o.progress && review == o.review && top == o.top
+        }
     }
 
     struct Diet: Codable, Equatable {
@@ -157,15 +180,7 @@ struct Board: Codable, Equatable {
     private static func pulseWork() async -> Work? {
         guard PulseKey.ready, let t = try? await PulseClient.shared.call("pulse_my_work", ["limit": 200]) else { return nil }
         let got = PulseText.items(t)
-        var w = Work()
-        w.open = max(got.total, got.items.count)
-        for i in got.items {
-            let s = i.state.lowercased()
-            if s.contains("progress") { w.progress += 1 } else if s.contains("review") { w.review += 1 }
-        }
-        w.top = (got.items.first { $0.state.lowercased().contains("progress") } ?? got.items.first)?.title
-        w.at = Date()
-        return w
+        return Work.of(got.items, total: got.total)
     }
 
     private static func pulseLists() async -> PulseLists? {

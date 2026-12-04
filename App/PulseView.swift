@@ -473,6 +473,25 @@ struct PulseView: View {
         var icon: String
         var tint: Color = .secondary
         var items: [PulseMention]
+
+        var lines: [MentionLine] {
+            var out: [MentionLine] = []
+            var prev: PulseMention?
+            for m in items {
+                let first = prev.map { $0.who != m.who || abs($0.at.timeIntervalSince(m.at)) > 1800 } ?? true
+                let showKey = first || prev?.key != m.key
+                out.append(MentionLine(m: m, first: first, showKey: showKey))
+                prev = m
+            }
+            return out
+        }
+    }
+
+    private struct MentionLine: Identifiable {
+        var m: PulseMention
+        var first: Bool
+        var showKey: Bool
+        var id: String { m.id }
     }
 
     private var groups: [MentionGroup] {
@@ -500,60 +519,69 @@ struct PulseView: View {
     }
 
     private var mentionsList: some View {
-        List {
-            if inbox.mentions.isEmpty {
-                empty(inbox.busy ? "Looking for your mentions…" : inbox.handle.isEmpty ? "Your mentions show here" : "No mentions yet",
-                      inbox.problem.isEmpty ? "Comments and ticket notes with @\(inbox.handle.isEmpty ? "you" : inbox.handle) in them, newest first." : inbox.problem,
-                      icon: "at")
-            }
-            ForEach(groups) { g in
-                Section {
-                    ForEach(g.items) { m in mentionRow(m) }
-                } header: {
-                    PulseSectionHeader(title: g.title, icon: g.icon, count: g.items.count, tint: g.tint)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if inbox.mentions.isEmpty {
+                    empty(inbox.busy ? "Looking for your mentions…" : inbox.handle.isEmpty ? "Your mentions show here" : "No mentions yet",
+                          inbox.problem.isEmpty ? "Comments and ticket notes with @\(inbox.handle.isEmpty ? "you" : inbox.handle) in them, newest first." : inbox.problem,
+                          icon: "at")
                 }
-                .listSectionSeparator(.hidden)
+                ForEach(groups) { g in
+                    dayChip(g)
+                    ForEach(g.lines) { line in mentionRow(line) }
+                }
+                if !inbox.mentions.isEmpty { footer(inbox.problem, at: inbox.at) }
             }
-            if !inbox.mentions.isEmpty { footer(inbox.problem, at: inbox.at) }
+            .padding(.bottom, 8)
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .environment(\.defaultMinListHeaderHeight, 0)
+        .scrollDismissesKeyboard(.immediately)
         .refreshable { await inbox.refresh(force: true) }
     }
 
-    private func mentionRow(_ m: PulseMention) -> some View {
+    private func dayChip(_ g: MentionGroup) -> some View {
+        HStack(spacing: 5) {
+            if g.id == "new" { Circle().fill(g.tint).frame(width: 6, height: 6) }
+            Text(g.title)
+            if g.id == "new" { Text("\(g.items.count)").foregroundStyle(.secondary).monospacedDigit() }
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(Color(uiColor: .tertiarySystemFill)))
+        .frame(maxWidth: .infinity)
+        .padding(.top, 16)
+        .padding(.bottom, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func mentionRow(_ line: MentionLine) -> some View {
+        let m = line.m
         let unread = !inbox.read.contains(m.id)
-        return MentionCard(m: m, unread: unread, replied: inbox.replied.contains(m.id), me: inbox.handle) { quickReply(m) }
+        let readName: String = unread ? "Mark as read" : "Mark as unread"
+        let openIt = { () -> Void in
+            inbox.markRead(m.id)
+            open = PulseOpen(key: m.key, ticket: m.ticket, focus: m.id)
+        }
+        return MentionBubble(m: m, unread: unread, replied: inbox.replied.contains(m.id), me: inbox.handle,
+                             first: line.first, showKey: line.showKey)
+            .padding(.horizontal, 16)
+            .padding(.top, line.first ? 12 : 3)
             .contentShape(Rectangle())
-            .onTapGesture {
-                inbox.markRead(m.id)
-                open = PulseOpen(key: m.key, ticket: m.ticket, focus: m.id)
-            }
-            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                Button { quickReply(m) } label: { Label("Reply", systemImage: "arrowshape.turn.up.left.fill") }
-                    .tint(look.accent.color)
-            }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                Button {
-                    inbox.toggleRead(m.id)
-                } label: {
-                    if unread { Label("Read", systemImage: "envelope.open.fill") } else { Label("Unread", systemImage: "envelope.badge") }
-                }
-                .tint(.indigo)
-            }
+            .onTapGesture(perform: openIt)
             .contextMenu {
                 Button { quickReply(m) } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
-                Button {
-                    inbox.markRead(m.id)
-                    open = PulseOpen(key: m.key, ticket: m.ticket, focus: m.id)
-                } label: { Label("Open the thread", systemImage: "text.bubble") }
+                Button(action: openIt) { Label("Open the thread", systemImage: "text.bubble") }
                 Button { inbox.toggleRead(m.id) } label: {
-                    Label(unread ? "Mark as read" : "Mark as unread", systemImage: unread ? "envelope.open" : "envelope.badge")
+                    Label(readName, systemImage: unread ? "envelope.open" : "envelope.badge")
                 }
                 Button { UIPasteboard.general.string = m.key } label: { Label("Copy \(m.key)", systemImage: "doc.on.doc") }
             }
-            .modifier(CardRow())
+            .modifier(PulseDrag(right: { quickReply(m) }, left: { inbox.toggleRead(m.id) },
+                                leftIcon: unread ? "envelope.open.fill" : "envelope.badge.fill"))
+            .accessibilityAction(named: Text("Reply")) { quickReply(m) }
+            .accessibilityAction(named: Text(readName)) { inbox.toggleRead(m.id) }
     }
 
     private func quickReply(_ m: PulseMention) {
@@ -715,7 +743,9 @@ struct PulseView: View {
 
     private func itemRow(_ it: PulseItem, mentioned: Bool) -> some View {
         ItemCard(item: it, mentioned: mentioned,
-                 onState: { ask = PulseStateAsk(key: it.key, state: $0) },
+                 onState: { s in
+                     if s == "done" { store.markDoneOnPulse(it.key) } else { ask = PulseStateAsk(key: it.key, state: s) }
+                 },
                  onComment: { open = PulseOpen(key: it.key, ticket: false, focus: nil, reply: true) })
             .contentShape(Rectangle())
             .onTapGesture { open = PulseOpen(key: it.key, ticket: false, focus: nil) }
@@ -747,6 +777,9 @@ struct PulseView: View {
                     }
                     if it.state != "in_review" {
                         Button { ask = PulseStateAsk(key: it.key, state: "in_review") } label: { Label("Send to review", systemImage: "eye") }
+                    }
+                    if PulseStore.canMarkDoneOnPulse(it.key, state: it.state) {
+                        Button { store.markDoneOnPulse(it.key) } label: { Label("Mark as done on Pulse", systemImage: "checkmark.circle") }
                     }
                     PulsePriorityMenu(key: it.key, current: it.priority) { say($0) }
                 }
@@ -803,55 +836,63 @@ private struct ChipEdge: ViewModifier {
     }
 }
 
-struct MentionCard: View {
+struct MentionBubble: View {
     let m: PulseMention
     let unread: Bool
     let replied: Bool
     let me: String
-    var reply: () -> Void
+    let first: Bool
+    let showKey: Bool
     @ObservedObject private var look = Look.shared
 
     var body: some View {
-        HStack(alignment: .top, spacing: 11) {
-            PulseAvatar(name: m.who, size: 34)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
-                    Text(m.who).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(PulseInboxText.ago(m.at)).font(.caption).foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
+        HStack(alignment: .top, spacing: 9) {
+            if first { PulseAvatar(name: m.who, size: 30) } else { Color.clear.frame(width: 30, height: 1) }
+            VStack(alignment: .leading, spacing: 4) {
+                if first {
+                    HStack(spacing: 6) {
+                        Text(m.who).font(.caption.weight(.semibold)).foregroundStyle(PulseLook.color(m.who)).lineLimit(1)
+                        Text(PulseInboxText.ago(m.at)).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    if showKey {
+                        HStack(spacing: 6) {
+                            PulseKeyChip(key: m.key, ticket: m.ticket)
+                            Text(m.title.isEmpty ? (m.ticket ? "Ticket" : "Work item") : m.title)
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Text(PulseInboxText.styled(PulseInboxText.snippet(m.text), me: me, accent: look.accent.color))
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(8)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(unread ? look.accent.color.opacity(0.11) : Color(uiColor: .secondarySystemBackground)))
+                .overlay(alignment: .topTrailing) {
                     if unread {
-                        Circle().fill(look.accent.color).frame(width: 9, height: 9).accessibilityLabel("Unread")
+                        Circle().fill(look.accent.color).frame(width: 8, height: 8).offset(x: 3, y: -3)
                     }
                 }
-                HStack(spacing: 6) {
-                    PulseKeyChip(key: m.key, ticket: m.ticket)
-                    Text(m.title.isEmpty ? (m.ticket ? "Ticket" : "Work item") : m.title)
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Text(PulseInboxText.styled(PulseInboxText.snippet(m.text), me: me, accent: look.accent.color))
-                    .font(.subheadline)
-                    .foregroundStyle(.primary)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 14) {
-                    Button(action: reply) {
-                        Label(replied ? "Replied" : "Reply", systemImage: replied ? "checkmark" : "arrowshape.turn.up.left")
-                            .font(.caption.weight(.semibold))
+                if replied || m.ticket {
+                    HStack(spacing: 10) {
+                        if replied { Label("Replied", systemImage: "arrowshape.turn.up.left.fill") }
+                        if m.ticket { Label("Internal note", systemImage: "lock.fill") }
                     }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(replied ? Color.secondary : look.accent.color)
-                    if m.ticket {
-                        Label("Internal note", systemImage: "lock").font(.caption2).foregroundStyle(.secondary)
-                    }
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 4)
                 }
-                .padding(.top, 1)
             }
+            Spacer(minLength: 40)
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .paperCard(18)
         .accessibilityElement(children: .combine)
-        .accessibilityAction(named: "Reply", reply)
+        .accessibilityLabel("\(m.who), \(m.key): \(PulseInboxText.snippet(m.text))\(unread ? ", unread" : "")\(replied ? ", replied" : "")")
     }
 }
 
@@ -917,6 +958,10 @@ struct ItemCard: View {
                             }
                         }
                         .disabled(s == item.state)
+                    }
+                    if PulseStore.canMarkDoneOnPulse(item.key, state: item.state) {
+                        Divider()
+                        Button { onState("done") } label: { Label("Mark as done on Pulse", systemImage: "checkmark.circle") }
                     }
                 } label: {
                     HStack(spacing: 5) {
@@ -1024,6 +1069,8 @@ struct PulseThreadSheet: View {
     @State private var ask: PulseStateAsk?
     @State private var toast = ""
     @State private var detent: PresentationDetent = .large
+    @State private var doneAsk = false
+    @State private var away = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -1088,10 +1135,57 @@ struct PulseThreadSheet: View {
                 say(s)
                 Task { await load(force: true) }
             }
+            .confirmationDialog("Mark \(open.key) as done?", isPresented: $doneAsk, titleVisibility: .visible) {
+                Button("Mark as done") { resolveTicket() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("It's resolved and closed on Pulse. Your team sees it; nothing goes to the merchant.")
+            }
         }
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.visible)
+        .presentationContentInteraction(.scrolls)
         .task { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            guard away else { return }
+            away = false
+            Task { await load(force: true) }
+        }
+    }
+
+    private func canResolve(_ t: PulseThread) -> Bool { t.ticket && !PulseStates.closed(t.state) }
+
+    private func canDoneOnPulse(_ t: PulseThread) -> Bool {
+        !t.ticket && PulseStore.canMarkDoneOnPulse(t.key, state: t.state.replacingOccurrences(of: " ", with: "_"))
+    }
+
+    private func doneOnPulse(_ t: PulseThread) {
+        away = true
+        PulseStore.shared.markDoneOnPulse(t.key)
+    }
+
+    private func resolveTicket() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        let k = open.key
+        Task { @MainActor in
+            do {
+                try await PulseStore.shared.resolve(ticket: k)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                say("\(k) is done")
+            } catch {
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                say("Couldn't mark \(k) done: " + PulseError.line(error))
+            }
+            await load(force: true)
+        }
+    }
+
+    @ViewBuilder private func doneButton(_ t: PulseThread) -> some View {
+        if canResolve(t) {
+            Button { doneAsk = true } label: { Label("Mark as done", systemImage: "checkmark.circle") }
+        } else if canDoneOnPulse(t) {
+            Button { doneOnPulse(t) } label: { Label("Mark as done on Pulse", systemImage: "checkmark.circle") }
+        }
     }
 
     private func say(_ s: String) {
@@ -1152,6 +1246,7 @@ struct PulseThreadSheet: View {
                     Task { await load(force: true) }
                 }
             }
+            if let t = thread { doneButton(t) }
             Button { UIPasteboard.general.string = open.key } label: { Label("Copy \(open.key)", systemImage: "doc.on.doc") }
             if let u = URL(string: thread?.link ?? "") ?? (open.ticket ? nil : PulseLook.web(open.key)), u.scheme == "https" {
                 Link(destination: u) { Label("Open in Pulse", systemImage: "safari") }
@@ -1196,14 +1291,18 @@ struct PulseThreadSheet: View {
     @ViewBuilder private func stateChip(_ t: PulseThread) -> some View {
         let now = t.state.replacingOccurrences(of: " ", with: "_")
         let chip = fact(PulseLook.stateName(now), PulseLook.stateIcon(now), PulseLook.stateColor(now))
-        if !open.ticket && PulseLook.states.dropLast().contains(now) {
+        if (!open.ticket && PulseLook.states.dropLast().contains(now)) || canResolve(t) {
             Menu {
-                ForEach(["in_progress", "in_review"], id: \.self) { n in
-                    Button { ask = PulseStateAsk(key: t.key, state: n) } label: {
-                        Label(PulseLook.stateName(n), systemImage: n == now ? "checkmark" : PulseLook.stateIcon(n))
+                if !open.ticket {
+                    ForEach(["in_progress", "in_review"], id: \.self) { n in
+                        Button { ask = PulseStateAsk(key: t.key, state: n) } label: {
+                            Label(PulseLook.stateName(n), systemImage: n == now ? "checkmark" : PulseLook.stateIcon(n))
+                        }
+                        .disabled(n == now)
                     }
-                    .disabled(n == now)
+                    Divider()
                 }
+                doneButton(t)
             } label: {
                 HStack(spacing: 3) {
                     chip
@@ -1256,10 +1355,14 @@ struct PulseThreadSheet: View {
                 Text(t.ticket ? "No notes yet." : "No comments yet.").font(.subheadline).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity).padding(.vertical, 20)
             }
-            ForEach(t.notes) { n in
-                bubble(n, t)
-                    .id(n.id)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(PulseThreadSheet.runs(t.notes), id: \.note.id) { r in
+                    bubble(r.note, t, first: r.first)
+                        .padding(.top, r.first ? 12 : 3)
+                        .id(r.note.id)
+                }
             }
+            .padding(.top, -12)
             if t.ticket {
                 Label("Notes here are internal. Nothing from this screen reaches the merchant or the chat.", systemImage: "lock")
                     .font(.caption).foregroundStyle(.secondary)
@@ -1268,7 +1371,26 @@ struct PulseThreadSheet: View {
         }
     }
 
-    private func bubble(_ n: PulseNote, _ t: PulseThread) -> some View {
+    struct Run {
+        var note: PulseNote
+        var first: Bool
+    }
+
+    static func runs(_ notes: [PulseNote]) -> [Run] {
+        var out: [Run] = []
+        var prev: PulseNote?
+        for n in notes {
+            var first = true
+            if let p = prev, p.who == n.who, p.mine == n.mine {
+                if let a = p.at, let b = n.at { first = abs(b.timeIntervalSince(a)) > 1800 } else { first = false }
+            }
+            out.append(Run(note: n, first: first))
+            prev = n
+        }
+        return out
+    }
+
+    private func bubble(_ n: PulseNote, _ t: PulseThread, first: Bool = true) -> some View {
         let hot = n.mid == open.focus
         let parts = PulseInboxText.split(n.text)
         let answer = { () -> Void in
@@ -1276,13 +1398,23 @@ struct PulseThreadSheet: View {
             target = PulseReplyTo(key: t.key, ticket: t.ticket, title: t.title, who: n.who, text: n.text,
                                   mention: inbox.mentions.contains(where: { $0.id == n.mid }) ? n.mid : nil)
         }
+        let fill: Color = n.mine ? look.accent.color.opacity(0.14)
+            : hot ? look.accent.color.opacity(0.10) : Color(uiColor: .secondarySystemBackground)
         return HStack(alignment: .top, spacing: 9) {
-            if n.mine { Spacer(minLength: 44) } else { PulseAvatar(name: n.who, size: 28) }
+            if n.mine {
+                Spacer(minLength: 44)
+            } else if first {
+                PulseAvatar(name: n.who, size: 28)
+            } else {
+                Color.clear.frame(width: 28, height: 1)
+            }
             VStack(alignment: n.mine ? .trailing : .leading, spacing: 4) {
-                HStack(spacing: 5) {
-                    if n.reply { Image(systemName: "arrowshape.turn.up.left").font(.caption2).foregroundStyle(.secondary) }
-                    Text(n.mine ? "You" : n.who).font(.caption.weight(.semibold))
-                    if let at = n.at { Text(PulseInboxText.ago(at)).font(.caption2).foregroundStyle(.secondary) }
+                if first {
+                    HStack(spacing: 5) {
+                        if n.reply { Image(systemName: "arrowshape.turn.up.left").font(.caption2).foregroundStyle(.secondary) }
+                        Text(n.mine ? "You" : n.who).font(.caption.weight(.semibold))
+                        if let at = n.at { Text(PulseInboxText.ago(at)).font(.caption2).foregroundStyle(.secondary) }
+                    }
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     if !parts.quote.isEmpty {
@@ -1300,11 +1432,7 @@ struct PulseThreadSheet: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(n.mine ? look.accent.color.opacity(0.14) : Color(uiColor: .secondarySystemBackground)))
-                .overlay {
-                    if hot { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(look.accent.color, lineWidth: 1.5) }
-                }
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(fill))
             }
             if !n.mine { Spacer(minLength: 28) }
         }
@@ -1313,50 +1441,145 @@ struct PulseThreadSheet: View {
             if !n.mine { Button(action: answer) { Label("Reply", systemImage: "arrowshape.turn.up.left") } }
             Button { UIPasteboard.general.string = PulseInboxText.clean(n.text) } label: { Label("Copy", systemImage: "doc.on.doc") }
         }
-        .modifier(SwipeToReply(on: !n.mine, action: answer))
+        .modifier(PulseDrag(right: n.mine ? nil : answer))
         .accessibilityElement(children: .combine)
         .accessibilityAction(named: "Reply", answer)
     }
 }
 
-private struct SwipeToReply: ViewModifier {
-    var on: Bool
-    var action: () -> Void
+struct PulseDrag: ViewModifier {
+    var right: (() -> Void)?
+    var left: (() -> Void)?
+    var rightIcon = "arrowshape.turn.up.left.fill"
+    var leftIcon = "envelope.open.fill"
     @State private var dx: CGFloat = 0
     @State private var armed = false
 
+    private static let limit: CGFloat = 76
+    private static let fire: CGFloat = 58
+
     @ViewBuilder func body(content: Content) -> some View {
-        if !on {
+        if right == nil && left == nil {
             content
         } else {
             content
                 .offset(x: dx)
-                .background(alignment: .leading) {
-                    Image(systemName: armed ? "arrowshape.turn.up.left.circle.fill" : "arrowshape.turn.up.left.circle")
-                        .font(.title3)
-                        .foregroundStyle(armed ? Look.shared.accent.color : Color.secondary)
-                        .opacity(Double(min(dx / 56, 1)))
-                }
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 16)
-                        .onChanged { v in
-                            let w = v.translation.width
-                            guard w > 0, w > abs(v.translation.height) * 1.5 else { return }
-                            dx = min(w * 0.7, 72)
-                            if dx >= 52 && !armed {
-                                armed = true
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            } else if dx < 52 {
-                                armed = false
-                            }
-                        }
-                        .onEnded { _ in
-                            if armed { action() }
-                            armed = false
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { dx = 0 }
-                        }
-                )
+                .background(alignment: .leading) { cue(rightIcon, dx) }
+                .background(alignment: .trailing) { cue(leftIcon, -dx) }
+                .modifier(PulsePan(right: right != nil, left: left != nil, moved: move, ended: end))
         }
+    }
+
+    private func cue(_ icon: String, _ d: CGFloat) -> some View {
+        let k = Double(min(max(d, 0) / Self.fire, 1))
+        let on = armed && d > 0
+        return Image(systemName: icon)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(on ? Look.shared.accent.color : Color.secondary)
+            .frame(width: 32, height: 32)
+            .background(Circle().fill(Color(uiColor: .tertiarySystemFill)))
+            .scaleEffect(0.6 + 0.4 * k)
+            .opacity(k)
+            .padding(.horizontal, 8)
+            .accessibilityHidden(true)
+    }
+
+    private func move(_ x: CGFloat) {
+        var d: CGFloat = x * 0.62
+        if right == nil { d = min(d, 0) }
+        if left == nil { d = max(d, 0) }
+        d = min(max(d, -Self.limit), Self.limit)
+        dx = d
+        if abs(d) >= Self.fire && !armed {
+            armed = true
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        } else if armed && abs(d) < Self.fire - 8 {
+            armed = false
+        }
+    }
+
+    private func end() {
+        let act: (() -> Void)? = armed ? (dx > 0 ? right : left) : nil
+        armed = false
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { dx = 0 }
+        act?()
+    }
+}
+
+private struct PulsePan: ViewModifier {
+    var right: Bool
+    var left: Bool
+    var moved: (CGFloat) -> Void
+    var ended: () -> Void
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.gesture(PulsePanGesture(right: right, left: left, moved: moved, ended: ended))
+        } else {
+            content.simultaneousGesture(
+                DragGesture(minimumDistance: 18)
+                    .onChanged { v in
+                        let w: CGFloat = v.translation.width
+                        let h: CGFloat = v.translation.height
+                        guard abs(w) > abs(h) * 1.6 else { return }
+                        moved(w)
+                    }
+                    .onEnded { _ in ended() }
+            )
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct PulsePanGesture: UIGestureRecognizerRepresentable {
+    typealias Coordinator = PulsePanLock
+
+    var right: Bool
+    var left: Bool
+    var moved: (CGFloat) -> Void
+    var ended: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> PulsePanLock { PulsePanLock() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let g = UIPanGestureRecognizer()
+        g.maximumNumberOfTouches = 1
+        g.delegate = context.coordinator
+        context.coordinator.right = right
+        context.coordinator.left = left
+        return g
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.right = right
+        context.coordinator.left = left
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        switch recognizer.state {
+        case .began, .changed:
+            moved(recognizer.translation(in: recognizer.view).x)
+        case .ended, .cancelled, .failed:
+            ended()
+        default:
+            break
+        }
+    }
+}
+
+@MainActor
+private final class PulsePanLock: NSObject, UIGestureRecognizerDelegate {
+    var right = true
+    var left = false
+
+    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        guard let p = g as? UIPanGestureRecognizer else { return false }
+        let v: CGPoint = p.velocity(in: p.view)
+        let t: CGPoint = p.translation(in: p.view)
+        let x: CGFloat = abs(v.x) > 1 ? v.x : t.x
+        let y: CGFloat = abs(v.x) > 1 ? v.y : t.y
+        guard abs(x) > abs(y) * 1.6 else { return false }
+        return x > 0 ? right : left
     }
 }
 

@@ -26,21 +26,22 @@ struct PCView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-            if inTab { TopTitle("PC") { powerButton } }
+            if inTab {
+                TopTitle("PC", dot: stateDot, dotLabel: stateWord) { powerButton }
+            }
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if !inTab {
-                        HStack {
+                        HStack(spacing: 10) {
                             Text("Her PC").font(.system(size: 28, weight: .semibold))
+                            if let d = stateDot { Circle().fill(d).frame(width: 9, height: 9).accessibilityLabel(stateWord) }
                             Spacer()
                             powerButton
                         }
                         .padding(.top, 6)
                     }
-                    pageHead("Now")
-                    stateCard
-                    pageHead("Work time")
+                    notesLine
                     workCard.id("day")
                     pageHead(dayTitle)
                     daySection
@@ -87,50 +88,33 @@ struct PCView: View {
 
     private var away: Bool { link.status != nil && !link.on }
 
-    private var stateTint: Color { sleepIn > 0 ? .orange : link.on ? .green : .gray }
+    private var stateDot: Color? {
+        guard link.paired, link.status != nil else { return nil }
+        return sleepIn > 0 ? Color.orange : link.on ? Color.green : Color.gray
+    }
 
-    private var stateCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HealthHead(title: "Her PC", icon: "desktopcomputer", tint: stateTint, when: stateWhen)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(stateWord).font(.system(size: 34, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
-                if sleepIn > 0 {
-                    Text("in \(sleepIn) s").font(.system(size: 17, weight: .semibold)).foregroundStyle(.secondary).monospacedDigit()
-                }
-            }
-            .padding(.top, 20)
+    @ViewBuilder private var notesLine: some View {
+        let lines: [String] = noteLines
+        if !lines.isEmpty || !link.problem.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(stateNotes, id: \.self) { Text($0) }
+                ForEach(lines, id: \.self) { Text($0) }
                 if !link.problem.isEmpty { Text(link.problem).foregroundStyle(.orange) }
             }
             .font(.footnote).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 4)
             .padding(.top, 6)
         }
-        .healthCard()
-        .animation(.easeInOut(duration: 0.25), value: stateWord)
-        .accessibilityElement(children: .combine)
     }
 
-    private var stateWhen: String {
-        guard link.status != nil else { return "" }
-        if link.on { return "Now" }
-        let s = link.stateLine, seen = "away · last seen "
-        return s.hasPrefix(seen) ? "Seen " + s.dropFirst(seen.count) : ""
-    }
-
-    private var stateNotes: [String] {
+    private var noteLines: [String] {
         guard link.paired else { return ["Pair this phone in Setup first."] }
         let v = link.view
         var out: [String] = []
         if sleepIn > 0 {
-            out.append("Tap the power button to keep her on.")
-        } else if link.on {
-            if let t = link.today, isToday(t.day), let f = t.first { out.append("At the keys since \(f) today.") }
-            out.append("The power button puts her to sleep, with 5 s to change your mind.")
-        } else if link.status != nil {
-            if !v.line.isEmpty { out.append(v.line.prefix(1).uppercased() + v.line.dropFirst()) }
-            else if v.button { out.append("The power button wakes her through the desk phone.") }
+            out.append("Going to sleep in \(sleepIn) s. Tap the power button to keep her on.")
+        } else if !link.on, link.status != nil, !v.line.isEmpty {
+            out.append(v.line.prefix(1).uppercased() + v.line.dropFirst())
         }
         out += [v.note, link.sleepNote, link.waitLine].filter { !$0.isEmpty }
         return out
@@ -458,10 +442,26 @@ struct PCView: View {
     }
 
     @ViewBuilder private func dayCards(_ t: Today) -> some View {
-        screenCard(t)
+        statsLink { screenCard(t) }
         if t.hours != nil {
-            keysCard(t)
-            if let hours = t.hours, hours.count == 24 { hoursCard(t, hours) }
+            statsLink { keysCard(t) }
+            if let hours = t.hours, hours.count == 24 { statsLink { hoursCard(t, hours) } }
+        }
+    }
+
+    private func statsLink<C: View>(@ViewBuilder _ card: () -> C) -> some View {
+        NavigationLink {
+            PCStatsView(days: statDays, focus: day.isEmpty ? Self.ymd(Date()) : day)
+        } label: {
+            card().contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var statDays: [Today] {
+        Self.lastDays().compactMap { d in
+            let (pc, laps) = parts(d)
+            return Today.joined(pc, laps.filter { $0.active > 0 })
         }
     }
 
@@ -482,7 +482,7 @@ struct PCView: View {
         let parts = slices(t)
         let span: String = t.first.flatMap { f in t.last.map { f + " – " + $0 } } ?? ""
         return VStack(alignment: .leading, spacing: 0) {
-            HealthHead(title: "Screen time", icon: "hourglass", tint: PCLook.screen, when: span)
+            HealthHead(title: "Screen time", icon: "hourglass", tint: PCLook.screen, when: span, opens: true)
             bigSpan(t.active).padding(.top, 20)
             Text(dayLaptops.isEmpty ? "At the keys on her PC." : split)
                 .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
@@ -545,7 +545,7 @@ struct PCView: View {
 
     private func keysCard(_ t: Today) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HealthHead(title: "At the keys", icon: "keyboard", tint: PCLook.keys)
+            HealthHead(title: "At the keys", icon: "keyboard", tint: PCLook.keys, opens: true)
             HStack(spacing: 0) {
                 smallStat("Active", Today.span(t.active), Color.primary.opacity(0.78))
                 smallStat("Idle", Today.span(t.away), Color.gray.opacity(0.4))
@@ -557,61 +557,18 @@ struct PCView: View {
     }
 
     private func hoursCard(_ t: Today, _ hours: [Today.Hour]) -> some View {
-        let slots: [DialHour] = Self.dial(hours)
-        return VStack(alignment: .leading, spacing: 12) {
-            HealthHead(title: "By the hour", icon: "clock.fill", tint: PCLook.busy, when: t.busySpans.isEmpty ? "" : "Busy " + t.busySpans)
-            HStack(alignment: .center, spacing: 16) {
-                DayDial(hours: slots, now: nowHour(t), color: PCLook.busy)
-                    .frame(width: 124, height: 124)
-                VStack(alignment: .leading, spacing: 8) {
-                    dialKey("Busy", Self.count(slots, .busy), PCLook.busy)
-                    dialKey("At the keys", Self.count(slots, .active), Color.primary.opacity(0.78))
-                    dialKey("Idle", Self.count(slots, .idle), Color.gray.opacity(0.4))
-                    dialKey("Off", Self.count(slots, .off), Color.primary.opacity(0.1))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .accessibilityElement(children: .combine)
-            distribution(hours)
-            Text(t.busySpans.isEmpty ? "No busy hour yet: busy is an hour with 50 minutes or more at the keys."
-                 : "Busy: an hour with 50 minutes or more at the keys. Idle: no key or mouse for a while, or locked.")
+        VStack(alignment: .leading, spacing: 0) {
+            HealthHead(title: "By the hour", icon: "clock.fill", tint: PCLook.busy, opens: true)
+            Text(PCStats.peakLine(hours, first: t.first, last: t.last))
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
+            distribution(hours).padding(.top, 12)
+            Text("Busy: an hour with 50 minutes or more at the keys. Idle: no key or mouse for a while, or locked.")
                 .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
         }
         .healthCard()
-    }
-
-    private static func dial(_ hours: [Today.Hour]) -> [DialHour] {
-        var out: [DialHour] = Array(repeating: DialHour(), count: 24)
-        for h in hours where h.hour >= 0 && h.hour < 24 {
-            let share: Double = min(1, max(0, h.active / 3600))
-            if h.busy {
-                out[h.hour] = DialHour(kind: .busy, share: 1)
-            } else if h.active >= 60 && h.active >= h.idle {
-                out[h.hour] = DialHour(kind: .active, share: share)
-            } else if h.idle >= 60 || h.active >= 60 {
-                out[h.hour] = DialHour(kind: .idle, share: share)
-            }
-        }
-        return out
-    }
-
-    private static func count(_ slots: [DialHour], _ kind: DialHour.Kind) -> Int {
-        slots.filter { $0.kind == kind }.count
-    }
-
-    private func nowHour(_ t: Today) -> Double? {
-        guard day.isEmpty, isToday(t.day) else { return nil }
-        let c = Calendar.current.dateComponents([.hour, .minute], from: Date())
-        return Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60
-    }
-
-    private func dialKey(_ name: String, _ hours: Int, _ tint: Color) -> some View {
-        HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 3, style: .continuous).fill(tint).frame(width: 10, height: 10)
-            Text(name).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-            Spacer(minLength: 6)
-            Text("\(hours) h").font(.footnote.weight(.semibold)).monospacedDigit()
-        }
     }
 
     private func distribution(_ hours: [Today.Hour]) -> some View {

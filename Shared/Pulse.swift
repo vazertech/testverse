@@ -247,6 +247,24 @@ struct PulseItem: Codable, Equatable, Hashable {
     var hot: Bool { priority == "urgent" || priority == "high" }
 }
 
+enum PulseStates {
+    static func norm(_ s: String) -> String {
+        s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().replacingOccurrences(of: " ", with: "_")
+    }
+
+    static func closed(_ s: String) -> Bool {
+        let n = norm(s)
+        let shut: Set<String> = ["done", "closed", "complete", "completed", "resolved", "merged", "shipped", "released",
+                                 "archived", "duplicate", "wont_fix", "won't_fix", "won’t_fix"]
+        return shut.contains(n) || n.hasPrefix("cancel")
+    }
+
+    static func review(_ s: String) -> Bool { norm(s).contains("review") }
+    static func progress(_ s: String) -> Bool { norm(s).contains("progress") }
+
+    static func open(_ s: String) -> Bool { !closed(s) && !review(s) }
+}
+
 struct PulsePerson: Codable, Equatable, Hashable {
     var name: String
     var role = ""

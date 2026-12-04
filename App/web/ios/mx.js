@@ -616,30 +616,123 @@
       + `${PIN}<b>${esc(main)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}${IC.chev}</button>`;
   }
 
-  function statsHTML() {
-    const m = M(), G = D.game, days = D.days || [];
-    const t = days.find(r => r.day === today()) || {}, steps = Number(t.steps) || 0;
-    const back = i => { const d = new Date(); d.setDate(d.getDate() - i); return ymd(d); };
-    const last7 = [6, 5, 4, 3, 2, 1, 0].map(i => { const r = days.find(x => x.day === back(i)); return r ? Number(r.steps) || 0 : 0; });
-    const top = Math.max(10000, ...last7);
-    const mini = last7.map((v, i) => `<i class="${i === 6 ? "now" : ""}${v >= 10000 ? " hit" : ""}" style="height:${Math.max(v ? 14 : 8, (v / top) * 100).toFixed(0)}%"></i>`).join("");
-    const jdays = ((D.journal && D.journal.days) || []).map(d => d.day);
-    let jstreak = 0;
-    for (let d = new Date(); ; d.setDate(d.getDate() - 1)) { if (jdays.includes(ymd(d))) jstreak++; else if (ymd(d) !== today()) break; if (jstreak > 365) break; }
-    const wk = [6, 5, 4, 3, 2, 1, 0].map(i => (jdays.includes(back(i)) ? "d" : ""));
-    const tile = (go, attr, label, icon, num, foot, vis) => `<button type="button" class="mx-stat" ${attr}="${go}">`
-      + `<span class="mx-sl">${icon}<span>${esc(label)}</span></span><span class="mx-sn">${num}</span><span class="mx-sviz">${vis}</span><span class="mx-sf">${esc(foot)}</span></button>`;
-    const bar = (f, cls = "") => `<span class="mx-bar mx-sv${cls}" aria-hidden="true"><i style="width:${(clamp(Number(f) || 0, 0, 1) * 100).toFixed(1)}%"></i></span>`;
-    return `<section class="mx-stats" data-mx="ystats" aria-label="Key stats">`
-      + (m.month != null ? tile("money", "data-mxopen", "Spent · " + String(m.month || "").slice(0, 3), SV('<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/>'),
-        rs(m.spent), m.budget > 0 ? `of ${rs(m.budget)} budget` : plural(m.count || 0, "payment"),
-        bar(m.budget > 0 ? m.spent / m.budget : 0, m.budget > 0 && m.spent > m.budget ? " over" : "")) : "")
-      + tile("health", "data-mxgo", "Steps today", IC.steps, steps ? fmt(steps) : "0", steps >= 10000 ? "10K done" : fmt(10000 - steps) + " to 10K",
-        `<span class="mx-mini mx-sv" aria-hidden="true">${mini}</span>`)
-      + tile("gym", "data-mxgo", "Moo gym", IC.dumbbell, `${G.level}<small>level</small>`, `${fmt(G.xp)} of ${fmt(G.need)} XP`, bar(G.pct))
-      + tile("journal", "data-mxgo", "Journal", IC.book, `${jstreak}<small>${jstreak === 1 ? "day" : "days"}</small>`, jstreak ? "in a row" : "Write a line today",
-        `<span class="mx-wk7 mx-sv" aria-hidden="true">${wk.map(c => `<i class="${c}"></i>`).join("")}</span>`)
-      + `</section>`;
+  const TOT = { i: 0, hold: 0, J: null, jSeen: null, job: null, failAt: 0 };
+  const NT = () => window.__mooTotals || store.get("mx.tot.n", null) || {};
+  const jLedger = () => (TOT.J = TOT.J || store.get("mx.tot.j", {}) || {});
+  function jTake(days, into) {
+    (days || []).forEach(d => {
+      if (!d || !d.day) return;
+      const es = (d.entries || []).filter(e => e && e.kind !== "pc");
+      if (es.length) into[d.day] = [es.length, es.some(e => e.kind === "gym") ? 1 : 0]; else delete into[d.day];
+    });
+    return into;
+  }
+  function recount() {
+    if (TOT.job || Date.now() - store.get("mx.tot.jat", 0) < 6 * 3600e3 || Date.now() - TOT.failAt < 300e3) return;
+    TOT.job = (async () => {
+      const got = {};
+      let before = "", complete = false, newest = "";
+      for (let n = 0; n < 60; n++) {
+        const r = await fetch("/api/journal?n=60" + (before ? "&before=" + encodeURIComponent(before) : ""), { credentials: "same-origin" });
+        if (!r.ok || r.headers.get("X-Moo-Kept")) throw new Error("away");
+        const x = (await r.json()) || {};
+        const days = Array.isArray(x.days) ? x.days : [];
+        if (!newest && days[0]) newest = days[0].day;
+        jTake(days, got);
+        if (!x.more || !x.next) { complete = true; break; }
+        before = x.next;
+      }
+      const old = jLedger();
+      let fresh = got;
+      if (complete) Object.keys(old).forEach(k => { if (newest && k > newest) fresh[k] = old[k]; });
+      else fresh = Object.assign({}, old, got);
+      if (D.journal) jTake(D.journal.days, fresh);
+      TOT.J = fresh;
+      store.set("mx.tot.j", fresh);
+      store.set("mx.tot.jat", Date.now());
+    })().catch(() => { TOT.failAt = Date.now(); }).then(() => { TOT.job = null; soon(); });
+  }
+  function gymDays() {
+    const s = new Set(), J = jLedger();
+    Object.keys(J).forEach(k => { if (J[k] && J[k][1]) s.add(k); });
+    (D.days || []).forEach(r => { if (r && r.day && r.workout === "done") s.add(r.day); });
+    (NT().gym || []).forEach(d => { if (typeof d === "string") s.add(d); });
+    return [...s].sort();
+  }
+  const MON = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+  const longDay = s => { const d = dayOf(s); return d ? `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}` : ""; };
+  const monday0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; };
+  const weekBack = (s, mon) => { const t = dayOf(s); if (!t) return -1; const back = Math.round((mon - t) / 864e5); return back <= 0 ? 0 : Math.ceil(back / 7); };
+  function weeks12(byDay) {
+    const mon = monday0(), out = Array(12).fill(0);
+    Object.keys(byDay).forEach(k => { const w = weekBack(k, mon); if (w >= 0 && w < 12) out[11 - w] += Number(byDay[k]) || 0; });
+    return out;
+  }
+  function monthRow() {
+    const mon = monday0(), out = [];
+    let prev = -1;
+    for (let i = 0; i < 12; i++) {
+      const th = new Date(mon); th.setDate(mon.getDate() - (11 - i) * 7 + 3);
+      out.push(th.getMonth() !== prev ? MON[th.getMonth()] : "");
+      prev = th.getMonth();
+    }
+    return `<span class="mx-tm" aria-hidden="true">${out.map(t => `<span>${esc(t)}</span>`).join("")}</span>`;
+  }
+  function bars12(vals) {
+    const top = Math.max(0, ...vals);
+    return `<span class="mx-tb" aria-hidden="true">${vals.map((v, i) => `<i class="${i === 11 ? "now" : ""}" style="height:${top > 0 && v > 0 ? Math.max(8, (v / top) * 100).toFixed(0) : 0}%"></i>`).join("")}</span>`;
+  }
+  function gymCal(set) {
+    const start = monday0(), now = today(), cells = [];
+    start.setDate(start.getDate() - 77);
+    for (let i = 0; i < 84; i++) { const d = new Date(start); d.setDate(start.getDate() + i); const k = ymd(d); cells.push(k > now ? "f" : set.has(k) ? "d" : ""); }
+    return `<span class="mx-tg" aria-hidden="true">${cells.map(c => `<i class="${c}"></i>`).join("")}</span>`;
+  }
+  const totCard = (attr, go, icon, label, since, num, vis, foot, aria) => `<button type="button" class="mx-tc" ${attr}="${go}" aria-label="${esc(aria)}">`
+    + `<span class="mx-th"><span class="mx-ti">${icon}</span><span class="mx-tl">${esc(label)}</span><span class="mx-ts">${esc(since)}</span></span>`
+    + `<span class="mx-tn">${num}</span><span class="mx-tv">${vis}</span><span class="mx-tf">${esc(foot)}</span></button>`;
+  function totalsHTML() {
+    const N = NT(), J = jLedger(), mon = monday0();
+    const gd = gymDays(), gs = new Set(gd);
+    const gWeek = gd.filter(d => weekBack(d, mon) === 0).length, g12 = gd.filter(d => { const w = weekBack(d, mon); return w >= 0 && w < 12; }).length;
+    const gSince = gd.length ? "Since " + longDay(gd[0]) : "Nothing yet";
+    const P = N.pulse || null, done = P && typeof P.done === "number" ? P.done : null, open = P && typeof P.open === "number" ? P.open : null;
+    const pOff = !!P && P.key === false;
+    const pNum = pOff || done == null ? "–" : `${fmt(done)}<small>done</small>`;
+    const pf = done != null && open != null && done + open > 0 ? done / (done + open) : 0;
+    const pFoot = pOff ? "Connect Pulse in Setup" : done == null ? "Counting…" : open == null ? "Assigned to you and done"
+      : `${fmt(open)} still open · ${Math.round(pf * 100)}% of yours done`;
+    const jd = Object.keys(J).filter(k => J[k] && J[k][0] > 0).sort(), jw = {};
+    let jn = 0;
+    jd.forEach(k => { jn += J[k][0]; jw[k] = J[k][0]; });
+    const S = N.screen || {}, sec = Number(S.sec) || 0, sdays = Number(S.days) || 0;
+    const sNum = sec >= 36000 ? `${fmt(sec / 3600)}<small>h</small>` : hmBig(sec);
+    const sw = weeks12(S.recent || {});
+    const cards = [
+      totCard("data-mxopen", "gym", IC.dumbbell, "Days at the gym", gSince, `${fmt(gd.length)}<small>${gd.length === 1 ? "day" : "days"}</small>`,
+        gymCal(gs) + monthRow(), gd.length ? `${fmt(gWeek)} this week · ${fmt(g12)} in 12 weeks` : "Each workout counts here", `${plural(gd.length, "day")} at the gym. ${gSince}`),
+      totCard("data-mxopen", "pulse/work", IC.cal, "Work items done", pOff ? "Pulse" : "All time in Pulse", pNum,
+        `<span class="mx-ticks" style="--f:${pf.toFixed(3)}"></span>`, pFoot, pOff || done == null ? "Work items done: " + pFoot : `${fmt(done)} work items done in Pulse`),
+      totCard("data-mxgo", "journal", IC.book, "Journal events", jd.length ? "Since " + longDay(jd[0]) : "Nothing yet",
+        `${fmt(jn)}<small>${jn === 1 ? "event" : "events"}</small>`, bars12(weeks12(jw)) + monthRow(),
+        jd.length ? `Written on ${plural(jd.length, "day")}` : "Each thing you log counts here", `${plural(jn, "journal event")}`),
+      totCard("data-mxopen", "pc", PCI, "Screen time", S.since ? "Since " + longDay(S.since) : "Nothing yet", sNum, bars12(sw) + monthRow(),
+        sdays ? `About ${hm(sec / sdays)} a day · PC and laptop` : "Her PC and your laptop, at the keys", `${hm(sec)} of screen time`)
+    ];
+    return `<section class="mx-tot" data-mx="ystats" aria-label="All-time totals">`
+      + `<div class="mx-totr">${cards.join("")}</div>`
+      + `<div class="mx-dots">${cards.map((_, i) => `<button type="button" data-mxdot="${i}" aria-label="Card ${i + 1} of ${cards.length}"></button>`).join("")}</div></section>`;
+  }
+  const railStep = r => (r.children.length > 1 ? r.children[1].offsetLeft - r.children[0].offsetLeft : r.clientWidth) || 1;
+  const railDots = (r, i) => { if (r.parentElement) $$(".mx-dots button", r.parentElement).forEach((d, k) => d.classList.toggle("on", k === i)); };
+  function railSync(r) {
+    TOT.i = clamp(Math.round(r.scrollLeft / railStep(r)), 0, Math.max(0, r.children.length - 1));
+    railDots(r, TOT.i);
+  }
+  function railGo(r, i, smooth) {
+    TOT.i = i;
+    r.scrollTo({ left: i * railStep(r), behavior: smooth ? "smooth" : "auto" });
+    railDots(r, i);
   }
 
   function pcCard() {
@@ -665,11 +758,180 @@
       + (foot ? `<span class="mx-pcf">${esc(foot)}</span>` : "") + `</button>`;
   }
 
+  const QK = "mx.quote";
+  const QS = { on: false, draft: "", was: "", busy: false, tryAt: 0, shown: "", shownAt: 0 };
+  const say = t => { try { if (typeof toast === "function") toast(t); } catch (_) {} };
+  const qcall = (method, url, body) => fetch(url, { method, credentials: "same-origin",
+    headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined })
+    .then(async r => {
+      if (r.ok) return r.json().catch(() => ({}));
+      const t = await r.text().catch(() => "");
+      let why = t;
+      try { why = JSON.parse(t).detail || t; } catch (_) {}
+      throw Object.assign(new Error(String(why || r.status)), { status: r.status });
+    });
+  const qText = p => (p.classList.contains("dim") && !p.dataset.mxq ? "" : p.textContent.trim().replace(/^“/, "").replace(/”$/, "").trim());
+  const grow = ta => { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; };
+  function quoteField(p, focus) {
+    p.classList.add("mx-qhide");
+    const ta = document.createElement("textarea");
+    ta.className = "mx-qed";
+    ta.dataset.mx = "qed";
+    ta.rows = 1;
+    ta.maxLength = 300;
+    ta.setAttribute("enterkeyhint", "done");
+    ta.setAttribute("aria-label", "Your quote");
+    ta.placeholder = "A quote that drives you";
+    ta.value = QS.draft;
+    p.insertAdjacentElement("afterend", ta);
+    grow(ta);
+    if (focus) { ta.focus(); const n = ta.value.length; try { ta.setSelectionRange(n, n); } catch (_) {} }
+  }
+  function quoteOpen(p) {
+    QS.on = true;
+    QS.was = qText(p);
+    QS.draft = QS.was;
+    post({ vibrate: 8 });
+    quoteField(p, true);
+  }
+  function quoteClose() {
+    QS.on = false;
+    const ta = $('#uiPage [data-mx="qed"]');
+    if (ta) ta.remove();
+    const p = $("#uiPage .v2-you .v2-quote");
+    if (p) p.classList.remove("mx-qhide");
+  }
+  function quoteSave() {
+    const ta = $('#uiPage [data-mx="qed"]');
+    const text = String(ta ? ta.value : QS.draft).replace(/\s+/g, " ").trim().slice(0, 300);
+    const was = QS.was;
+    quoteClose();
+    if (!text || text === was) return;
+    const pend = store.get(QK, null);
+    const job = { text, was: pend && typeof pend.was === "string" ? pend.was : was, at: Date.now() };
+    QS.shown = text;
+    QS.shownAt = Date.now();
+    post({ vibrate: 8 });
+    if (job.text === job.was) { store.set(QK, null); soon(); return; }
+    store.set(QK, job);
+    soon();
+    quoteSend(job, true);
+  }
+  async function quoteSend(job, direct) {
+    if (QS.busy) return;
+    QS.busy = true;
+    let ok = false, away = false;
+    const drop = id => qcall("POST", `/api/you/quotes/${encodeURIComponent(id)}/drop`);
+    try {
+      const list = ((await qcall("GET", "/api/you/quotes")) || {}).quotes || [];
+      const old = job.was ? list.find(q => q.text === job.was) : null;
+      const has = list.find(q => q.text === job.text), top = list.filter(q => q !== old)[0];
+      let gone = false;
+      if (has && has !== top) await drop(has.id);
+      if (!has || has !== top) {
+        try { await qcall("POST", "/api/you/quotes", { text: job.text }); }
+        catch (e) {
+          if (e.status !== 400 || !old) throw e;
+          await drop(old.id);
+          gone = true;
+          await qcall("POST", "/api/you/quotes", { text: job.text });
+        }
+      }
+      if (old && !gone) await drop(old.id).catch(e => { if (e.status !== 404) throw e; });
+      ok = true;
+      const cur = store.get(QK, null);
+      if (cur && cur.at === job.at) store.set(QK, null);
+      else if (cur && cur.was === job.was) { cur.was = job.text; store.set(QK, cur); }
+      QS.shown = job.text;
+      QS.shownAt = Date.now();
+      QS.tryAt = 0;
+    } catch (e) {
+      away = !e || !e.status || e.status === 502 || e.status === 503 || e.status === 504;
+      if (away) {
+        QS.tryAt = Date.now() + 60000;
+        if (direct) say("Kept on this phone. It goes to Moo when she's back.");
+      } else {
+        const cur = store.get(QK, null);
+        if (cur && cur.at === job.at) store.set(QK, null);
+        QS.shown = "";
+        say("Couldn't change the quote: " + (e.message || "try again"));
+      }
+    }
+    QS.busy = false;
+    const page = document.getElementById("uiPage"), next = store.get(QK, null);
+    if (next && next.at !== job.at && !away) { setTimeout(() => quoteSend(next, true), 0); return; }
+    if (ok && !QS.on && (direct || (page && page.scrollTop < 40)) && window.MooUI && MooUI.route) { try { MooUI.route(); } catch (_) {} }
+    soon();
+  }
+  function quoteFix(page) {
+    const p = $(".v2-you .v2-quote", page);
+    if (!p) return;
+    if (!p.hasAttribute("role")) { p.setAttribute("role", "button"); p.tabIndex = 0; }
+    const pend = store.get(QK, null);
+    if (QS.shown && !pend && Date.now() - QS.shownAt > 600000) QS.shown = "";
+    const want = (pend && pend.text) || QS.shown;
+    if (want) {
+      const shows = p.textContent === "“" + want + "”";
+      if (shows && !p.dataset.mxq && !pend) QS.shown = "";
+      else if (!shows) { p.textContent = "“" + want + "”"; p.classList.remove("dim"); p.dataset.mxq = "1"; }
+    }
+    if (QS.on && !$('[data-mx="qed"]', page)) quoteField(p, true);
+    if (pend && !QS.busy && Date.now() >= QS.tryAt) quoteSend(pend, false);
+  }
+  document.addEventListener("click", e => {
+    const p = e.target.closest && e.target.closest("#uiPage .v2-you .v2-quote");
+    if (!p || QS.on) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    quoteOpen(p);
+  }, true);
+  document.addEventListener("input", e => {
+    const t = e.target;
+    if (t && t.matches && t.matches(".mx-qed")) { QS.draft = t.value; grow(t); }
+  }, true);
+  window.addEventListener("keydown", e => {
+    const t = e.target;
+    if (!t || !t.matches || !t.matches(".mx-qed")) return;
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.stopPropagation(); t.blur(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); quoteClose(); }
+  }, true);
+  document.addEventListener("focusout", e => {
+    const t = e.target;
+    if (!t || !t.matches || !t.matches(".mx-qed")) return;
+    setTimeout(() => { if (QS.on && t.isConnected) quoteSave(); }, 0);
+  }, true);
+
+  const lessMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (_) { return false; } };
+  setInterval(() => {
+    const r = $("#uiPage .mx-totr");
+    if (!r || document.hidden || QS.on || Date.now() < TOT.hold || lessMotion() || r.children.length < 2) return;
+    const b = r.getBoundingClientRect();
+    if (!b.width || b.bottom < 0 || b.top > innerHeight) return;
+    railGo(r, (Math.round(r.scrollLeft / railStep(r)) + 1) % r.children.length, true);
+  }, 5000);
+  document.addEventListener("touchstart", e => { if (e.target.closest && e.target.closest(".mx-tot")) TOT.hold = Date.now() + 9000; }, { passive: true, capture: true });
+  document.addEventListener("scroll", e => { const r = e.target; if (r && r.classList && r.classList.contains("mx-totr")) railSync(r); }, true);
+  document.addEventListener("click", e => {
+    const d = e.target.closest && e.target.closest("[data-mxdot]");
+    if (!d) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const r = d.closest(".mx-tot") && $(".mx-totr", d.closest(".mx-tot"));
+    if (!r) return;
+    TOT.hold = Date.now() + 9000;
+    railGo(r, Number(d.dataset.mxdot) || 0, !lessMotion());
+  }, true);
+
   function youPage(page) {
     const head = $(".v2-you", page);
-    if (!head || !$("#uiQuote", page)) return;
+    if (!head || !$("#uiQuote", page)) { if (QS.on) quoteSave(); return; }
+    quoteFix(page);
     put($(".v2-quote", head) || head.lastElementChild, "afterend", "here", hereHTML());
-    put(head, "afterend", "ystats", statsHTML());
+    if (D.journal && D.journal !== TOT.jSeen) { TOT.jSeen = D.journal; store.set("mx.tot.j", jTake(D.journal.days, jLedger())); }
+    put(head, "afterend", "ystats", totalsHTML());
+    const rail = $(".mx-totr", page);
+    if (rail && !rail.__mx) { rail.__mx = true; railGo(rail, Math.min(TOT.i, rail.children.length - 1), false); }
+    recount();
     put($('[data-mx="ystats"]', page) || head, "afterend", "ypc", pcCard());
     put($('[data-mx="ypc"]', page), "afterend", "ytools",
       `<div class="v2-group" data-mx="ytools"><button type="button" class="v2-item" data-mxtool="">${IC.tools}<span><b>Tools</b><small>Timers, converters, compass, scanner, weather: they work without her PC</small></span>${IC.chev}</button>`
@@ -721,6 +983,10 @@
     }).observe(page, { childList: true, subtree: true });
     load().then(soon);
     addEventListener("moo:money", soon);
+    addEventListener("moo:totals", () => {
+      if (window.__mooTotals) store.set("mx.tot.n", window.__mooTotals);
+      soon();
+    });
     addEventListener("moo:deadlines", soon);
     addEventListener("moo:goal", soon);
     addEventListener("moo:gym", soon);

@@ -539,13 +539,13 @@ struct StatsView: View {
     private var workLine: String {
         guard let w = b.work else { return PulseKey.ready ? "Work items: open Moo once" : "No Pulse key" }
         let n = w.open == 0 ? "No work items open" : w.open == 1 ? "1 work item open" : "\(w.open) work items open"
-        return w.progress > 0 ? n + " · \(w.progress) in progress" : n
+        if w.progress > 0 { return n + " · \(w.progress) in progress" }
+        return w.review > 0 ? n + " · \(w.review) in review" : n
     }
 
     private var circular: some View {
         let w = b.work
         let parts: [RingPart] = w.map { [RingPart(value: Double($0.progress), color: Color.primary),
-                                         RingPart(value: Double($0.review), color: Color.primary.opacity(0.6)),
                                          RingPart(value: Double($0.other), color: Color.primary.opacity(0.32))] } ?? []
         return Donut(parts: parts, total: Double(w?.open ?? 0), line: 5) {
             VStack(spacing: -2) {
@@ -556,7 +556,7 @@ struct StatsView: View {
         }
         .widgetAccentable()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(w.map { "\($0.open) work items open, \($0.progress) in progress, \($0.review) in review" } ?? "Work items")
+        .accessibilityLabel(w.map { "\($0.open) work items open, \($0.progress) in progress, \($0.review) more in review" } ?? "Work items")
         .widgetURL(route("pulse/work"))
     }
 

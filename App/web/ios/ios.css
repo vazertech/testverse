@@ -629,9 +629,14 @@ html.v2.ios-app #chatList[data-f="archived"]:not(:has(> li.ios-arch))::after {
   content: "Drag a chat to the left to archive it."; display: block; padding: 48px 24px; text-align: center;
   color: var(--muted, #8e8e93); font: 400 15px/1.4 var(--sans); }
 html.v2.ios-app #chatList > li.ios-sw { position: relative; overflow: hidden; }
-html.v2.ios-app #chatList > li.ios-sw > :not(.ios-swact) { transform: translateX(var(--sw, 0px)); }
-html.v2.ios-app #chatList > li.ios-swanim > :not(.ios-swact) { transition: transform .22s ease; }
-html.v2.ios-app #chatList > li.ios-swanim > .ios-swact { transition: width .22s ease; }
+html.v2.ios-app #chatList > li.ios-sw > :not(.ios-swact):not(.ios-swpin) { transform: translateX(var(--sw, 0px)); }
+html.v2.ios-app #chatList > li.ios-swanim > :not(.ios-swact):not(.ios-swpin) { transition: transform .22s ease; }
+html.v2.ios-app #chatList > li.ios-swanim > .ios-swact, html.v2.ios-app #chatList > li.ios-swanim > .ios-swpin { transition: width .22s ease; }
+
+html.v2.ios-app .ios-swpin { position: absolute; top: 0; left: 0; bottom: 0; width: var(--swp, 0px); min-width: 0; padding: 0;
+  border: 0; border-radius: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; background: var(--accent, #34c759); color: #fff; font: 600 12px/1 var(--sans); white-space: nowrap; -webkit-tap-highlight-color: transparent; }
+html.v2.ios-app .ios-swpin svg { flex: none; }
 html.v2.ios-app .ios-swact { position: absolute; top: 0; right: 0; bottom: 0; width: var(--swa, 0px); min-width: 0; padding: 0;
   border: 0; border-radius: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 4px; background: #8e8e93; color: #fff; font: 600 12px/1 var(--sans); white-space: nowrap; -webkit-tap-highlight-color: transparent; }

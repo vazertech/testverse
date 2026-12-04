@@ -106,6 +106,7 @@
       search.after(c);
     }
     archMark(list);
+    pinMark(list);
     const q = !!String((document.getElementById("search") || {}).value || "").trim();
     if (list.classList.contains("ios-q") !== q) list.classList.toggle("ios-q", q);
     const L = s => list.querySelectorAll(s + ":not(.ios-arch)").length;
@@ -145,33 +146,108 @@
     }
     return dispatch0(ev);
   };
-  const ACT = 88, SW = { li: null, x: 0, y: 0, dx: 0, base: 0, on: false, open: null, eat: false };
+  const PNK = "ios.pins";
+  const pins = (() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(PNK) || "{}") || {};
+      return { on: Array.isArray(v.on) ? v.on.map(String) : [], off: new Set(Array.isArray(v.off) ? v.off.map(String) : []) };
+    } catch (_) { return { on: [], off: new Set() }; }
+  })();
+  function pinSet(id, on) {
+    pins.on = pins.on.filter(x => x !== id);
+    if (on) { pins.on.unshift(id); pins.off.delete(id); } else pins.off.add(id);
+    try { localStorage.setItem(PNK, JSON.stringify({ on: pins.on, off: [...pins.off] })); } catch (_) {}
+  }
+  function pinOf(li) {
+    if (li.dataset.pin0 === undefined) li.dataset.pin0 = li.classList.contains("pinned") ? "1" : "0";
+    const id = li.dataset.id;
+    return pins.on.includes(id) || (li.dataset.pin0 === "1" && !pins.off.has(id));
+  }
+  const pinRank = li => { const r = pins.on.indexOf(li.dataset.id); return r < 0 ? 1e6 : r; };
+  function pinRows(rows) {
+    rows.forEach(li => {
+      if (!li.dataset || !li.dataset.id) return;
+      const on = pinOf(li);
+      if (li.classList.contains("pinned") !== on) li.classList.toggle("pinned", on);
+      const l2 = li.querySelector(".v2-l2");
+      let p = li.querySelector(".v2-pin");
+      if (on && !p && l2) {
+        p = document.createElement("span");
+        p.className = "v2-pin";
+        p.setAttribute("aria-hidden", "true");
+        p.innerHTML = I.pin;
+        l2.insertBefore(p, l2.querySelector(".v2-pill"));
+      }
+      if (!on && p) p.remove();
+    });
+  }
+  window.iosPinMark = pinRows;
+  window.iosPinRank = pinRank;
+  function pinMark(list) {
+    const rows = Array.from(list.querySelectorAll(":scope > li.v2-row[data-id]"));
+    if (!rows.length) return;
+    pinRows(rows);
+    const top = rows.filter(li => li.classList.contains("pinned")).sort((a, b) => pinRank(a) - pinRank(b));
+    const want = top.concat(rows.filter(li => !li.classList.contains("pinned")));
+    if (want.every((li, k) => rows[k] === li)) return;
+    const after = rows[rows.length - 1].nextSibling;
+    want.forEach(li => list.insertBefore(li, after));
+  }
+  function pinDo(li) {
+    const on = !li.classList.contains("pinned");
+    pinSet(li.dataset.id, on);
+    post({ vibrate: 12 });
+    swClear(li);
+    if (li.parentElement) pinMark(li.parentElement);
+    if (typeof window.toast === "function") window.toast(on ? "Pinned" : "Unpinned");
+    soon();
+  }
+  const PIN_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    + '<path d="M9 3.5h6l-1 6 3.5 3.5v1.5h-11V13L10 9.5z"/><path d="M12 14.5V21"/></svg>';
+  const UNPIN_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    + '<path d="M9 3.5h6l-1 6 3.5 3.5v1.5h-11V13L10 9.5z"/><path d="M12 14.5V21M4 4l16 16"/></svg>';
+
+  const ACT = 88, SW = { li: null, x: 0, y: 0, dx: 0, base: 0, on: false, open: null, openX: 0, eat: false };
   const ARCH_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
     + '<rect x="3.5" y="4.5" width="17" height="4.5" rx="1.5"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/></svg>';
   function swAt(li, x, anim) {
     li.classList.toggle("ios-swanim", !!anim);
     li.style.setProperty("--sw", x + "px");
-    li.style.setProperty("--swa", -x + "px");
+    li.style.setProperty("--swa", Math.max(0, -x) + "px");
+    li.style.setProperty("--swp", Math.max(0, x) + "px");
   }
-  function swPrep(li) {
-    li.classList.add("ios-sw");
-    let a = li.querySelector(":scope > .ios-swact");
+  function swBtn(li, cls, fn) {
+    let a = li.querySelector(":scope > ." + cls);
     if (!a) {
       a = document.createElement("button");
       a.type = "button";
-      a.className = "ios-swact";
-      a.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); swDo(li); });
+      a.className = cls;
+      a.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); fn(li); });
       li.appendChild(a);
     }
+    return a;
+  }
+  function swPrep(li) {
+    li.classList.add("ios-sw");
+    const a = swBtn(li, "ios-swact", swDo);
     const t = arch.has(li.dataset.id) ? "Unarchive" : "Archive";
     if (a.dataset.t !== t) { a.dataset.t = t; a.innerHTML = ARCH_SVG + `<span>${t}</span>`; a.setAttribute("aria-label", t); }
+    const p = swBtn(li, "ios-swpin", pinDo);
+    const u = li.classList.contains("pinned") ? "Unpin" : "Pin";
+    if (p.dataset.t !== u) { p.dataset.t = u; p.innerHTML = (u === "Pin" ? PIN_SVG : UNPIN_SVG) + `<span>${u}</span>`; p.setAttribute("aria-label", u); }
+  }
+  function swClear(li) {
+    if (SW.open === li) SW.open = null;
+    li.classList.remove("ios-sw", "ios-swanim");
+    li.style.removeProperty("--sw"); li.style.removeProperty("--swa"); li.style.removeProperty("--swp");
+    li.querySelectorAll(":scope > .ios-swact, :scope > .ios-swpin").forEach(b => b.remove());
   }
   function swClose(li) {
     li = li || SW.open;
     if (SW.open === li) SW.open = null;
     if (!li) return;
     swAt(li, 0, true);
-    setTimeout(() => { if (SW.open !== li && SW.li !== li) { li.classList.remove("ios-sw", "ios-swanim"); const a = li.querySelector(":scope > .ios-swact"); if (a) a.remove(); } }, 230);
+    setTimeout(() => { if (SW.open !== li && SW.li !== li) swClear(li); }, 230);
   }
   function swDo(li) {
     const id = li.dataset.id, on = !arch.has(id);
@@ -179,24 +255,21 @@
     try { localStorage.setItem(ARK, JSON.stringify([...arch])); } catch (_) {}
     if (id.startsWith("sk-")) skArch();
     post({ vibrate: 12 });
-    SW.open = null;
-    li.classList.remove("ios-sw", "ios-swanim");
-    li.style.removeProperty("--sw"); li.style.removeProperty("--swa");
-    const a = li.querySelector(":scope > .ios-swact"); if (a) a.remove();
+    swClear(li);
     li.classList.toggle("ios-arch", on);
     if (typeof window.toast === "function") window.toast(on ? "Archived" : "Back in your chats");
     soon();
     if (typeof window.renderList === "function") window.renderList();
   }
   document.addEventListener("touchstart", e => {
-    const t0 = e.target, act = t0.closest && t0.closest(".ios-swact");
+    const t0 = e.target, act = t0.closest && t0.closest(".ios-swact, .ios-swpin");
     const li = e.touches.length === 1 && !act && t0.closest && t0.closest("#chatList > li.v2-row[data-id]");
     if (SW.open && !SW.open.isConnected) SW.open = null;
     SW.eat = !!SW.open && !act;
     if (SW.open && !act && li !== SW.open) swClose();
     if (!li) { SW.li = null; return; }
     const t = e.touches[0];
-    Object.assign(SW, { li, x: t.clientX, y: t.clientY, dx: 0, on: false, base: SW.open === li ? -ACT : 0 });
+    Object.assign(SW, { li, x: t.clientX, y: t.clientY, dx: 0, on: false, base: SW.open === li ? SW.openX : 0 });
   }, { passive: true, capture: true });
   document.addEventListener("touchmove", e => {
     if (!SW.li || e.touches.length !== 1) { SW.li = null; return; }
@@ -204,13 +277,12 @@
     if (!SW.on) {
       if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) { SW.li = null; return; }
       if (Math.abs(dx) < 10) return;
-      if (dx > 0 && !SW.base) { SW.li = null; return; }
       SW.on = true;
       swPrep(SW.li);
     }
     e.preventDefault();
     const w = SW.li.offsetWidth || 375;
-    SW.dx = Math.min(0, Math.max(-w, SW.base + dx));
+    SW.dx = Math.min(w, Math.max(-w, SW.base + dx));
     swAt(SW.li, SW.dx, false);
   }, { passive: false, capture: true });
   const swEnd = e => {
@@ -221,7 +293,9 @@
     const w = li.offsetWidth || 375;
     if (e.type === "touchcancel") swClose(li);
     else if (SW.dx < -w * 0.6) { swAt(li, -w, true); SW.open = null; setTimeout(() => swDo(li), 200); }
-    else if (SW.dx < -ACT / 2) { swAt(li, -ACT, true); SW.open = li; }
+    else if (SW.dx < -ACT / 2) { swAt(li, -ACT, true); SW.open = li; SW.openX = -ACT; }
+    else if (SW.dx > w * 0.6) { swAt(li, 0, true); SW.open = null; setTimeout(() => pinDo(li), 200); }
+    else if (SW.dx > ACT / 2) { swAt(li, ACT, true); SW.open = li; SW.openX = ACT; }
     else swClose(li);
   };
   document.addEventListener("touchend", swEnd, { capture: true });
@@ -229,7 +303,7 @@
   document.addEventListener("click", e => {
     if (!SW.eat) return;
     SW.eat = false;
-    if (e.target.closest && e.target.closest(".ios-swact")) return;
+    if (e.target.closest && e.target.closest(".ios-swact, .ios-swpin")) return;
     e.preventDefault(); e.stopPropagation();
   }, true);
 
