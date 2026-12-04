@@ -490,6 +490,7 @@
       const n = t.querySelector("strong"), e = t.querySelector("em");
       if (n && e && e.textContent.trim() && !/\d/.test(n.textContent)) t.classList.add("mx-none");
     });
+    localTiles(tiles);
     put(tiles, "afterend", "week", weekCard());
     const lvl = $('[data-mx="hlevel"]', page);
     if (lvl) lvl.remove();
@@ -724,8 +725,17 @@
     addEventListener("moo:goal", soon);
     addEventListener("moo:gym", soon);
     addEventListener("moo:atgym", () => { fullSync(); soon(); });
+    addEventListener("moo:local", () => {
+      soon();
+      if (document.querySelector(".mx-hist.on") && HM[H.k] && HM[H.k].log) {
+        const L = LOC() || {};
+        if (L.note_kind === "sleep" && L.sleep_h) { HL.halves = clamp(Math.round(L.sleep_h * 2), 1, 24); HL.q = L.sleep_q || 0; }
+        histPaint();
+      }
+    });
     setInterval(() => { if (!document.hidden) load().then(soon); }, 150000);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) load().then(soon); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { load().then(soon); post({ log: { ask: true } }); } });
+    post({ log: { ask: true } });
   }
 
   const phoneOf = r => (r && r.extra && r.extra.phone) || {};
@@ -734,8 +744,8 @@
   const HM = {
     kcal: { name: "Energy", unit: "kcal", val: r => firstOf(r.kcal), goal: () => targetsOf().kcal, tools: [["tools/calories", "Calories"]] },
     protein: { name: "Protein", unit: "g", val: r => firstOf(r.protein_g), goal: () => targetsOf().protein_g, tools: [["tools/calories", "Calories"]] },
-    water: { name: "Water", unit: "L", dec: 1, val: r => firstOf(r.water_l), goal: () => targetsOf().water_l, tools: [["tools/water", "Log water"]] },
-    sleep: { name: "Sleep", unit: "h", dec: 1, val: r => firstOf(r.sleep_h), goal: () => targetsOf().sleep_h, tools: [["tools/sleep", "Sleep"]] },
+    water: { name: "Water", unit: "L", dec: 1, val: r => firstOf(r.water_l), goal: () => targetsOf().water_l, log: true },
+    sleep: { name: "Sleep", unit: "h", dec: 1, val: r => firstOf(r.sleep_h), goal: () => targetsOf().sleep_h, log: true },
     steps: { name: "Steps", unit: "steps", val: r => firstOf(r.steps, phoneOf(r).steps), goal: () => 10000 },
     active: { name: "Active energy", unit: "kcal", val: r => firstOf(r.active_kcal, phoneOf(r).active_kcal) },
     walked: { name: "Walked", unit: "km", dec: 1, val: r => firstOf(phoneOf(r).distance_km) },
@@ -785,12 +795,62 @@
     return t.toLocaleDateString("en-GB", { weekday: wd ? "short" : undefined, day: "numeric", month: "short", year: t.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
   };
   const nice = (m, v) => v == null ? "–" : m.dec ? String(Math.round(v * 10 ** m.dec) / 10 ** m.dec) : fmt(v);
+  const LOC = () => window.__mooLocal || null;
+  function localOf(k, day) {
+    const L = LOC();
+    if (!L || L.day !== day) return null;
+    if (k === "water") return L.water_ml ? L.water_ml / 1000 : null;
+    if (k === "sleep") return L.sleep_h || null;
+    return null;
+  }
+  const withLocal = (k, day, v) => { const l = localOf(k, day); return l == null ? v : k === "sleep" ? l : Math.max(v || 0, l); };
+  function localTiles(tiles) {
+    const L = LOC(), t = targetsOf();
+    if (!L || L.day !== today()) return;
+    [["water", L.water_ml ? L.water_ml / 1000 : null, t.water_l, "L"], ["sleep", L.sleep_h || null, t.sleep_h, "h"]].forEach(([k, v, goal, unit]) => {
+      const el = tiles.querySelector(`.v2-tile2[data-k="${k}"]`), n = el && el.querySelector("strong");
+      if (!n || v == null) return;
+      const shown = parseFloat(n.textContent);
+      if (!isNaN(shown) && (k === "water" ? shown >= v - 0.04 : Math.abs(shown - v) < 0.05)) return;
+      n.innerHTML = `${Math.round(v * 100) / 100}<small> ${unit}</small>`;
+      const b = el.querySelector(".v2-bar b");
+      if (b && goal) b.style.width = Math.min(100, Math.round(v / goal * 100)) + "%";
+      el.classList.remove("mx-none");
+    });
+  }
+  const spanH = h => { const m = Math.round(h * 60); return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m / 60} h`; };
+  const QF = ["Awful", "Poor", "Okay", "Good", "Great"];
+  const HL = { halves: null, q: null };
+  function logBox(k) {
+    if (!inApp() || !HM[k].log) return "";
+    const L = LOC() || {}, on = L.day === today();
+    const note = L.note && L.note_kind === k ? `<p class="mx-lgn">${esc(L.note)}</p>` : "";
+    if (k === "water") {
+      const ml = on ? L.water_ml || 0 : 0, goal = targetsOf().water_l || L.water_goal_l || 3;
+      const done = Math.floor(ml / 250), n = Math.max(done, clamp(Math.round(goal * 4), 4, 16));
+      return `<div class="mx-lg"><div class="mx-lgh"><b>${Math.round(ml / 10) / 100}<small> of ${goal} L today</small></b><span>${done === 1 ? "1 glass" : done + " glasses"}</span></div>`
+        + `<div class="mx-lgd" style="grid-template-columns: repeat(${n <= 10 ? n : Math.ceil(n / 2)}, 1fr)">${Array.from({ length: n }, (_, i) => `<i${i < done ? ' class="on"' : ""}>${IC.drop}</i>`).join("")}</div>`
+        + `<div class="mx-lgb"><button type="button" data-mxlog="water" data-ml="250">${IC.plus}Glass</button>`
+        + `<button type="button" class="q" data-mxlog="water" data-ml="500">${IC.plus}Bottle</button></div>`
+        + (L.water_undo ? `<button type="button" class="mx-lgu" data-mxlog="water" data-undo="1">Undo the last one</button>` : "") + note + "</div>";
+    }
+    const s = on && L.sleep_h ? L.sleep_h : null;
+    if (HL.halves == null) HL.halves = s ? clamp(Math.round(s * 2), 1, 24) : 14;
+    if (HL.q == null) HL.q = s ? L.sleep_q || 0 : 0;
+    const h = HL.halves / 2;
+    return `<div class="mx-lg"><div class="mx-lgh"><b>${spanH(h)}<small> last night</small></b><span>${s ? "Logged this morning" : "A moon is half an hour"}</span></div>`
+      + `<div class="mx-lgd moons">${Array.from({ length: 24 }, (_, i) => `<button type="button" data-mxmoon="${i + 1}"${i < HL.halves ? ' class="on"' : ""} aria-label="${spanH((i + 1) / 2)}">${IC.moon}</button>`).join("")}</div>`
+      + `<div class="mx-lgq" role="radiogroup" aria-label="How it felt">${QF.map((f, i) => `<button type="button" data-mxq="${i + 1}"${HL.q === i + 1 ? ' class="on"' : ""}>${f}</button>`).join("")}</div>`
+      + `<div class="mx-lgb"><button type="button" data-mxlog="sleep">${IC.moon}${s && Math.abs(s - h) < 0.01 ? "Log again" : "Log " + spanH(h)}</button></div>`
+      + (L.sleep_undo ? `<button type="button" class="mx-lgu" data-mxlog="sleep" data-undo="1">Undo this morning's</button>` : "") + note + "</div>";
+  }
   function histSeries(m) {
     const t = today(), logged = HD.rows.filter(r => !r.empty && m.val(r) != null);
     let from;
     if (H.span) { const f = new Date(); f.setDate(f.getDate() - H.span + 1); from = ymd(f); }
     else from = logged.length ? logged[logged.length - 1].day : t;
-    const days = HD.rows.filter(r => r.day >= from && r.day <= t).map(r => ({ day: r.day, v: r.empty ? null : m.val(r) })).reverse();
+    const rows = !HD.rows.length || HD.rows[0].day < t ? [{ day: t, empty: true }].concat(HD.rows) : HD.rows;
+    const days = rows.filter(r => r.day >= from && r.day <= t).map(r => ({ day: r.day, v: withLocal(H.k, r.day, r.empty ? null : m.val(r)) })).reverse();
     if (days.length <= 120) return { days, pts: days.map(d => ({ day: d.day, v: d.v, n: 1 })), unit: "day" };
     const byMonth = days.length > 730, key = d => {
       if (byMonth) return d.day.slice(0, 7);
@@ -850,7 +910,7 @@
         + (goal && !m.line ? `<i><em style="width:${Math.min(100, Math.round(d.v / goal * 100))}%"></em></i>` : "") + "</div>";
     }).join("");
     return `<div class="mx-hread"><small>${esc(head)}</small><b>${nice(m, big)}<small> ${esc(m.unit)}</small></b><span>${esc(when)}${ser.unit === "day" ? "" : ` · a ${ser.unit} a bar`}</span></div>`
-      + histChart(m, H.pts, goal)
+      + histChart(m, H.pts, goal) + logBox(H.k)
       + `<div class="mx-hst">${stat("Average", nice(m, avg) + " " + esc(m.unit))}${stat(m.low ? "Lowest" : m.line ? "Highest" : "Best", nice(m, best) + " " + esc(m.unit))}`
       + stat("Logged", `${got.length} of ${ser.days.length} days`)
       + (hit != null ? stat("On target", plural(hit, "day")) : change != null ? stat("Change", (change > 0 ? "+" : "") + nice(m, change) + " " + esc(m.unit)) : stat("Goal", goal ? nice(m, goal) + " " + esc(m.unit) : "–"))
@@ -867,8 +927,9 @@
   }
   function histOpen(k) {
     if (!HM[k]) return;
-    H.k = k; H.sel = -1;
+    H.k = k; H.sel = -1; HL.halves = null; HL.q = null;
     closeHow();
+    if (HM[k].log) post({ log: { ask: true } });
     const h = `<div class="mx-how mx-hist" role="dialog" aria-modal="true" aria-label="${esc(HM[k].name)} over time"><div class="mx-howb" data-mxclose></div><section class="mx-hows">`
       + `<div class="mx-howh"><h3>${esc(HM[k].name)}</h3><button type="button" class="mx-howx" data-mxclose aria-label="Close">${IC.plus}</button></div>`
       + `<div class="mx-hseg" role="tablist">${SPANS.map(([n, t]) => `<button type="button" role="tab" data-mxhs="${n}"${n === H.span ? ' class="on"' : ""}>${t}</button>`).join("")}</div>`
@@ -886,6 +947,17 @@
       store.set("mx.hspan", H.span);
       post({ vibrate: 6 });
       if (!H.span && !HD.end) { histPaint(); histAll().then(histPaint); } else histPaint();
+      return;
+    }
+    const lg = e.target.closest && e.target.closest(".mx-hist [data-mxlog], .mx-hist [data-mxmoon], .mx-hist [data-mxq]");
+    if (lg) {
+      e.preventDefault();
+      const d = lg.dataset;
+      if (d.mxmoon) { const i = Number(d.mxmoon); HL.halves = HL.halves === i ? i - 1 : i; if (!HL.halves) HL.halves = 1; post({ vibrate: 4 }); return histPaint(); }
+      if (d.mxq) { const q = Number(d.mxq); HL.q = HL.q === q ? 0 : q; post({ vibrate: 4 }); return histPaint(); }
+      post({ vibrate: d.undo ? 6 : 10 });
+      if (d.mxlog === "water") post({ log: d.undo ? { kind: "water", undo: true } : { kind: "water", ml: Number(d.ml) || 250 } });
+      else if (d.mxlog === "sleep") post({ log: d.undo ? { kind: "sleep", undo: true } : { kind: "sleep", hours: HL.halves / 2, quality: HL.q || 0 } });
       return;
     }
     const g = e.target.closest && e.target.closest(".mx-hist [data-mxhgo]");

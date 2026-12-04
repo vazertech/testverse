@@ -115,7 +115,7 @@ final class TabState: ObservableObject {
         web?.evaluateJavaScript("window.MooUI && window.MooUI.tab && window.MooUI.tab('\(key)')")
         if key == "you" { tellMoney() }
         if key == "updates" { tellDeadlines() }
-        if key == "health" { tellGoal(); tellGymCard() }
+        if key == "health" { tellGoal(); tellGymCard(); HealthLog.handle(["ask": true]) }
     }
 
     func tellGoal() {
@@ -179,7 +179,7 @@ final class TabState: ObservableObject {
             }
             if tab == "you" { tellMoney() }
             if tab == "updates" && was != "updates" { tellDeadlines() }
-            if (tab == "gym" || tab == "health") && was != tab { tellGoal(); tellGymCard() }
+            if (tab == "gym" || tab == "health") && was != tab { tellGoal(); tellGymCard(); HealthLog.handle(["ask": true]) }
             bar = (t["bar"] as? Bool) ?? bar
             if pulse && (tab != "chats" || !bar) { pulse = false }
             chats = (t["chats"] as? String) ?? ""
@@ -224,7 +224,9 @@ struct Root: View {
         .onChange(of: bar.lit) { _, _ in look.push() }
         .sheet(isPresented: cover("pc")) { PCView().presentationDragIndicator(.visible) }
         .sheet(isPresented: cover("setup")) { SetupView().presentationDragIndicator(.visible) }
-        .sheet(isPresented: cover("tools")) { ToolsHub(start: bar.tool).presentationDragIndicator(.visible) }
+        .sheet(isPresented: cover("tools"), onDismiss: { HealthLog.tell() }) {
+            ToolsHub(start: bar.tool).presentationDragIndicator(.visible)
+        }
         .sheet(isPresented: cover("widgets")) { WidgetsView().presentationDragIndicator(.visible) }
         .sheet(isPresented: cover("body")) { BodyView().presentationDragIndicator(.visible) }
         .sheet(isPresented: cover("goal")) { GoalPlanSheet().presentationDragIndicator(.visible) }
@@ -858,6 +860,9 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         if let p = d["pulse"] as? [String: Any] { PulseStore.shared.handle(p) }
         if let s = d["slack"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" {
             SlackStore.shared.handle(s)
+        }
+        if let l = d["log"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" {
+            HealthLog.handle(l)
         }
         if let s = d["story"] as? Bool { withAnimation(.easeOut(duration: 0.2)) { TabState.shared.story = s } }
         if let g = d["gymfull"] as? Bool {

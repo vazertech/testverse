@@ -110,29 +110,17 @@ struct SleepTool: View {
         sending = true
         note = ""
         Haptic.done()
-        var data: [String: Any] = ["hours": hours]
-        if quality > 0 { data["quality"] = quality }
-        let h = hours, q = quality, day = ToolDay.key()
+        let h = hours, q = quality
         Task {
-            if loggedToday, let id = Int(parts.count > 1 ? parts[1] : "") {
-                _ = await link.toolCall("/api/health/log/\(id)/undo", [:])
-            }
-            let got = await link.toolCall("/api/health/log", ["kind": "sleep", "text": "", "data": data])
+            note = await HealthLog.logSleep(h, quality: q)
             sending = false
-            if let id = got?["id"] as? Int {
-                last = "\(h)|\(id)|\(day)|\(q)"
-                note = "Logged in Moo: \(Self.span(h))."
-            } else {
-                note = "Moo didn't answer: try again when her PC is on."
-            }
         }
     }
 
     private func undo() {
-        guard loggedToday, let id = Int(parts.count > 1 ? parts[1] : "") else { last = ""; return }
-        last = ""
+        guard loggedToday else { last = ""; return }
         note = "Taken back."
         Haptic.tap()
-        Task { _ = await link.toolCall("/api/health/log/\(id)/undo", [:]) }
+        Task { await HealthLog.undoSleep() }
     }
 }

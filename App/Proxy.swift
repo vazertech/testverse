@@ -94,6 +94,7 @@ final class MooScheme: NSObject, WKURLSchemeHandler {
     static let shared = MooScheme()
     static let pages: Set<String> = ["health", "desk", "feed", "backup", "puppet"]
     private var loads: [ObjectIdentifier: Load] = [:]
+    private var picJobs: [ObjectIdentifier: Task<Void, Never>] = [:]
 
     let session: URLSession = {
         let c = URLSessionConfiguration.default
@@ -141,6 +142,11 @@ final class MooScheme: NSObject, WKURLSchemeHandler {
         case .missing:
             Answer.send(task, 404, "text/plain", Data())
         case .remote:
+            if (task.request.httpMethod ?? "GET").uppercased() == "GET",
+               let k = PicStore.objectKey(path: url.path, query: url.query) {
+                if let p = PicStore.stored(k) { return Answer.send(task, 200, p.mime, p.data, extra: PicStore.headers) }
+                if MooLink.shared.status?.on == false { return fromRelay(task, k) }
+            }
             if (task.request.httpMethod ?? "").uppercased() == "POST", GymAway.localUndo(url.path) != nil {
                 let got = GymAway.answer(path: url.path, body: task.request.httpBody)
                 return Answer.send(task, got.0, "application/json", got.1, extra: ["Cache-Control": "no-store"])
@@ -163,6 +169,17 @@ final class MooScheme: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
         loads.removeValue(forKey: ObjectIdentifier(task))?.stop()
+        picJobs.removeValue(forKey: ObjectIdentifier(task))?.cancel()
+    }
+
+    func fromRelay(_ task: WKURLSchemeTask, _ k: String) {
+        let id = ObjectIdentifier(task)
+        picJobs[id] = Task { @MainActor [weak self] in
+            let got = await Pics.shared.fromRelay(k)
+            guard let self, self.picJobs.removeValue(forKey: id) != nil, !Task.isCancelled else { return }
+            if let p = got { return Answer.send(task, 200, p.mime, p.data, extra: PicStore.headers) }
+            Answer.json(task, 503, ["detail": "Her PC is away, and this picture isn't on the phone yet."])
+        }
     }
 }
 
@@ -200,6 +217,8 @@ final class Load: NSObject, URLSessionDataDelegate {
     private var job: URLSessionDataTask?
     private var stopped = false, answered = false, closed = false
     private var keep: Data?
+    private let pic: String?
+    private var picKeep: Data?, picType = ""
     private var key: String { path + (query.map { "?" + $0 } ?? "") }
 
     init(page: WKURLSchemeTask, path: String, query: String?, session: URLSession, done: @escaping () -> Void) {
@@ -210,6 +229,7 @@ final class Load: NSObject, URLSessionDataDelegate {
         self.done = done
         method = (page.request.httpMethod ?? "GET").uppercased()
         body = page.request.httpBody ?? page.request.httpBodyStream.map(Load.drain)
+        pic = method == "GET" ? PicStore.objectKey(path: path, query: query) : nil
     }
 
     nonisolated static func drain(_ s: InputStream) -> Data {
@@ -272,6 +292,10 @@ final class Load: NSObject, URLSessionDataDelegate {
             page.didReceive(HTTPURLResponse(url: page.request.url!, statusCode: http.statusCode,
                                             httpVersion: "HTTP/1.1", headerFields: h)!)
             if method == "GET", http.statusCode == 200, path.hasPrefix("/api/"), type.contains("json") { keep = Data() }
+            if pic != nil, http.statusCode == 200, type.hasPrefix("image/") {
+                picKeep = Data()
+                picType = String(type.split(separator: ";")[0]).trimmingCharacters(in: .whitespaces)
+            }
             Task { @MainActor in MooLink.shared.pcAnswered() }
             completionHandler(.allow)
         }
@@ -282,6 +306,7 @@ final class Load: NSObject, URLSessionDataDelegate {
             guard !stopped, !closed else { return }
             page.didReceive(data)
             if let k = keep { keep = k.count + data.count > 2_000_000 ? nil : k + data }
+            if picKeep != nil { if picKeep!.count + data.count > 20_000_000 { picKeep = nil } else { picKeep!.append(data) } }
         }
     }
 
@@ -297,12 +322,17 @@ final class Load: NSObject, URLSessionDataDelegate {
                 closed = true
                 page.didFinish()
                 if let k = keep { ApiCache.put(key, k) }
+                if let k = pic, let d = picKeep, !d.isEmpty {
+                    let mime = picType
+                    Task.detached(priority: .utility) { PicStore.keep(k, mime, d) }
+                }
             }
         }
     }
 
     private func away(_ error: Error?) {
         closed = true
+        if let k = pic { return MooScheme.shared.fromRelay(page, k) }
         if method == "GET" || method == "HEAD" {
             if let kept = ApiCache.get(key) {
                 return Answer.send(page, 200, "application/json", kept.0,

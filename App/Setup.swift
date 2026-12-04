@@ -74,6 +74,7 @@ struct SetupView: View {
             }
             if !link.problem.isEmpty { Text(link.problem).font(.footnote).foregroundStyle(.orange) }
             if link.paired { Text(link.reachLine).font(.footnote).foregroundStyle(.secondary) }
+            if link.paired { Text(PicStore.line).font(.footnote).foregroundStyle(.secondary) }
         } header: { Text("Pairing") } footer: {
             Text("Get a one-time login code from Moo on the PC (add a device). Pairing needs her PC on; after that, Wake works while it sleeps.")
         }

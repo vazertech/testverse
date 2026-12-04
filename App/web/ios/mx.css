@@ -465,3 +465,27 @@ html.ios-app .mx-hgo { display: flex; gap: 8px; margin-top: 20px; }
 html.ios-app .mx-hgo button { flex: 1; border: 0; border-radius: 14px; padding: 14px 0; font: 600 15px/1 var(--sans); background: var(--ink); color: var(--card, #fff); }
 html.ios-app .mx-hgo button + button { background: var(--soft); color: var(--ink); }
 html.ios-app [data-mxhist] { cursor: pointer; }
+
+html.ios-app .mx-lg { display: grid; gap: 12px; margin-top: 16px; padding: 16px; border-radius: 20px; background: var(--soft); }
+html.ios-app .mx-lgh { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+html.ios-app .mx-lgh b { font: 600 22px/1.1 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -.3px; }
+html.ios-app .mx-lgh b small { font: 500 14px/1 var(--sans); color: var(--muted); letter-spacing: 0; }
+html.ios-app .mx-lgh span { font: 500 13px/1.2 var(--sans); color: var(--muted); white-space: nowrap; }
+html.ios-app .mx-lgd { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px 4px; justify-items: center; }
+html.ios-app .mx-lgd > i, html.ios-app .mx-lgd > button { display: grid; place-items: center; width: 100%; height: 28px; border: 0; padding: 0;
+  background: none; color: color-mix(in srgb, var(--ink) 28%, transparent); }
+html.ios-app .mx-lgd svg { width: 21px; height: 21px; }
+html.ios-app .mx-lgd .on { color: var(--mx-acc); }
+html.ios-app .mx-lgd .on svg { fill: currentColor; }
+html.ios-app .mx-lgq { display: flex; gap: 6px; }
+html.ios-app .mx-lgq button { flex: 1; border: 0; border-radius: 12px; padding: 10px 0; font: 500 13px/1 var(--sans);
+  background: var(--card, #fff); color: var(--ink); }
+html.ios-app .mx-lgq button.on { background: var(--ink); color: var(--card, #fff); font-weight: 600; }
+html.ios-app .mx-lgb { display: flex; gap: 8px; }
+html.ios-app .mx-lgb button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0;
+  border-radius: 14px; padding: 14px 0; font: 600 15px/1 var(--sans); background: var(--ink); color: var(--card, #fff); }
+html.ios-app .mx-lgb button.q { background: var(--card, #fff); color: var(--ink); }
+html.ios-app .mx-lgb svg { width: 17px; height: 17px; }
+html.ios-app .mx-lgb button:active, html.ios-app .mx-lgq button:active, html.ios-app .mx-lgd button:active { transform: scale(.96); }
+html.ios-app .mx-lgu { justify-self: center; border: 0; background: none; padding: 2px 8px; font: 600 14px/1.2 var(--sans); color: var(--mx-acc); }
+html.ios-app .mx-lgn { margin: 0; text-align: center; font: 400 13px/1.35 var(--sans); color: var(--muted); }

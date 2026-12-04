@@ -764,35 +764,22 @@ struct WaterTool: View {
     }
 
     private func add(_ amount: Int) {
-        ml = UserDefaults.standard.integer(forKey: key) + amount
-        UserDefaults.standard.set(ml, forKey: key)
-        let day = ToolDay.key()
-        last = "\(amount)||\(day)"
         note = ""
         Haptic.tap()
-        guard toMoo && link.paired else { return }
+        ml += amount
         Task {
-            let got = await link.toolCall("/api/health/log", ["kind": "water", "text": "", "data": ["liters": Double(amount) / 1000]])
-            if let id = got?["id"] as? Int {
-                if last.hasPrefix("\(amount)||\(day)") { last = "\(amount)|\(id)|\(day)" }
-                note = "Logged in Moo too."
-            } else {
-                note = "Kept on the phone: Moo didn't answer."
-            }
+            note = await HealthLog.addWater(amount)
+            ml = HealthLog.waterML
         }
     }
 
     private func undo() {
         guard lastIsToday else { last = ""; return }
-        let parts = last.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-        guard let amount = Int(parts.first ?? "") else { return }
-        ml = max(0, UserDefaults.standard.integer(forKey: key) - amount)
-        UserDefaults.standard.set(ml, forKey: key)
-        last = ""
         note = ""
         Haptic.tap()
-        if parts.count > 1, let id = Int(parts[1]) {
-            Task { _ = await link.toolCall("/api/health/log/\(id)/undo", [:]) }
+        Task {
+            await HealthLog.undoWater()
+            ml = HealthLog.waterML
         }
     }
 }
