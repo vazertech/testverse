@@ -74,11 +74,19 @@ struct ExercisePicture: View {
     var paper: Color?
     @State private var tense = false
 
+    @MainActor @ViewBuilder private func pose(_ p: String) -> some View {
+        if GymPhoto.has(lib), let i = GymPhoto.image(lib + "-" + p) {
+            Image(uiImage: i).resizable().scaledToFit().accessibilityHidden(true)
+        } else {
+            SVGPicture(file: lib + "-" + p + ".svg", ink: ink, paper: paper)
+        }
+    }
+
     var body: some View {
         if moving {
             ZStack {
-                SVGPicture(file: lib + "-relaxation.svg", ink: ink, paper: paper).opacity(tense ? 0 : 1)
-                SVGPicture(file: lib + "-tension.svg", ink: ink, paper: paper).opacity(tense ? 1 : 0)
+                pose("relaxation").opacity(tense ? 0 : 1)
+                pose("tension").opacity(tense ? 1 : 0)
             }
             .task(id: lib) {
                 tense = false
@@ -89,9 +97,23 @@ struct ExercisePicture: View {
                 }
             }
         } else {
-            SVGPicture(file: lib + "-relaxation.svg", ink: ink, paper: paper)
+            pose("relaxation")
         }
     }
+}
+
+@MainActor
+enum GymPhoto {
+    private static var cache: [String: UIImage] = [:]
+
+    static func image(_ name: String) -> UIImage? {
+        if let i = cache[name] { return i }
+        guard let d = Bundled.file("ios/gym3d/\(name).webp")?.0, let i = UIImage(data: d) else { return nil }
+        cache[name] = i
+        return i
+    }
+
+    static func has(_ lib: String) -> Bool { image(lib + "-relaxation") != nil && image(lib + "-tension") != nil }
 }
 
 struct MuscleBody: View {

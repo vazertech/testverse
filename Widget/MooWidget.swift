@@ -56,11 +56,11 @@ struct MooProvider: TimelineProvider {
 }
 
 enum RingChoice: String, AppEnum {
-    case screen, work, diet, messages
+    case screen, work, diet, messages, slack
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Ring"
     static let caseDisplayRepresentations: [RingChoice: DisplayRepresentation] = [
-        .screen: "Screen time", .work: "Work done", .diet: "Diet", .messages: "Pulse messages"
+        .screen: "Screen time", .work: "Work done", .diet: "Diet", .messages: "Pulse messages", .slack: "Slack"
     ]
 
     var kind: RingKind { RingKind(rawValue: rawValue) ?? .screen }
@@ -101,7 +101,7 @@ struct MooStats: Widget {
             Sized { StatsView(entry: e, family: $0) }.containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
         }
         .configurationDisplayName("Moo today")
-        .description("Screen time by app, work done, diet and your Pulse messages as four rings. On the Lock Screen: Pulse messages, and your open work items as a ring.")
+        .description("Screen time by app, work done, Slack and your Pulse messages as four rings. On the Lock Screen: your Slack and Pulse messages, and your open work items as a ring.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular, .accessoryInline])
     }
 }
@@ -134,7 +134,7 @@ struct MooRing: Widget {
             RingCard(entry: e, kind: e.ring).containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
         }
         .configurationDisplayName("Moo ring")
-        .description("One ring: screen time by app, work done, diet or Pulse messages. Edit the widget to pick.")
+        .description("One ring: screen time by app, work done, diet, Slack or Pulse messages. Edit the widget to pick.")
         .supportedFamilies([.systemSmall])
     }
 }

@@ -420,6 +420,10 @@ enum MooRoute {
             bar.pc = false
             bar.tab = key == "journal" ? "you" : key
             link.route = "tab:" + key
+            if key == "chats" && parts.count > 1 && parts[1] == "slack" {
+                bar.pulse = false
+                link.route = "chats-slack"
+            }
             NotificationCenter.default.post(name: .mooRoute, object: nil)
         default:
             return
@@ -791,6 +795,11 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         MooLink.shared.route = nil
         if r == "gym-fresh" || r == "gym-full" {
             w.evaluateJavaScript((r == "gym-full" ? "window.__mxFull = 1;" : "") + Self.gymFresh)
+            return
+        }
+        if r == "chats-slack" {
+            w.evaluateJavaScript("if (window.MooUI && window.MooUI.tab) window.MooUI.tab('chats'); else location.hash = '#/';"
+                                 + " if (window.iosChip) window.iosChip('slack');")
             return
         }
         let key = r.hasPrefix("tab:") ? String(r.dropFirst(4)) : "gym"

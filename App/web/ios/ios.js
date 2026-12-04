@@ -93,7 +93,7 @@
       c.id = "iosChips";
       c.className = "ios-chips";
       c.setAttribute("role", "tablist");
-      c.innerHTML = [["slack", "Slack"], ["all", "All"], ["unread", "Unread"], ["pinned", "Pinned"], ["momo", "Momo"], ["updates", "Updates"],
+      c.innerHTML = [["all", "All"], ["slack", "Slack"], ["unread", "Unread"], ["pinned", "Pinned"], ["momo", "Momo"], ["updates", "Updates"],
                      ["archived", "Archived"]]
         .map(([k, t]) => `<button type="button" role="tab" data-f="${k}"><span>${t}</span><small></small></button>`).join("");
       c.addEventListener("click", e => {
@@ -123,6 +123,9 @@
 
   const ARK = "ios.archived";
   const arch = new Set((() => { try { const v = JSON.parse(localStorage.getItem(ARK) || "[]"); return Array.isArray(v) ? v.map(String) : []; } catch (_) { return []; } })());
+  const skArch = () => post({ slack: { act: "archived", ids: [...arch].filter(x => x.startsWith("sk-")).map(x => x.slice(3)) } });
+  setTimeout(skArch, 1500);
+  window.iosChip = k => { filter = k; chips(); const l = document.getElementById("chatList"); if (l) l.scrollTop = 0; };
   function archMark(list) {
     list.querySelectorAll(":scope > li.v2-row[data-id]").forEach(li => {
       const a = arch.has(li.dataset.id);
@@ -174,6 +177,7 @@
     const id = li.dataset.id, on = !arch.has(id);
     if (on) arch.add(id); else arch.delete(id);
     try { localStorage.setItem(ARK, JSON.stringify([...arch])); } catch (_) {}
+    if (id.startsWith("sk-")) skArch();
     post({ vibrate: 12 });
     SW.open = null;
     li.classList.remove("ios-sw", "ios-swanim");
@@ -1047,9 +1051,13 @@
   document.addEventListener("touchcancel", zoomEnd, { capture: true });
 
   let queued = false;
+  function wall() {
+    const m = document.getElementById("main");
+    if (m && !m.querySelector(":scope > .ios-wall")) m.insertAdjacentHTML("afterbegin", '<div class="ios-wall" aria-hidden="true"><i></i></div>');
+  }
   function all() {
     queued = false;
-    activity(); compose(); icons(); callCap(); chatIcons(); chips(); backs(); settings(); navTitle(); replyBar(); dayCard(); healthPlus(); highlights();
+    wall(); activity(); compose(); icons(); callCap(); chatIcons(); chips(); backs(); settings(); navTitle(); replyBar(); dayCard(); healthPlus(); highlights();
     mooCard(); herPics(); pulseRow(); who();
   }
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(all); } };

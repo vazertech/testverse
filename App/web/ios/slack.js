@@ -324,7 +324,7 @@
     return `<header class="sk-top"><button type="button" class="sk-back" aria-label="Back">${I.back}</button>`
       + `<button type="button" class="sk-who"><span class="sk-hav"></span><span class="sk-ht"><b></b><small></small></span></button></header>`
       + '<div class="sk-prob" role="status" hidden></div>'
-      + '<div class="sk-mwrap"><div class="sk-msgs" role="log" aria-live="polite"></div>'
+      + '<div class="sk-mwrap"><div class="ios-wall" aria-hidden="true"><i></i></div><div class="sk-msgs" role="log" aria-live="polite"></div>'
       + `<button type="button" class="sk-down" aria-label="Latest messages" hidden>${I.down}<small></small></button></div>`
       + compHtml(kind);
   }

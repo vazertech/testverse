@@ -425,3 +425,43 @@ html.ios-app .mx-gyl small { font: 400 13px/1.3 var(--sans); color: var(--muted)
 html.ios-app .mx-gyc { flex: none; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center;
   background: var(--mx-tint); color: var(--mx-acc); font: 600 15px/1 var(--sans); font-variant-numeric: tabular-nums; }
 html.ios-app .mx-gym > .mx-bar { margin-top: 14px; }
+
+html.ios-app .mx-hist .mx-hows { max-height: 92vh; min-height: 60vh; }
+html.ios-app .mx-hseg { display: flex; gap: 2px; margin-top: 14px; padding: 2px; border-radius: 10px; background: var(--soft); }
+html.ios-app .mx-hseg button { flex: 1; border: 0; background: transparent; color: var(--ink); font: 500 13px/1 var(--sans); padding: 8px 0; border-radius: 8px; }
+html.ios-app .mx-hseg button.on { background: var(--card, #fff); font-weight: 600; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
+html.ios-app .mx-hread { display: grid; gap: 2px; margin-top: 18px; }
+html.ios-app .mx-hread > small { font: 600 12px/1.2 var(--sans); color: var(--muted); text-transform: uppercase; letter-spacing: .3px; }
+html.ios-app .mx-hread > b { font: 600 34px/1.1 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -.5px; }
+html.ios-app .mx-hread > b small { font: 500 17px/1 var(--sans); color: var(--muted); letter-spacing: 0; }
+html.ios-app .mx-hread > span { font: 400 13px/1.3 var(--sans); color: var(--muted); }
+html.ios-app .mx-hc { display: block; width: 100%; height: auto; margin-top: 14px; touch-action: pan-y; }
+html.ios-app .mx-hc .o { fill: color-mix(in srgb, var(--ink) 4%, transparent); }
+html.ios-app .mx-hc .on { fill: color-mix(in srgb, var(--ink) 70%, transparent); }
+html.ios-app .mx-hc .hot { fill: var(--mx-acc); }
+html.ios-app .mx-hc.picked .on, html.ios-app .mx-hc.picked .hot, html.ios-app .mx-hc.picked .dt { opacity: .35; }
+html.ios-app .mx-hc.picked .sel { opacity: 1; }
+html.ios-app .mx-hc .ln { fill: none; stroke: var(--mx-acc); stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+html.ios-app .mx-hc .dt { fill: var(--card, #fff); stroke: var(--mx-acc); stroke-width: 2; }
+html.ios-app .mx-hc .dt.sel { fill: var(--mx-acc); }
+html.ios-app .mx-hc .t { stroke: var(--mx-acc); stroke-width: 1.2; stroke-dasharray: 4 3; opacity: .8; }
+html.ios-app .mx-hc text { font: 500 11px var(--sans); fill: var(--muted); }
+html.ios-app .mx-hnone { margin-top: 22px; padding: 28px 0; text-align: center; font: 400 14px/1.4 var(--sans); color: var(--muted); }
+html.ios-app .mx-hst { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+html.ios-app .mx-hst > div { display: grid; gap: 4px; padding: 12px 14px; border-radius: 16px; background: var(--soft); }
+html.ios-app .mx-hst small { font: 500 12px/1.2 var(--sans); color: var(--muted); }
+html.ios-app .mx-hst b { font: 600 17px/1.2 var(--sans); font-variant-numeric: tabular-nums; }
+html.ios-app .mx-hl { margin-top: 6px; }
+html.ios-app .mx-hr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; padding: 11px 0 9px;
+  border-bottom: .5px solid var(--mx-track); }
+html.ios-app .mx-hr:last-child { border-bottom: 0; }
+html.ios-app .mx-hr > span { font: 400 15px/1.3 var(--sans); }
+html.ios-app .mx-hr > b { font: 600 15px/1.3 var(--sans); font-variant-numeric: tabular-nums; }
+html.ios-app .mx-hr > b small { font: 400 13px/1 var(--sans); color: var(--muted); }
+html.ios-app .mx-hr > i { grid-column: 1 / -1; display: block; height: 4px; margin-top: 7px; border-radius: 2px; background: var(--mx-track); overflow: hidden; }
+html.ios-app .mx-hr > i em { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--ink) 55%, transparent); }
+html.ios-app .mx-hr.on > i em { background: var(--mx-acc); }
+html.ios-app .mx-hgo { display: flex; gap: 8px; margin-top: 20px; }
+html.ios-app .mx-hgo button { flex: 1; border: 0; border-radius: 14px; padding: 14px 0; font: 600 15px/1 var(--sans); background: var(--ink); color: var(--card, #fff); }
+html.ios-app .mx-hgo button + button { background: var(--soft); color: var(--ink); }
+html.ios-app [data-mxhist] { cursor: pointer; }

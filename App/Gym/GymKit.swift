@@ -69,11 +69,13 @@ struct GymThumb: View {
     var moving = false
 
     var body: some View {
+        let photo = GymPhoto.has(lib)
         ExercisePicture(lib: lib, moving: moving)
-            .padding(4)
+            .padding(photo ? 0 : 4)
             .frame(width: size, height: size)
-            .background(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(Color.white))
-            .overlay(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(Color.black.opacity(0.03)))
+            .background(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(photo ? GymLook.dark : Color.white))
+            .overlay(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(Color.black.opacity(photo ? 0 : 0.03)))
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
     }
 }
 

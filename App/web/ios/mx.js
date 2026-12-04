@@ -374,8 +374,8 @@
     const t = targetsOf(), rows = (D.days || []).slice(0, 7).reverse();
     if (!rows.length) return "";
     const lab = rows.map(r => "MTWTFSS"[(new Date(r.day + "T12:00:00").getDay() + 6) % 7]);
-    return `<div class="mx-pair" data-mx="week"><div class="mx-tile">${kick("Steps · 7 days")}${cols(rows.map(r => r.steps || 0), { max: 10000, labels: lab, target: 10000, hot: v => v >= 10000, w: 132, h: 64 })}</div>`
-      + `<div class="mx-tile">${kick("Energy · 7 days")}${cols(rows.map(r => r.kcal || 0), { max: t.kcal, labels: lab, target: t.kcal, hot: v => v >= t.kcal, w: 132, h: 64 })}</div></div>`;
+    return `<div class="mx-pair" data-mx="week"><div class="mx-tile" data-mxhist="steps" role="button" tabindex="0">${kick("Steps · 7 days")}${cols(rows.map(r => r.steps || 0), { max: 10000, labels: lab, target: 10000, hot: v => v >= 10000, w: 132, h: 64 })}</div>`
+      + `<div class="mx-tile" data-mxhist="kcal" role="button" tabindex="0">${kick("Energy · 7 days")}${cols(rows.map(r => r.kcal || 0), { max: t.kcal, labels: lab, target: t.kcal, hot: v => v >= t.kcal, w: 132, h: 64 })}</div></div>`;
   }
   const toolChips = list => `<div class="mx-tools" data-mx="tools">${list.map(([id, name, icon]) => `<button type="button" data-mxtool="${id}">${icon}<span>${esc(name)}</span></button>`).join("")}</div>`;
 
@@ -728,8 +728,187 @@
     document.addEventListener("visibilitychange", () => { if (!document.hidden) load().then(soon); });
   }
 
-  const CARD_TOOL = [['.v2-tile2[data-k="water"]', "water"], ['.v2-tile2[data-k="sleep"]', "sleep"], ['[data-mx="weight"]', "bmi"],
-    ['[data-mx="protein"]', "calories"]];
+  const phoneOf = r => (r && r.extra && r.extra.phone) || {};
+  const numOf = v => (v === null || v === undefined || v === "" || isNaN(Number(v)) ? null : Number(v));
+  const firstOf = (...v) => { for (const x of v) { const n = numOf(x); if (n) return n; } return null; };
+  const HM = {
+    kcal: { name: "Energy", unit: "kcal", val: r => firstOf(r.kcal), goal: () => targetsOf().kcal, tools: [["tools/calories", "Calories"]] },
+    protein: { name: "Protein", unit: "g", val: r => firstOf(r.protein_g), goal: () => targetsOf().protein_g, tools: [["tools/calories", "Calories"]] },
+    water: { name: "Water", unit: "L", dec: 1, val: r => firstOf(r.water_l), goal: () => targetsOf().water_l, tools: [["tools/water", "Log water"]] },
+    sleep: { name: "Sleep", unit: "h", dec: 1, val: r => firstOf(r.sleep_h), goal: () => targetsOf().sleep_h, tools: [["tools/sleep", "Sleep"]] },
+    steps: { name: "Steps", unit: "steps", val: r => firstOf(r.steps, phoneOf(r).steps), goal: () => 10000 },
+    active: { name: "Active energy", unit: "kcal", val: r => firstOf(r.active_kcal, phoneOf(r).active_kcal) },
+    walked: { name: "Walked", unit: "km", dec: 1, val: r => firstOf(phoneOf(r).distance_km) },
+    exercise: { name: "Exercise", unit: "min", val: r => firstOf(phoneOf(r).exercise_min, r.workout_min) },
+    heart: { name: "Resting heart rate", unit: "bpm", line: true, low: true, val: r => firstOf(r.resting_hr, phoneOf(r).resting_hr) },
+    weight: { name: "Weight", unit: "kg", dec: 1, line: true, val: r => firstOf(r.weight_kg, phoneOf(r).weight_kg),
+      goal: () => Number(((D.health && D.health.profile) || {}).goal_weight_kg) || null, tools: [["goal", "Your goal"], ["tools/bmi", "BMI"]] }
+  };
+  const TILE_K = { ate: "kcal", felt: "protein", water: "water", sleep: "sleep" };
+  const PHONE_K = { Slept: "sleep", "In bed": "sleep", Steps: "steps", Walked: "walked", Active: "active", Exercise: "exercise", Resting: "heart", Weight: "weight" };
+  function histKey(el) {
+    const t = el.closest('.v2-tile2[data-k]');
+    if (t) return TILE_K[t.dataset.k];
+    const h = el.closest("[data-mxhist]");
+    if (h) return h.dataset.mxhist;
+    const pc = el.closest("#uiPhone .v2-pc");
+    if (pc) return PHONE_K[((pc.querySelector(".v2-tl") || {}).textContent || "").trim()];
+    const lk = el.closest("#uiLack .v2-lack[data-k]");
+    if (lk) return TILE_K[lk.dataset.k];
+    if (el.closest('[data-mx="weight"]') && !el.closest(".mx-strip")) return "weight";
+    if (el.closest('[data-mx="protein"]')) return "protein";
+    return null;
+  }
+  const HD = { rows: [], at: 0, end: false, job: null };
+  const dayBefore = d => { const t = new Date(d + "T12:00:00"); t.setDate(t.getDate() - 1); return ymd(t); };
+  function histMore() {
+    if (HD.job) return HD.job;
+    const last = HD.rows.length ? HD.rows[HD.rows.length - 1].day : "";
+    HD.job = get("/api/health/days?n=120" + (last ? "&end=" + dayBefore(last) : "")).then(x => {
+      const got = (x && Array.isArray(x.days)) ? x.days : [];
+      HD.rows = HD.rows.concat(got);
+      if (!got.length || got.every(r => r.empty)) HD.end = true;
+      HD.job = null;
+    }, () => { HD.job = null; HD.end = true; });
+    return HD.job;
+  }
+  function histFirst() {
+    if (HD.rows.length && Date.now() - HD.at < 120000) return Promise.resolve();
+    HD.rows = []; HD.end = false;
+    return histMore().then(() => { HD.at = Date.now(); });
+  }
+  async function histAll() { for (let i = 0; i < 15 && !HD.end; i++) await histMore(); }
+  const H = { k: null, span: store.get("mx.hspan", 30), sel: -1, pts: [] };
+  const SPANS = [[7, "Week"], [30, "Month"], [90, "3 months"], [0, "All"]];
+  const dayName = (d, wd = true) => {
+    const t = new Date(d + "T12:00:00");
+    return t.toLocaleDateString("en-GB", { weekday: wd ? "short" : undefined, day: "numeric", month: "short", year: t.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  };
+  const nice = (m, v) => v == null ? "–" : m.dec ? String(Math.round(v * 10 ** m.dec) / 10 ** m.dec) : fmt(v);
+  function histSeries(m) {
+    const t = today(), logged = HD.rows.filter(r => !r.empty && m.val(r) != null);
+    let from;
+    if (H.span) { const f = new Date(); f.setDate(f.getDate() - H.span + 1); from = ymd(f); }
+    else from = logged.length ? logged[logged.length - 1].day : t;
+    const days = HD.rows.filter(r => r.day >= from && r.day <= t).map(r => ({ day: r.day, v: r.empty ? null : m.val(r) })).reverse();
+    if (days.length <= 120) return { days, pts: days.map(d => ({ day: d.day, v: d.v, n: 1 })), unit: "day" };
+    const byMonth = days.length > 730, key = d => {
+      if (byMonth) return d.day.slice(0, 7);
+      const x = new Date(d.day + "T12:00:00"); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return ymd(x);
+    };
+    const groups = new Map();
+    for (const d of days) { const k = key(d); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(d); }
+    const pts = [...groups.entries()].map(([k, g]) => {
+      const v = g.map(x => x.v).filter(x => x != null);
+      return { day: g[0].day, v: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null, n: g.length };
+    });
+    return { days, pts, unit: byMonth ? "month" : "week" };
+  }
+  function histChart(m, pts, goal) {
+    const w = 340, h = 150, vals = pts.map(p => p.v).filter(v => v != null);
+    if (!vals.length) return `<div class="mx-hnone">Nothing logged in this time yet.</div>`;
+    let lo = 0, hi = Math.max(...vals, goal || 0, 1) * 1.08;
+    if (m.line) { const all = vals.concat(goal ? [goal] : []); const a = Math.min(...all), b = Math.max(...all), pad = Math.max((b - a) * 0.18, 1); lo = a - pad; hi = b + pad; }
+    const y = v => h - ((v - lo) / (hi - lo)) * h, slot = w / pts.length;
+    let s = "";
+    if (m.line) {
+      const xy = pts.map((p, i) => p.v == null ? null : [i * slot + slot / 2, y(p.v)]).filter(Boolean);
+      s += `<polyline class="ln" points="${xy.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ")}"/>`;
+      pts.forEach((p, i) => { if (p.v != null) s += `<circle class="dt${i === H.sel ? " sel" : ""}" data-i="${i}" cx="${(i * slot + slot / 2).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${pts.length > 60 ? 2.2 : 3.6}"/>`; });
+    } else {
+      const bw = Math.max(1.6, Math.min(18, slot * 0.62));
+      pts.forEach((p, i) => {
+        const x = (i * slot + (slot - bw) / 2).toFixed(1);
+        s += `<rect class="o" x="${x}" y="0" width="${bw.toFixed(1)}" height="${h}" rx="${(bw / 2).toFixed(1)}"/>`;
+        if (p.v == null || p.v <= 0) return;
+        const bh = Math.max(bw * 0.6, h - y(p.v)), hit = goal && (m.low ? p.v <= goal : p.v >= goal);
+        s += `<rect class="${hit ? "hot" : "on"}${i === H.sel ? " sel" : ""}" data-i="${i}" x="${x}" y="${(h - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="${Math.min(bw / 2, bh / 2).toFixed(1)}"/>`;
+      });
+    }
+    if (goal && goal > lo && goal < hi) s += `<line class="t" x1="0" x2="${w}" y1="${y(goal).toFixed(1)}" y2="${y(goal).toFixed(1)}"/>`;
+    const lab = i => `<text x="${(i * slot + slot / 2).toFixed(1)}" y="${h + 16}" text-anchor="${i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle"}">${esc(dayName(pts[i].day, false))}</text>`;
+    s += lab(0) + (pts.length > 2 ? lab(Math.floor((pts.length - 1) / 2)) : "") + (pts.length > 1 ? lab(pts.length - 1) : "");
+    return `<svg class="mx-hc${H.sel >= 0 ? " picked" : ""}${m.line ? " line" : ""}" viewBox="-4 -6 ${w + 8} ${h + 24}" data-n="${pts.length}" aria-hidden="true">${s}</svg>`;
+  }
+  function histBody() {
+    const m = HM[H.k], goal = m.goal ? m.goal() : null, ser = histSeries(m);
+    H.pts = ser.pts;
+    const got = ser.days.filter(d => d.v != null), vals = got.map(d => d.v);
+    const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+    const best = vals.length ? (m.low ? Math.min(...vals) : Math.max(...vals)) : null;
+    const hit = goal && !m.line ? vals.filter(v => v >= goal).length : null;
+    const p = H.sel >= 0 ? H.pts[H.sel] : null;
+    const head = p ? (ser.unit === "day" ? dayName(p.day) : (ser.unit === "week" ? "Week of " : "") + dayName(p.day, false)) + (ser.unit === "day" ? "" : " · average")
+      : m.line ? "Latest" : "Average a day";
+    const big = p ? p.v : m.line ? (got.length ? got[got.length - 1].v : null) : avg;
+    const when = ser.days.length ? `${dayName(ser.days[0].day, false)} – ${dayName(ser.days[ser.days.length - 1].day, false)}` : "";
+    const stat = (k, v) => `<div><small>${esc(k)}</small><b>${v}</b></div>`;
+    const change = m.line && got.length > 1 ? got[got.length - 1].v - got[0].v : null;
+    const list = got.slice().reverse().slice(0, 400).map(d => {
+      const on = goal && !m.line && (m.low ? d.v <= goal : d.v >= goal);
+      return `<div class="mx-hr${on ? " on" : ""}"><span>${esc(dayName(d.day))}</span><b>${nice(m, d.v)}<small> ${esc(m.unit)}</small></b>`
+        + (goal && !m.line ? `<i><em style="width:${Math.min(100, Math.round(d.v / goal * 100))}%"></em></i>` : "") + "</div>";
+    }).join("");
+    return `<div class="mx-hread"><small>${esc(head)}</small><b>${nice(m, big)}<small> ${esc(m.unit)}</small></b><span>${esc(when)}${ser.unit === "day" ? "" : ` · a ${ser.unit} a bar`}</span></div>`
+      + histChart(m, H.pts, goal)
+      + `<div class="mx-hst">${stat("Average", nice(m, avg) + " " + esc(m.unit))}${stat(m.low ? "Lowest" : m.line ? "Highest" : "Best", nice(m, best) + " " + esc(m.unit))}`
+      + stat("Logged", `${got.length} of ${ser.days.length} days`)
+      + (hit != null ? stat("On target", plural(hit, "day")) : change != null ? stat("Change", (change > 0 ? "+" : "") + nice(m, change) + " " + esc(m.unit)) : stat("Goal", goal ? nice(m, goal) + " " + esc(m.unit) : "–"))
+      + "</div>"
+      + (goal ? `<p class="mx-hwp">The dashed line is your ${m.line ? "goal" : "target"}, ${nice(m, goal)} ${esc(m.unit)}.${hit != null ? " Green: target met." : ""}</p>` : "")
+      + `<h4>Every day</h4>` + (list ? `<div class="mx-hl">${list}</div>${got.length > 400 ? `<p class="mx-hwp">And ${got.length - 400} days before.</p>` : ""}` : `<p class="mx-hwp">No ${esc(m.name.toLowerCase())} logged in this time.</p>`)
+      + (m.tools ? `<div class="mx-hgo">${m.tools.map(([o, t]) => `<button type="button" data-mxhgo="${o}">${esc(t)}</button>`).join("")}</div>` : "");
+  }
+  function histPaint() {
+    const box = $(".mx-hist .mx-hb");
+    if (!box) return;
+    box.innerHTML = histBody();
+    $$(".mx-hist .mx-hseg button").forEach(b => b.classList.toggle("on", Number(b.dataset.mxhs) === H.span));
+  }
+  function histOpen(k) {
+    if (!HM[k]) return;
+    H.k = k; H.sel = -1;
+    closeHow();
+    const h = `<div class="mx-how mx-hist" role="dialog" aria-modal="true" aria-label="${esc(HM[k].name)} over time"><div class="mx-howb" data-mxclose></div><section class="mx-hows">`
+      + `<div class="mx-howh"><h3>${esc(HM[k].name)}</h3><button type="button" class="mx-howx" data-mxclose aria-label="Close">${IC.plus}</button></div>`
+      + `<div class="mx-hseg" role="tablist">${SPANS.map(([n, t]) => `<button type="button" role="tab" data-mxhs="${n}"${n === H.span ? ' class="on"' : ""}>${t}</button>`).join("")}</div>`
+      + `<div class="mx-hb"><div class="mx-hnone">Loading…</div></div></section></div>`;
+    document.body.insertAdjacentHTML("beforeend", h);
+    const el = document.body.lastElementChild;
+    requestAnimationFrame(() => el.classList.add("on"));
+    histFirst().then(() => (H.span ? null : histAll())).then(histPaint);
+  }
+  document.addEventListener("click", e => {
+    const s = e.target.closest && e.target.closest(".mx-hist [data-mxhs]");
+    if (s) {
+      e.preventDefault();
+      H.span = Number(s.dataset.mxhs); H.sel = -1;
+      store.set("mx.hspan", H.span);
+      post({ vibrate: 6 });
+      if (!H.span && !HD.end) { histPaint(); histAll().then(histPaint); } else histPaint();
+      return;
+    }
+    const g = e.target.closest && e.target.closest(".mx-hist [data-mxhgo]");
+    if (g) { e.preventDefault(); closeHow(); post({ vibrate: 8 }); post({ open: g.dataset.mxhgo }); }
+  }, true);
+  const histPick = e => {
+    const svg = e.target.closest && e.target.closest(".mx-hist .mx-hc");
+    if (!svg || !H.pts.length) return;
+    const t = e.touches ? e.touches[0] : e, r = svg.getBoundingClientRect();
+    const i = clamp(Math.floor(((t.clientX - r.left) / r.width) * H.pts.length), 0, H.pts.length - 1);
+    const pick = H.pts[i].v == null ? -1 : i;
+    if (pick === H.sel) return;
+    H.sel = pick;
+    if (pick >= 0) post({ vibrate: 4 });
+    histPaint();
+  };
+  document.addEventListener("touchstart", histPick, { passive: true });
+  document.addEventListener("touchmove", histPick, { passive: true });
+  document.addEventListener("click", e => {
+    if (!e.target.closest || !e.target.closest(".mx-hist .mx-hb")) return;
+    if (e.target.closest(".mx-hc")) return histPick(e);
+    if (H.sel >= 0 && !e.target.closest("button")) { H.sel = -1; histPaint(); }
+  });
   let restAt = 0;
   setInterval(() => {
     if (!inApp() || document.hidden) return;
@@ -770,14 +949,12 @@
   }, true);
   document.addEventListener("click", e => {
     if (!inApp() || document.documentElement.dataset.tab !== "health" || !e.target.closest || !e.target.closest("#uiPage")) return;
-    for (const [sel, tool] of CARD_TOOL) {
-      if (!e.target.closest(sel)) continue;
-      e.preventDefault();
-      e.stopPropagation();
-      post({ vibrate: 8 });
-      post({ open: "tools/" + tool });
-      return;
-    }
+    const k = histKey(e.target);
+    if (!k) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    post({ vibrate: 8 });
+    histOpen(k);
   }, true);
   document.addEventListener("click", e => {
     const g = inApp() && e.target.closest && e.target.closest("[data-mxgym]");

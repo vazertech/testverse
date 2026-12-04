@@ -38,6 +38,8 @@ final class SlackStore: ObservableObject {
     private var rosterSent = false
     private var noMark = Set<String>()
     private var look: SlackLook?
+    private var bgLook = false
+    private var archived = Set((UserDefaults.standard.stringArray(forKey: "slack.archived")) ?? [])
 
     private struct Saved: Codable {
         var me: String
@@ -132,7 +134,7 @@ final class SlackStore: ObservableObject {
             }.map { $0.id }
             var n = 0
             for id in order {
-                guard active, SlackKey.ready else { break }
+                guard active || (bgLook && n < 10), SlackKey.ready else { break }
                 await peek(id)
                 n += 1
                 if n % 4 == 0 { pushList() }
@@ -708,6 +710,12 @@ final class SlackStore: ObservableObject {
         let id = (p["id"] as? String) ?? ""
         if act == "ready" { rosterSent = false; pushList(); return }
         if act == "close" { openId = nil; openThread = nil; return }
+        if act == "archived" {
+            archived = Set(((p["ids"] as? [Any]) ?? []).compactMap { $0 as? String })
+            UserDefaults.standard.set(Array(archived), forKey: "slack.archived")
+            publishGlance()
+            return
+        }
         if act == "unthread" { let t = openThread; openThread = nil; if let t = t { pushChat(t.id) }; return }
         guard hasKey else { return }
         let uid: (Any?) -> String? = { v in
@@ -829,6 +837,29 @@ final class SlackStore: ObservableObject {
         }
         let p: [String: Any] = ["on": hasKey, "rows": rows, "live": liveOn]
         js("window.MooSlack && window.MooSlack.list(\(json(p)))")
+        publishGlance()
+    }
+
+    private func publishGlance() {
+        guard SlackKey.ready else { SlackGlance(on: false).publish(); return }
+        var g = SlackGlance(on: true)
+        var from: [String: Int] = [:]
+        for c in chats.values where !hidden.contains(c.id) && !archived.contains(c.id) {
+            let n = c.unread + threadUnread(c.id)
+            guard n > 0 else { continue }
+            g.unread += n
+            from[title(c), default: 0] += n
+        }
+        g.from = from
+        g.publish()
+    }
+
+    func backgroundLook() async {
+        guard SlackKey.ready, !active, !bgLook else { return }
+        if chats.isEmpty { loadSaved() }
+        bgLook = true
+        defer { bgLook = false }
+        await sync()
     }
 
     private func pushChat(_ id: String) {

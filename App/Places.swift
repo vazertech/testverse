@@ -320,6 +320,7 @@ enum Background {
                 await MooLink.shared.flush()
                 await WidgetBoard.wait()
                 if PulseKey.ready { await PulseInbox.shared.refresh() }
+                if SlackKey.ready { await SlackStore.shared.backgroundLook() }
             }
             task.expirationHandler = { work.cancel() }
             Task {

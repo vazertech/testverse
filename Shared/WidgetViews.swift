@@ -4,6 +4,9 @@ import WidgetKit
 
 enum RingKind: String, CaseIterable {
     case screen, work, diet, messages
+    case slack
+
+    static let today: [RingKind] = [.screen, .work, .slack, .messages]
 }
 
 struct MooEntry: TimelineEntry {
@@ -15,6 +18,8 @@ struct MooEntry: TimelineEntry {
     var ring: RingKind = .screen
     var glance: PulseGlance? = PulseKey.ready ? PulseGlance.saved() : nil
     var messages: Int { glance?.unread ?? 0 }
+    var slack: SlackGlance? = SlackGlance.saved()
+    var slackCount: Int { slack.map { $0.on ? $0.unread : 0 } ?? 0 }
 }
 
 extension Board {
@@ -179,7 +184,44 @@ extension MooEntry {
         case .work: return workFace
         case .diet: return dietFace
         case .messages: return messagesFace
+        case .slack: return slackFace
         }
+    }
+
+    private func slices(_ f: inout RingFace, _ from: [String: Int], _ n: Int) {
+        let c = Calm.colors(for: accent)
+        let list = from.filter { $0.value > 0 }.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+        guard !list.isEmpty else {
+            f.parts = [RingPart(value: Double(n), color: accent)]
+            return
+        }
+        var sum = 0
+        for (i, w) in list.prefix(4).enumerated() {
+            let col = c[min(i, c.count - 1)]
+            f.parts.append(RingPart(value: Double(w.value), color: col))
+            f.keys.append(.init(name: w.key, value: "\(w.value)", color: col))
+            sum += w.value
+        }
+        if n > sum {
+            f.parts.append(RingPart(value: Double(n - sum), color: Calm.other))
+            f.keys.append(.init(name: "Others", value: "\(n - sum)", color: Calm.other))
+        }
+    }
+
+    private var slackFace: RingFace {
+        var f = RingFace(kind: .slack, title: "Slack", icon: "number", opens: "chats/slack")
+        guard let g = slack, g.on else {
+            f.note = "Add Slack in Setup"
+            f.short = "No Slack"
+            return f
+        }
+        let n = g.unread
+        f.value = "\(n)"
+        f.note = n == 0 ? "All caught up" : n == 1 ? "1 unread message" : "\(n) unread messages"
+        f.short = n == 0 ? "All read" : "\(n) unread"
+        guard n > 0 else { return f }
+        slices(&f, g.from ?? [:], n)
+        return f
     }
 
     private var screenFace: RingFace {
@@ -275,23 +317,7 @@ extension MooEntry {
         f.note = n == 0 ? "All caught up" : n == 1 ? "1 active message" : "\(n) active messages"
         f.short = n == 0 ? "All read" : "\(n) active"
         guard n > 0 else { return f }
-        let c = Calm.colors(for: accent)
-        let from = (g.from ?? [:]).filter { $0.value > 0 }.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-        guard !from.isEmpty else {
-            f.parts = [RingPart(value: Double(n), color: accent)]
-            return f
-        }
-        var sum = 0
-        for (i, w) in from.prefix(4).enumerated() {
-            let col = c[min(i, c.count - 1)]
-            f.parts.append(RingPart(value: Double(w.value), color: col))
-            f.keys.append(.init(name: w.key, value: "\(w.value)", color: col))
-            sum += w.value
-        }
-        if n > sum {
-            f.parts.append(RingPart(value: Double(n - sum), color: Calm.other))
-            f.keys.append(.init(name: "Others", value: "\(n - sum)", color: Calm.other))
-        }
+        slices(&f, g.from ?? [:], n)
         return f
     }
 
@@ -493,22 +519,21 @@ struct StatsView: View {
     }
 
     private var rectangular: some View {
-        let n = entry.messages
+        let p = entry.messages, s = entry.slackCount
+        let hasS = entry.slack?.on == true, hasP = PulseKey.ready
+        let parts = (hasS ? ["\(s) Slack"] : []) + (hasP || !hasS ? ["\(p) Pulse"] : [])
+        let title = p + s == 0 ? "No new messages" : parts.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 4) {
-                Image(systemName: n > 0 ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
-                    .font(.system(size: 12, weight: .bold))
-                Text(n == 0 ? "No active messages" : n == 1 ? "1 active message" : "\(n) active messages")
-                    .font(.headline).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .widgetAccentable()
+            Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                .widgetAccentable()
+                .accessibilityLabel(p + s == 0 ? "No new messages" : "\(s) Slack and \(p) Pulse messages")
             HStack(spacing: 4) {
                 Image(systemName: "checklist").font(.system(size: 11, weight: .semibold))
                 Text(workLine).font(.subheadline).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .widgetURL(route("pulse/mentions"))
+        .widgetURL(route(p == 0 && s > 0 ? "chats/slack" : "pulse/mentions"))
     }
 
     private var workLine: String {
@@ -561,7 +586,7 @@ struct StatsView: View {
         VStack(spacing: 8) {
             head
             HStack(alignment: .top, spacing: 10) {
-                ForEach(RingKind.allCases, id: \.self) { k in column(entry.face(k)) }
+                ForEach(RingKind.today, id: \.self) { k in column(entry.face(k)) }
             }
             .frame(maxHeight: .infinity)
         }
@@ -572,7 +597,7 @@ struct StatsView: View {
         return VStack(alignment: .leading, spacing: 8) {
             head
             HStack(alignment: .top, spacing: 10) {
-                ForEach(RingKind.allCases, id: \.self) { k in column(entry.face(k), ring: 46, note: false) }
+                ForEach(RingKind.today, id: \.self) { k in column(entry.face(k), ring: 46, note: false) }
             }
             Link(destination: s.link) {
                 VStack(alignment: .leading, spacing: 4) {

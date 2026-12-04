@@ -56,7 +56,7 @@ struct WidgetsView: View {
                     WidgetFrame(size: .small, opens: "updates") { RingCard(entry: e, kind: .work) }
                 }
                 HStack(spacing: 12) {
-                    WidgetFrame(size: .small, opens: "health") { RingCard(entry: e, kind: .diet) }
+                    WidgetFrame(size: .small, opens: "chats/slack") { RingCard(entry: e, kind: .slack) }
                     WidgetFrame(size: .small, opens: "pulse/mentions") { RingCard(entry: e, kind: .messages) }
                 }
             case 2:
@@ -85,7 +85,7 @@ struct WidgetsView: View {
     private var note: String {
         switch kind {
         case 0: return "Moo today, medium and large. A ring opens its page; the + opens a new to-do."
-        case 1: return "Moo ring, small. Touch and hold it on the Home Screen, then Edit Widget, to pick screen time, work done or diet."
+        case 1: return "Moo ring, small. Touch and hold it on the Home Screen, then Edit Widget, to pick screen time, work done, diet, Slack or Pulse messages."
         case 2: return "Pulse to-do. The + opens a new to-do."
         case 3: return "Moo gym. Also on the Lock Screen: a ring with your level, or a line with today's session."
         default: return "Moo today on the Lock Screen: your open tasks, the time spent today and a +. A tap opens a new to-do."

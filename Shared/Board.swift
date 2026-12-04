@@ -370,6 +370,25 @@ enum WidgetBoard {
     static func wait() async { await WidgetBoard.job?.value }
 }
 
+struct SlackGlance: Codable, Equatable {
+    var on = false
+    var unread = 0
+    var from: [String: Int]?
+
+    private static var store: UserDefaults { MooGroup.defaults ?? .standard }
+
+    static func saved() -> SlackGlance? {
+        store.data(forKey: "moo.slack").flatMap { try? JSONDecoder().decode(SlackGlance.self, from: $0) }
+    }
+
+    func publish() {
+        guard Self.saved() != self else { return }
+        Self.store.set(try? JSONEncoder().encode(self), forKey: "moo.slack")
+        WidgetCenter.shared.reloadTimelines(ofKind: "MooStats")
+        WidgetCenter.shared.reloadTimelines(ofKind: "MooRing")
+    }
+}
+
 struct PulseGlance: Codable, Equatable {
     var unread = 0
     var who = ""
