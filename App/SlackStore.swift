@@ -23,6 +23,7 @@ final class SlackStore: ObservableObject {
     private var dirty = Set<String>()
     private var hidden = Set<String>()
     private var seenReplies = Set<String>()
+    private var threadSeen: [String: Int] = [:]
     private var openId: String?
     private var openThread: (id: String, ts: String)?
     private var threadMsgs: [SlackMsg] = []
@@ -33,6 +34,10 @@ final class SlackStore: ObservableObject {
     private var problemLine = ""
     private var timer: Timer?
     private let live = SlackLive()
+    private var teamId = ""
+    private var rosterSent = false
+    private var noMark = Set<String>()
+    private var look: SlackLook?
 
     private struct Saved: Codable {
         var me: String
@@ -41,6 +46,8 @@ final class SlackStore: ObservableObject {
         var usersAt: Date
         var chats: [String: SlackChat]
         var hidden: [String]
+        var threadSeen: [String: Int]?
+        var teamId: String?
     }
 
     private static let palette = ["#D9480F", "#1971C2", "#2B8A3E", "#AE3EC9", "#E67700", "#0C8599", "#C2255C",
@@ -98,10 +105,11 @@ final class SlackStore: ObservableObject {
         syncing = true
         defer { syncing = false }
         do {
-            if me.isEmpty {
+            if me.isEmpty || teamId.isEmpty {
                 let a = try await SlackAPI.call("auth.test")
                 me = (a["user_id"] as? String) ?? ""
                 team = (a["team"] as? String) ?? ""
+                teamId = (a["team_id"] as? String) ?? ""
             }
             if users.isEmpty || Date().timeIntervalSince(usersAt) > 86400 { try await loadUsers() }
             let list = try await loadConversations()
@@ -154,13 +162,15 @@ final class SlackStore: ObservableObject {
                 let disp = (prof["display_name"] as? String) ?? ""
                 let short = disp.isEmpty ? (real.split(separator: " ").first.map(String.init) ?? real) : disp
                 all[id] = SlackUser(id: id, name: real, short: short, handle: (u["name"] as? String) ?? "",
-                                    pic: prof["image_72"] as? String, bot: (u["is_bot"] as? Bool) ?? false)
+                                    pic: prof["image_72"] as? String, bot: (u["is_bot"] as? Bool) ?? false,
+                                    gone: (u["deleted"] as? Bool) ?? false)
             }
             cursor = SlackAPI.cursor(j)
             if cursor.isEmpty { break }
         }
         users = all
         usersAt = Date()
+        rosterSent = false
         reindex()
     }
 
@@ -262,6 +272,8 @@ final class SlackStore: ObservableObject {
     private func openThreadView(_ id: String, _ ts: String) {
         openThread = (id, ts)
         threadMsgs = []
+        if let p = msgs[id]?.first(where: { $0.ts == ts }) { threadSeen[id + " " + ts] = p.replies }
+        pushList()
         threadLoading = true
         pushThread()
         Task {
@@ -270,6 +282,7 @@ final class SlackStore: ObservableObject {
                 let got = ((j["messages"] as? [[String: Any]]) ?? []).compactMap { SlackMsg($0, me: self.me) }
                 guard let t = self.openThread, t.id == id, t.ts == ts else { return }
                 self.threadMsgs = got.sorted { $0.at < $1.at }
+                self.threadSeen[id + " " + ts] = max(got.count - 1, self.threadSeen[id + " " + ts] ?? 0)
                 for m in got { self.seenReplies.insert(m.ts) }
                 self.threadLoading = false
                 self.pushThread()
@@ -337,12 +350,17 @@ final class SlackStore: ObservableObject {
             pushThread()
         }
         let counted = seenReplies.insert(m.ts).inserted
-        guard counted, var list = msgs[ch], let i = list.firstIndex(where: { $0.ts == parent }) else { return }
+        guard counted, var list = msgs[ch] ?? SlackCache.load([SlackMsg].self, "m-\(ch).json"),
+              let i = list.firstIndex(where: { $0.ts == parent }) else { return }
+        let k = ch + " " + parent
+        if threadSeen[k] == nil { threadSeen[k] = list[i].replies }
         list[i].replies += 1
         if let u = m.user, !list[i].replyUsers.contains(u) { list[i].replyUsers.append(u) }
+        if m.user == me || (openThread?.id == ch && openThread?.ts == parent) { threadSeen[k] = list[i].replies }
         msgs[ch] = list
         dirty.insert(ch)
         if openId == ch { pushChat(ch) }
+        pushList()
     }
 
     private func mutate(_ id: String, _ ts: String, _ f: (inout SlackMsg) -> Void) {
@@ -358,10 +376,8 @@ final class SlackStore: ObservableObject {
         }
     }
 
-    private func send(_ id: String, _ text: String, thread: String?, broadcast: Bool, tag: String) async {
-        let safe = text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-        var p = ["channel": id, "text": safe]
+    private func send(_ id: String, _ text: String, thread: String?, broadcast: Bool, mentions: [(String, String)], tag: String) async {
+        var p = ["channel": id, "text": slackText(text, mentions)]
         if let t = thread {
             p["thread_ts"] = t
             if broadcast { p["reply_broadcast"] = "true" }
@@ -403,7 +419,7 @@ final class SlackStore: ObservableObject {
     }
 
     private func markRead(_ ch: String) {
-        guard var c = chats[ch], let latest = msgs[ch]?.last?.ts ?? c.latest else { return }
+        guard !noMark.contains(ch), var c = chats[ch], let latest = msgs[ch]?.last?.ts ?? c.latest else { return }
         if c.unread == 0, (Double(c.lastRead ?? "") ?? 0) >= (Double(latest) ?? 0) { return }
         c.unread = 0
         c.lastRead = latest
@@ -428,13 +444,302 @@ final class SlackStore: ObservableObject {
         Task { await sync() }
     }
 
+    private func ments(_ v: Any?) -> [(String, String)] {
+        guard let list = v as? [[String: Any]] else { return [] }
+        return list.prefix(50).compactMap { o -> (String, String)? in
+            guard let n = o["n"] as? String, !n.isEmpty, n.count <= 80, let u = o["u"] as? String,
+                  u.range(of: "^[UW][A-Z0-9]{2,20}$", options: .regularExpression) != nil else { return nil }
+            return (n, u)
+        }
+    }
+
+    private func slackText(_ text: String, _ mentions: [(String, String)]) -> String {
+        func esc(_ x: String) -> String {
+            x.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+        }
+        var t = esc(text)
+        for (n, u) in mentions.sorted(by: { $0.0.count > $1.0.count }) {
+            t = t.replacingOccurrences(of: "@" + esc(n), with: "<@" + u + ">")
+        }
+        return t
+    }
+
+    private func toast(_ text: String) {
+        js("window.MooSlack && window.MooSlack.toast && window.MooSlack.toast(\(json(["text": text] as [String: Any])))")
+    }
+
+    private func profile(_ u: String) async {
+        do {
+            let j = try await SlackAPI.call("users.info", ["user": u])
+            guard let d = j["user"] as? [String: Any] else { throw SlackError.shape }
+            let prof = (d["profile"] as? [String: Any]) ?? [:]
+            func str(_ k: String) -> String { ((prof[k] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+            let names = [str("real_name"), (d["real_name"] as? String) ?? "", str("display_name"), (d["name"] as? String) ?? ""]
+            var o: [String: Any] = ["u": u, "name": names.first { !$0.isEmpty } ?? "Someone", "display": str("display_name"),
+                                    "title": str("title"), "status": str("status_text"), "emoji": str("status_emoji"),
+                                    "pronouns": str("pronouns"), "phone": str("phone"), "email": str("email"),
+                                    "tz": (d["tz_label"] as? String) ?? "", "bot": (d["is_bot"] as? Bool) ?? false,
+                                    "gone": (d["deleted"] as? Bool) ?? false, "me": u == me, "color": color(u)]
+            if let off = (d["tz_offset"] as? NSNumber)?.intValue { o["off"] = off }
+            let big = [prof["image_1024"], prof["image_512"], prof["image_192"], prof["image_72"]].compactMap { $0 as? String }.first
+            if let a = SlackImages.url(big) { o["pic"] = a }
+            if let c = chats.values.first(where: { $0.kind == "im" && $0.user == u }) { o["dm"] = c.id }
+            js("window.MooSlack && window.MooSlack.profile(\(json(o)))")
+        } catch {
+            js("window.MooSlack && window.MooSlack.profile(\(json(["u": u, "fail": SlackError.line(error)] as [String: Any])))")
+        }
+    }
+
+    private func openDM(_ u: String) async {
+        let go: (String) -> Void = { id in
+            self.js("window.MooSlack && window.MooSlack.go(\(self.json(["id": id] as [String: Any])))")
+        }
+        if let c = chats.values.first(where: { $0.kind == "im" && $0.user == u }) {
+            if hidden.remove(c.id) != nil { hiddenCount = hidden.count; save() }
+            pushList()
+            go(c.id)
+            return
+        }
+        do {
+            let j = try await SlackAPI.call("conversations.open", ["users": u, "return_im": "true"])
+            guard let ch = j["channel"] as? [String: Any], let id = ch["id"] as? String else { throw SlackError.shape }
+            if chats[id] == nil {
+                chats[id] = SlackChat(id: id, kind: "im", name: "", user: u, lastRead: nil, latest: nil, preview: nil, who: nil,
+                                      unread: 0, members: nil)
+            }
+            pushList()
+            go(id)
+            save()
+        } catch {
+            toast("Couldn't open the chat: " + SlackError.line(error))
+        }
+    }
+
+    private func info(_ id: String) async {
+        guard let c = chats[id] else { return }
+        let t = title(c)
+        var o: [String: Any] = ["id": id, "kind": c.kind, "name": t, "color": color(id), "initials": initials(t)]
+        if let n = c.members { o["count"] = n }
+        do {
+            let i = try await SlackAPI.call("conversations.info", ["channel": id, "include_num_members": "true"])
+            let ch = (i["channel"] as? [String: Any]) ?? [:]
+            o["topic"] = ((ch["topic"] as? [String: Any])?["value"] as? String) ?? ""
+            o["purpose"] = ((ch["purpose"] as? [String: Any])?["value"] as? String) ?? ""
+            if let n = (ch["num_members"] as? NSNumber)?.intValue { o["count"] = n }
+            if let at = (ch["created"] as? NSNumber)?.doubleValue { o["created"] = at * 1000 }
+            var ids: [String] = []
+            var cursor = ""
+            for _ in 0..<3 {
+                var q = ["channel": id, "limit": "200"]
+                if !cursor.isEmpty { q["cursor"] = cursor }
+                let m = try await SlackAPI.call("conversations.members", q)
+                ids += (m["members"] as? [String]) ?? []
+                cursor = SlackAPI.cursor(m)
+                if cursor.isEmpty { break }
+            }
+            var ppl: [String: Any] = [:]
+            for u in ids {
+                guard let x = users[u] else { continue }
+                var q: [String: Any] = ["n": x.short, "f": x.name, "c": color(u)]
+                if let a = SlackImages.url(x.pic) { q["a"] = a }
+                ppl[u] = q
+            }
+            o["members"] = ids.filter { users[$0] != nil }
+            o["people"] = ppl
+            o["more"] = !cursor.isEmpty
+        } catch {
+            o["fail"] = SlackError.line(error)
+        }
+        js("window.MooSlack && window.MooSlack.info(\(json(o)))")
+    }
+
+    private func found(_ id: String, _ ts: String) -> SlackMsg? {
+        msgs[id]?.first(where: { $0.ts == ts }) ?? threadMsgs.first(where: { $0.ts == ts })
+    }
+
+    private func edit(_ id: String, _ ts: String, _ text: String, _ mentions: [(String, String)]) async {
+        guard let m = found(id, ts), m.user == me else { return }
+        let body = slackText(text, mentions)
+        do {
+            let j = try await SlackAPI.call("chat.update", ["channel": id, "ts": ts, "text": body])
+            let now = (j["text"] as? String) ?? body
+            mutate(id, ts) { $0.text = now; $0.edited = true }
+            if var c = chats[id], c.latest == ts, var after = found(id, ts) {
+                after.text = now
+                c.preview = previewText(after)
+                chats[id] = c
+                pushList()
+            }
+        } catch {
+            problem(id, SlackError.line(error), thread: openThread != nil)
+        }
+    }
+
+    private func delete(_ id: String, _ ts: String) async {
+        guard let m = found(id, ts), m.user == me else { return }
+        do {
+            _ = try await SlackAPI.call("chat.delete", ["channel": id, "ts": ts])
+            if var list = msgs[id] {
+                list.removeAll { $0.ts == ts }
+                if let t = m.thread, t != ts, let i = list.firstIndex(where: { $0.ts == t }) { list[i].replies = max(0, list[i].replies - 1) }
+                msgs[id] = list
+                dirty.insert(id)
+            }
+            threadMsgs.removeAll { $0.ts == ts }
+            if openId == id { pushChat(id) }
+            if openThread?.id == id { pushThread() }
+        } catch {
+            problem(id, SlackError.line(error), thread: openThread != nil)
+        }
+    }
+
+    private func link(_ id: String, _ ts: String) async {
+        do {
+            let j = try await SlackAPI.call("chat.getPermalink", ["channel": id, "message_ts": ts])
+            guard let u = j["permalink"] as? String, u.hasPrefix("https://") else { throw SlackError.shape }
+            UIPasteboard.general.string = u
+            toast("Link copied")
+        } catch {
+            toast("Couldn't get the link: " + SlackError.line(error))
+        }
+    }
+
+    private func markUnread(_ id: String, _ ts: String) {
+        guard var c = chats[id], let list = msgs[id], let i = list.firstIndex(where: { $0.ts == ts }) else { return }
+        let before = i > 0 ? list[i - 1].ts : String(format: "%.6f", max(0, list[i].at - 0.000001))
+        c.lastRead = before
+        c.unread = max(1, list[i...].filter { $0.user != me }.count)
+        chats[id] = c
+        noMark.insert(id)
+        if openId == id { openId = nil; openThread = nil }
+        pushList()
+        js("window.MooSlack && window.MooSlack.close()")
+        Task { _ = try? await SlackAPI.call("conversations.mark", ["channel": id, "ts": before]) }
+    }
+
+    private func picture(_ raw: String, save: Bool) async {
+        guard let d = await SlackImages.data(raw) else { toast("Couldn't get the picture"); return }
+        if save {
+            SlackUI.save(d) { [weak self] ok in
+                self?.toast(ok ? "Saved to Photos" : "Photos didn't let Moo add it (Settings › Moo › Photos)")
+            }
+        } else if let img = UIImage(data: d) {
+            SlackUI.share([img])
+        }
+    }
+
+    private func openFile(_ raw: String, name: String) async {
+        guard let u = URL(string: raw) else { return }
+        toast("Opening…")
+        do {
+            let f = try await SlackFiles.download(u, name: name)
+            let l = SlackLook(f)
+            look = l
+            SlackUI.look(l)
+        } catch {
+            toast("Couldn't open it: " + SlackError.line(error))
+        }
+    }
+
+    private func openInSlack(user: String?, chat: String?) {
+        guard teamId.range(of: "^[TE][A-Z0-9]{2,20}$", options: .regularExpression) != nil else { return }
+        var s = "slack://open?team=" + teamId
+        if let u = user { s = "slack://user?team=\(teamId)&id=\(u)" }
+        else if let c = chat, chats[c] != nil { s = "slack://channel?team=\(teamId)&id=\(c)" }
+        if let url = URL(string: s) { UIApplication.shared.open(url) }
+    }
+
+    private func upload(_ id: String, _ files: [(String, Data)], text: String, mentions: [(String, String)], thread: String?, tag: String) async {
+        do {
+            var done: [[String: String]] = []
+            for (name, data) in files {
+                let g = try await SlackAPI.call("files.getUploadURLExternal", ["filename": name, "length": String(data.count)])
+                guard let up = g["upload_url"] as? String, let fid = g["file_id"] as? String,
+                      let u = URL(string: up), SlackGuard.slackHost(u) else { throw SlackError.host }
+                var r = URLRequest(url: u)
+                r.httpMethod = "POST"
+                r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+                let (_, resp) = try await SlackAPI.session.upload(for: r, from: data)
+                guard let http = resp as? HTTPURLResponse else { throw SlackError.shape }
+                guard http.statusCode == 200 else { throw SlackError.http(http.statusCode) }
+                done.append(["id": fid, "title": name])
+            }
+            var q = ["files": json(done), "channel_id": id]
+            if let t = thread { q["thread_ts"] = t }
+            if !text.isEmpty { q["initial_comment"] = slackText(text, mentions) }
+            _ = try await SlackAPI.call("files.completeUploadExternal", q)
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if let t = thread { await reloadThread(id, t) }
+            await loadChat(id, quiet: true)
+            js("window.MooSlack && window.MooSlack.sent(\(json(["tag": tag, "ok": true] as [String: Any])))")
+        } catch {
+            js("window.MooSlack && window.MooSlack.sent(\(json(["tag": tag, "ok": false, "why": SlackError.line(error)] as [String: Any])))")
+        }
+    }
+
+    private func reloadThread(_ id: String, _ ts: String) async {
+        guard let j = try? await SlackAPI.call("conversations.replies", ["channel": id, "ts": ts, "limit": "200"]) else { return }
+        let got = ((j["messages"] as? [[String: Any]]) ?? []).compactMap { SlackMsg($0, me: me) }
+        guard let t = openThread, t.id == id, t.ts == ts else { return }
+        threadMsgs = got.sorted { $0.at < $1.at }
+        for m in got { seenReplies.insert(m.ts) }
+        threadSeen[id + " " + ts] = max(got.count - 1, threadSeen[id + " " + ts] ?? 0)
+        pushThread()
+        if let parent = got.first(where: { $0.ts == ts }) {
+            mutate(id, ts) { $0.replies = parent.replies; $0.replyUsers = parent.replyUsers }
+        }
+        pushList()
+    }
+
+    private func pushRoster() {
+        var list: [[String: Any]] = []
+        for u in users.values where !u.bot && u.gone != true && u.id != "USLACKBOT" {
+            var o: [String: Any] = ["id": u.id, "n": u.short, "f": u.name, "c": color(u.id)]
+            if let a = SlackImages.url(u.pic) { o["a"] = a }
+            list.append(o)
+            if list.count >= 4000 { break }
+        }
+        rosterSent = true
+        js("window.MooSlack && window.MooSlack.roster && window.MooSlack.roster(\(json(list)))")
+    }
+
     func handle(_ p: [String: Any]) {
         let act = (p["act"] as? String) ?? ""
         let id = (p["id"] as? String) ?? ""
-        if act == "ready" { pushList(); return }
+        if act == "ready" { rosterSent = false; pushList(); return }
         if act == "close" { openId = nil; openThread = nil; return }
-        if act == "unthread" { openThread = nil; return }
-        guard hasKey, chats[id] != nil else { return }
+        if act == "unthread" { let t = openThread; openThread = nil; if let t = t { pushChat(t.id) }; return }
+        guard hasKey else { return }
+        let uid: (Any?) -> String? = { v in
+            guard let s = v as? String, s.range(of: "^[UW][A-Z0-9]{2,20}$", options: .regularExpression) != nil else { return nil }
+            return s
+        }
+        switch act {
+        case "profile":
+            if let u = uid(p["u"]) { Task { await profile(u) } }
+            return
+        case "dm":
+            if let u = uid(p["u"]) { Task { await openDM(u) } }
+            return
+        case "roster":
+            pushRoster()
+            return
+        case "share", "save":
+            if let r = SlackImages.remote(p["src"] as? String) { Task { await picture(r, save: act == "save") } }
+            return
+        case "file":
+            if let r = SlackImages.remote(p["src"] as? String) {
+                let name = String(((p["name"] as? String) ?? "file").prefix(200))
+                Task { await openFile(r, name: name) }
+            }
+            return
+        case "slackapp":
+            openInSlack(user: uid(p["u"]), chat: p["id"] as? String)
+            return
+        default:
+            break
+        }
+        guard chats[id] != nil else { return }
         let tsOK: (String?) -> String? = { s in
             guard let s = s, s.range(of: "^[0-9]{6,12}\\.[0-9]{1,8}$", options: .regularExpression) != nil else { return nil }
             return s
@@ -443,7 +748,9 @@ final class SlackStore: ObservableObject {
         case "open":
             openId = id
             openThread = nil
+            noMark.remove(id)
             pushChat(id)
+            if !rosterSent { pushRoster() }
             Task { await loadChat(id, quiet: false) }
         case "older":
             Task { await older(id) }
@@ -455,7 +762,8 @@ final class SlackStore: ObservableObject {
             let thread = tsOK(p["thread"] as? String)
             if p["thread"] != nil && thread == nil { return }
             let tag = String(((p["tag"] as? String) ?? "").prefix(40))
-            Task { await send(id, text, thread: thread, broadcast: (p["broadcast"] as? Bool) ?? false, tag: tag) }
+            let ms = ments(p["mentions"])
+            Task { await send(id, text, thread: thread, broadcast: (p["broadcast"] as? Bool) ?? false, mentions: ms, tag: tag) }
         case "react":
             if let ts = tsOK(p["ts"] as? String), let n = p["name"] as? String,
                n.range(of: "^[a-z0-9_+:\\-]{1,80}$", options: .regularExpression) != nil {
@@ -463,6 +771,35 @@ final class SlackStore: ObservableObject {
             }
         case "hide":
             hide(id)
+        case "info":
+            Task { await info(id) }
+        case "edit":
+            let text = ((p["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let ts = tsOK(p["ts"] as? String), !text.isEmpty, text.count <= 8000 {
+                let ms = ments(p["mentions"])
+                Task { await edit(id, ts, text, ms) }
+            }
+        case "delete":
+            if let ts = tsOK(p["ts"] as? String) { Task { await delete(id, ts) } }
+        case "link":
+            if let ts = tsOK(p["ts"] as? String) { Task { await link(id, ts) } }
+        case "unread":
+            if let ts = tsOK(p["ts"] as? String) { markUnread(id, ts) }
+        case "upload":
+            guard let list = p["files"] as? [[String: Any]], (1...10).contains(list.count) else { return }
+            var files: [(String, Data)] = []
+            for f in list {
+                guard let b = f["b64"] as? String, b.count <= 36_000_000, let d = Data(base64Encoded: b),
+                      !d.isEmpty, d.count <= 26_214_400 else { return }
+                files.append((SlackFiles.safe((f["name"] as? String) ?? "file"), d))
+            }
+            let thread = tsOK(p["thread"] as? String)
+            if p["thread"] != nil && thread == nil { return }
+            let text = ((p["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard text.count <= 8000 else { return }
+            let tag = String(((p["tag"] as? String) ?? "").prefix(40))
+            let ms = ments(p["mentions"])
+            Task { await upload(id, files, text: text, mentions: ms, thread: thread, tag: tag) }
         default:
             break
         }
@@ -480,7 +817,7 @@ final class SlackStore: ObservableObject {
         if hasKey {
             for c in chats.values where !hidden.contains(c.id) {
                 let t = title(c)
-                var r: [String: Any] = ["id": c.id, "kind": c.kind, "name": t, "unread": c.unread,
+                var r: [String: Any] = ["id": c.id, "kind": c.kind, "name": t, "unread": c.unread + threadUnread(c.id),
                                         "time": (Double(c.latest ?? "") ?? 0) * 1000, "preview": c.preview ?? "",
                                         "initials": initials(t), "color": color(c.id)]
                 if let w = c.who {
@@ -500,9 +837,10 @@ final class SlackStore: ObservableObject {
         let list = Array((msgs[id] ?? []).suffix(400))
         let t = title(c)
         var p: [String: Any] = ["id": id, "kind": c.kind, "name": t, "sub": sub(c), "me": me, "color": color(id),
-                                "initials": initials(t), "people": people(list), "msgs": list.map { msgJSON($0) },
+                                "initials": initials(t), "people": people(list), "msgs": list.map { msgJSON($0, id) },
                                 "more": more[id] ?? true, "loading": loading.contains(id)]
         if c.kind == "im", let u = c.user.flatMap({ users[$0] }), let a = SlackImages.url(u.pic) { p["pic"] = a }
+        if c.kind == "im", let u = c.user { p["user"] = u }
         js("window.MooSlack && window.MooSlack.chat(\(json(p)))")
     }
 
@@ -522,8 +860,20 @@ final class SlackStore: ObservableObject {
         js("window.MooSlack && window.MooSlack.problem(\(json(["id": id, "text": text, "thread": thread] as [String: Any])))")
     }
 
-    private func msgJSON(_ m: SlackMsg) -> [String: Any] {
+    private func newReplies(_ ch: String, _ m: SlackMsg) -> Int {
+        guard m.replies > 0 else { return 0 }
+        let k = ch + " " + m.ts
+        guard let seen = threadSeen[k] else { threadSeen[k] = m.replies; return 0 }
+        return max(0, m.replies - seen)
+    }
+
+    private func threadUnread(_ ch: String) -> Int {
+        (msgs[ch] ?? []).reduce(0) { n, m in n + (m.user == me || m.replyUsers.contains(me) ? newReplies(ch, m) : 0) }
+    }
+
+    private func msgJSON(_ m: SlackMsg, _ ch: String? = nil) -> [String: Any] {
         var o: [String: Any] = ["ts": m.ts, "u": m.user ?? "", "text": m.text, "rc": m.replies, "ed": m.edited]
+        if let ch = ch { let n = newReplies(ch, m); if n > 0 { o["nr"] = n } }
         if let b = m.botName { o["bn"] = b }
         if !m.replyUsers.isEmpty { o["ru"] = m.replyUsers }
         if !m.files.isEmpty {
@@ -532,6 +882,10 @@ final class SlackStore: ObservableObject {
                 if let s = SlackImages.url(f.thumb) { x["src"] = s }
                 if let w = f.w, let h = f.h, w > 0, h > 0 { x["w"] = w; x["h"] = h }
                 if let l = f.link, l.hasPrefix("https://") { x["link"] = l }
+                if let s = SlackImages.url(f.full) { x["full"] = s }
+                if let m = f.mime { x["mime"] = String(m.prefix(80)) }
+                if let z = f.size { x["size"] = z }
+                if let k = f.kind { x["kind"] = String(k.prefix(40)) }
                 return x
             }
         }
@@ -644,8 +998,9 @@ final class SlackStore: ObservableObject {
 
     private func loadSaved() {
         guard let s = SlackCache.load(Saved.self, "state.json") else { return }
-        me = s.me; team = s.team; users = s.users; usersAt = s.usersAt; chats = s.chats
+        me = s.me; team = s.team; users = s.users; usersAt = s.usersAt; chats = s.chats; teamId = s.teamId ?? ""
         hidden = Set(s.hidden); hiddenCount = hidden.count
+        threadSeen = s.threadSeen ?? [:]
         reindex()
         line()
     }
@@ -657,7 +1012,8 @@ final class SlackStore: ObservableObject {
 
     private func save() {
         guard SlackKey.ready else { return }
-        SlackCache.save(Saved(me: me, team: team, users: users, usersAt: usersAt, chats: chats, hidden: Array(hidden)), "state.json")
+        SlackCache.save(Saved(me: me, team: team, users: users, usersAt: usersAt, chats: chats, hidden: Array(hidden),
+                              threadSeen: threadSeen, teamId: teamId), "state.json")
         flush()
     }
 
@@ -680,6 +1036,7 @@ final class SlackStore: ObservableObject {
             }
             me = (a["user_id"] as? String) ?? ""
             team = (a["team"] as? String) ?? ""
+            teamId = (a["team_id"] as? String) ?? ""
             hasKey = true
             problemLine = ""
             lastSync = .distantPast
@@ -705,8 +1062,9 @@ final class SlackStore: ObservableObject {
     private func wipe() {
         SlackCache.wipe()
         me = ""; team = ""; users = [:]; byHandle = [:]; usersAt = .distantPast; chats = [:]; msgs = [:]; more = [:]
-        dirty = []; hidden = []; hiddenCount = 0; seenReplies = []; openId = nil; openThread = nil; threadMsgs = []
+        dirty = []; hidden = []; hiddenCount = 0; seenReplies = []; threadSeen = [:]; openId = nil; openThread = nil; threadMsgs = []
         lastSync = .distantPast; problemLine = ""
+        teamId = ""; rosterSent = false; noMark = []; look = nil
     }
 
     static func owner(_ why: String) async -> Bool {

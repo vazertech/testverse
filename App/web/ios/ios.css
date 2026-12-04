@@ -605,6 +605,41 @@ html.v2.ios-app .ios-newq button:active { transform: scale(.96); }
 #lifeAdd[data-ios-from="health"] .v2-seg2,
 #lifeAdd[data-ios-from="health"] .v2-kinds { display: none !important; }
 
+html.v2.ios-app .v2-ph .ios-hplus { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+#sheetBody .ios-pastday { position: relative; display: flex; align-items: center; gap: 8px; margin: 0 0 14px; padding: 11px 14px; border-radius: 14px;
+  background: color-mix(in srgb, var(--ios-accent) 14%, transparent); color: var(--ios-accent); font-size: 15px; font-weight: 600; }
+
+#sheetBody:has(> .ios-pastday)::before { content: ""; display: block; width: 38px; height: 5px; border-radius: 3px; background: var(--line-2); margin: 0 auto 12px; }
+#sheetBody:has(> .ios-pastday) #lifeAdd::before, #sheetBody:has(> .ios-pastday) .v2-at small { display: none; }
+
+html.ios-app .call-top { padding-top: max(28px, env(safe-area-inset-top), var(--ios-sat, 0px)); }
+html.ios-app .call-tl, html.ios-app .call-tr { top: max(14px, env(safe-area-inset-top), var(--ios-sat, 0px)); }
+html.ios-app .call-cc { top: max(18px, env(safe-area-inset-top), var(--ios-sat, 0px)); }
+html.ios-app .viewer { padding-top: max(16px, env(safe-area-inset-top), var(--ios-sat, 0px)); }
+html.ios-app .viewer .v-x { top: max(12px, env(safe-area-inset-top), var(--ios-sat, 0px)); }
+html.v2.ios-app .v2-note { top: max(8px, env(safe-area-inset-top), var(--ios-sat, 0px)); }
+html.ios-app .ios-sv .sv-stage { padding-top: calc(max(env(safe-area-inset-top, 0px), var(--ios-sat, 0px)) + 8px); }
+html.ios-app .mx-ptr { top: calc(max(env(safe-area-inset-top, 0px), var(--ios-sat, 0px)) + 54px); }
+html.ios-app #cap, html.ios-app #side:not(.side) { top: max(12px, env(safe-area-inset-top), var(--ios-sat, 0px)); }
+html.ios-app .deck-view > .dk-moo { top: max(14px, env(safe-area-inset-top), var(--ios-sat, 0px)); }
+
+html.v2.ios-app #chatList:not([data-f="archived"]):not(.ios-q) > li.ios-arch { display: none !important; }
+html.v2.ios-app #chatList[data-f="archived"] > li:not(.ios-arch) { display: none !important; }
+html.v2.ios-app #chatList[data-f="archived"]:not(:has(> li.ios-arch))::after {
+  content: "Drag a chat to the left to archive it."; display: block; padding: 48px 24px; text-align: center;
+  color: var(--muted, #8e8e93); font: 400 15px/1.4 var(--sans); }
+html.v2.ios-app #chatList > li.ios-sw { position: relative; overflow: hidden; }
+html.v2.ios-app #chatList > li.ios-sw > :not(.ios-swact) { transform: translateX(var(--sw, 0px)); }
+html.v2.ios-app #chatList > li.ios-swanim > :not(.ios-swact) { transition: transform .22s ease; }
+html.v2.ios-app #chatList > li.ios-swanim > .ios-swact { transition: width .22s ease; }
+html.v2.ios-app .ios-swact { position: absolute; top: 0; right: 0; bottom: 0; width: var(--swa, 0px); min-width: 0; padding: 0;
+  border: 0; border-radius: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; background: #8e8e93; color: #fff; font: 600 12px/1 var(--sans); white-space: nowrap; -webkit-tap-highlight-color: transparent; }
+html.v2.ios-app .ios-swact svg { flex: none; }
+#sheetBody .ios-pastday svg { flex: none; width: 18px; height: 18px; }
+#sheetBody .ios-pastday span { flex: 1; min-width: 0; }
+#sheetBody .ios-pastday select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
+
 #lifeAdd .ios-water { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 10px 10px 10px 12px; border-radius: 18px; background: var(--fill); }
 #lifeAdd .ios-gi { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 12px; background: var(--bg, #fff); }
 #lifeAdd .ios-gi .ios-gl { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }

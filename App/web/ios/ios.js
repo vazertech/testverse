@@ -93,7 +93,8 @@
       c.id = "iosChips";
       c.className = "ios-chips";
       c.setAttribute("role", "tablist");
-      c.innerHTML = [["all", "All"], ["unread", "Unread"], ["pinned", "Pinned"], ["momo", "Momo"], ["slack", "Slack"], ["updates", "Updates"]]
+      c.innerHTML = [["slack", "Slack"], ["all", "All"], ["unread", "Unread"], ["pinned", "Pinned"], ["momo", "Momo"], ["updates", "Updates"],
+                     ["archived", "Archived"]]
         .map(([k, t]) => `<button type="button" role="tab" data-f="${k}"><span>${t}</span><small></small></button>`).join("");
       c.addEventListener("click", e => {
         const b = e.target.closest("button[data-f]");
@@ -104,10 +105,13 @@
       });
       search.after(c);
     }
-    const rows = list.querySelectorAll("li.v2-row").length, mine = list.querySelectorAll('li.v2-row[data-id^="c"]').length;
-    const slack = list.querySelectorAll("li.sk-row").length;
-    const n = { unread: list.querySelectorAll("li.v2-row.unread").length, pinned: list.querySelectorAll("li.v2-row.pinned").length,
-                momo: mine, slack, updates: rows - mine - slack };
+    archMark(list);
+    const q = !!String((document.getElementById("search") || {}).value || "").trim();
+    if (list.classList.contains("ios-q") !== q) list.classList.toggle("ios-q", q);
+    const L = s => list.querySelectorAll(s + ":not(.ios-arch)").length;
+    const rows = L("li.v2-row"), mine = L('li.v2-row[data-id^="c"]'), slack = L("li.sk-row");
+    const n = { unread: L("li.v2-row.unread"), pinned: L("li.v2-row.pinned"), momo: mine, slack, updates: rows - mine - slack,
+                archived: list.querySelectorAll("li.v2-row.ios-arch").length };
     c.querySelectorAll("button").forEach(b => {
       const on = b.dataset.f === filter, k = b.dataset.f, t = k === "all" || !n[k] ? "" : n[k] > 99 ? "99+" : String(n[k]);
       if (b.classList.contains("on") !== on) { b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); }
@@ -116,6 +120,114 @@
     });
     if (list.dataset.f !== filter) list.dataset.f = filter;
   }
+
+  const ARK = "ios.archived";
+  const arch = new Set((() => { try { const v = JSON.parse(localStorage.getItem(ARK) || "[]"); return Array.isArray(v) ? v.map(String) : []; } catch (_) { return []; } })());
+  function archMark(list) {
+    list.querySelectorAll(":scope > li.v2-row[data-id]").forEach(li => {
+      const a = arch.has(li.dataset.id);
+      if (li.classList.contains("ios-arch") !== a) li.classList.toggle("ios-arch", a);
+    });
+  }
+  const dispatch0 = window.dispatchEvent.bind(window);
+  window.dispatchEvent = function (ev) {
+    if (ev && ev.type === "moo:tabs" && ev.detail && arch.size) {
+      let off = 0;
+      document.querySelectorAll("#chatList > li.v2-row[data-id]:not(.sk-row)").forEach(li => {
+        const p = arch.has(li.dataset.id) && li.querySelector(".v2-pill");
+        if (p) off += parseInt(p.textContent, 10) || 0;
+      });
+      const all = parseInt(ev.detail.chats, 10) || 0, left = Math.max(0, all - off);
+      if (off && all < 100) ev.detail.chats = left ? String(left) : "";
+    }
+    return dispatch0(ev);
+  };
+  const ACT = 88, SW = { li: null, x: 0, y: 0, dx: 0, base: 0, on: false, open: null, eat: false };
+  const ARCH_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    + '<rect x="3.5" y="4.5" width="17" height="4.5" rx="1.5"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/></svg>';
+  function swAt(li, x, anim) {
+    li.classList.toggle("ios-swanim", !!anim);
+    li.style.setProperty("--sw", x + "px");
+    li.style.setProperty("--swa", -x + "px");
+  }
+  function swPrep(li) {
+    li.classList.add("ios-sw");
+    let a = li.querySelector(":scope > .ios-swact");
+    if (!a) {
+      a = document.createElement("button");
+      a.type = "button";
+      a.className = "ios-swact";
+      a.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); swDo(li); });
+      li.appendChild(a);
+    }
+    const t = arch.has(li.dataset.id) ? "Unarchive" : "Archive";
+    if (a.dataset.t !== t) { a.dataset.t = t; a.innerHTML = ARCH_SVG + `<span>${t}</span>`; a.setAttribute("aria-label", t); }
+  }
+  function swClose(li) {
+    li = li || SW.open;
+    if (SW.open === li) SW.open = null;
+    if (!li) return;
+    swAt(li, 0, true);
+    setTimeout(() => { if (SW.open !== li && SW.li !== li) { li.classList.remove("ios-sw", "ios-swanim"); const a = li.querySelector(":scope > .ios-swact"); if (a) a.remove(); } }, 230);
+  }
+  function swDo(li) {
+    const id = li.dataset.id, on = !arch.has(id);
+    if (on) arch.add(id); else arch.delete(id);
+    try { localStorage.setItem(ARK, JSON.stringify([...arch])); } catch (_) {}
+    post({ vibrate: 12 });
+    SW.open = null;
+    li.classList.remove("ios-sw", "ios-swanim");
+    li.style.removeProperty("--sw"); li.style.removeProperty("--swa");
+    const a = li.querySelector(":scope > .ios-swact"); if (a) a.remove();
+    li.classList.toggle("ios-arch", on);
+    if (typeof window.toast === "function") window.toast(on ? "Archived" : "Back in your chats");
+    soon();
+    if (typeof window.renderList === "function") window.renderList();
+  }
+  document.addEventListener("touchstart", e => {
+    const t0 = e.target, act = t0.closest && t0.closest(".ios-swact");
+    const li = e.touches.length === 1 && !act && t0.closest && t0.closest("#chatList > li.v2-row[data-id]");
+    if (SW.open && !SW.open.isConnected) SW.open = null;
+    SW.eat = !!SW.open && !act;
+    if (SW.open && !act && li !== SW.open) swClose();
+    if (!li) { SW.li = null; return; }
+    const t = e.touches[0];
+    Object.assign(SW, { li, x: t.clientX, y: t.clientY, dx: 0, on: false, base: SW.open === li ? -ACT : 0 });
+  }, { passive: true, capture: true });
+  document.addEventListener("touchmove", e => {
+    if (!SW.li || e.touches.length !== 1) { SW.li = null; return; }
+    const t = e.touches[0], dx = t.clientX - SW.x, dy = t.clientY - SW.y;
+    if (!SW.on) {
+      if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) { SW.li = null; return; }
+      if (Math.abs(dx) < 10) return;
+      if (dx > 0 && !SW.base) { SW.li = null; return; }
+      SW.on = true;
+      swPrep(SW.li);
+    }
+    e.preventDefault();
+    const w = SW.li.offsetWidth || 375;
+    SW.dx = Math.min(0, Math.max(-w, SW.base + dx));
+    swAt(SW.li, SW.dx, false);
+  }, { passive: false, capture: true });
+  const swEnd = e => {
+    const li = SW.li;
+    SW.li = null;
+    if (!li) return;
+    if (!SW.on) { if (SW.eat && SW.open === li) swClose(li); return; }
+    const w = li.offsetWidth || 375;
+    if (e.type === "touchcancel") swClose(li);
+    else if (SW.dx < -w * 0.6) { swAt(li, -w, true); SW.open = null; setTimeout(() => swDo(li), 200); }
+    else if (SW.dx < -ACT / 2) { swAt(li, -ACT, true); SW.open = li; }
+    else swClose(li);
+  };
+  document.addEventListener("touchend", swEnd, { capture: true });
+  document.addEventListener("touchcancel", swEnd, { capture: true });
+  document.addEventListener("click", e => {
+    if (!SW.eat) return;
+    SW.eat = false;
+    if (e.target.closest && e.target.closest(".ios-swact")) return;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
 
   let reply = null;
   function replyBar() {
@@ -288,9 +400,77 @@
       keepKind(box, from);
       new MutationObserver(() => keepKind(box, from)).observe(box, { attributes: true, attributeFilter: ["data-mode", "data-kind"] });
       if (from === "health") glassRow(box);
+      if (PAST.day) pastRow(box);
     };
     tag();
   }
+  const PAST = { day: "", n: 0 };
+  const ago = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return d; };
+  const dayText = n => ago(n).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
+  const dayLine = n => n === 1 ? `For yesterday, ${dayText(1)}` : `For ${dayText(n)}`;
+  const PAST_AT = "21:00";
+  function openPast(from, n) {
+    const sh = document.getElementById("sheet");
+    if (sh && !sh.dataset.iosPast) {
+      sh.dataset.iosPast = "1";
+      new MutationObserver(() => { if (sh.hidden) PAST.day = ""; }).observe(sh, { attributes: true, attributeFilter: ["hidden"] });
+    }
+    PAST.n = n;
+    PAST.day = ymd(ago(n));
+    openAdd(from);
+  }
+  function pastRow(box) {
+    const row = document.createElement("label");
+    row.className = "ios-pastday";
+    row.innerHTML = SVG('<rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>')
+      + `<span></span>${SVG('<path d="M7 10l5 5 5-5"/>')}<select aria-label="Day to log for">`
+      + [1, 2, 3, 4, 5, 6].map(n => `<option value="${n}">${n === 1 ? "Yesterday · " : ""}${dayText(n)}</option>`).join("")
+      + "</select>";
+    const sel = row.querySelector("select");
+    const show = () => { row.querySelector("span").textContent = dayLine(PAST.n); sel.value = String(PAST.n); };
+    sel.addEventListener("change", () => {
+      PAST.n = Number(sel.value);
+      PAST.day = ymd(ago(PAST.n));
+      show();
+      if (box.dataset.iosFrom === "health") glassLoad(box);
+    });
+    show();
+    box.before(row);
+    const fill = () => {
+      if (!PAST.day) return;
+      box.querySelectorAll('form:not([data-a="task"]) input[name="at"]').forEach(i => { if (!i.value && !i.dataset.iosPast) { i.dataset.iosPast = "1"; i.value = PAST_AT; } });
+    };
+    fill();
+    new MutationObserver(fill).observe(box, { childList: true, subtree: true });
+  }
+  const fetch0 = window.fetch.bind(window);
+  window.fetch = function (url, o) {
+    const path = typeof url === "string" ? url.replace(/^[a-z]+:\/\/[^/]+/i, "").split("?")[0] : "";
+    if (PAST.day && o && o.method === "POST" && typeof o.body === "string" && (path === "/api/journal" || path === "/api/tasks")) {
+      try {
+        const b = JSON.parse(o.body);
+        if (path === "/api/tasks") b.day = PAST.day;
+        else if (!/^\d{4}-/.test(String(b.at || ""))) b.at = PAST.day + " " + (b.at || PAST_AT);
+        o = Object.assign({}, o, { body: JSON.stringify(b) });
+      } catch (_) { /* sent as it was */ }
+    }
+    return fetch0(url, o);
+  };
+  let hold = 0, held = false, hx = 0, hy = 0;
+  document.addEventListener("touchstart", e => {
+    const b = e.target.closest && e.target.closest(".ios-hplus[data-ios-add]");
+    held = false;
+    clearTimeout(hold);
+    if (!b || e.touches.length !== 1) return;
+    hx = e.touches[0].clientX; hy = e.touches[0].clientY;
+    hold = setTimeout(() => { held = true; post({ vibrate: 12 }); openPast(b.dataset.iosAdd, 1); }, 450);
+  }, { passive: true, capture: true });
+  document.addEventListener("touchmove", e => {
+    const t = e.touches[0];
+    if (t && Math.hypot(t.clientX - hx, t.clientY - hy) > 10) clearTimeout(hold);
+  }, { passive: true, capture: true });
+  document.addEventListener("touchcancel", () => clearTimeout(hold), { passive: true, capture: true });
+  document.addEventListener("touchend", e => { clearTimeout(hold); if (held) { held = false; e.preventDefault(); } }, { passive: false, capture: true });
   const GLASS = 0.25;
   const W = { l: null, goal: 2.5 };
   const litres = n => String(Math.round(n * 100) / 100);
@@ -307,7 +487,7 @@
     const f = has && W.goal ? W.l / W.goal : 0;
     row.querySelector(".ios-gi").innerHTML = glassSvg(f);
     row.querySelector(".ios-gt small").textContent = has
-      ? `${litres(W.l)} of ${litres(W.goal)} L today · ${Math.round(W.l / GLASS)} glass${Math.round(W.l / GLASS) === 1 ? "" : "es"}`
+      ? `${litres(W.l)} of ${litres(W.goal)} L ${PAST.day ? "that day" : "today"} · ${Math.round(W.l / GLASS)} glass${Math.round(W.l / GLASS) === 1 ? "" : "es"}`
       : "250 ml a tap";
   }
   function glassRow(box) {
@@ -324,14 +504,20 @@
     };
     put();
     new MutationObserver(put).observe(box, { childList: true });
-    if (typeof api === "function") {
-      api("/api/health").then(h => {
-        const r = (h && h.row) || {}, t = (h && h.targets) || {};
-        W.l = Number(r.water_l) || 0;
-        if (Number(t.water_l)) W.goal = Number(t.water_l);
-        glassPaint(box.querySelector(".ios-water"));
-      }).catch(() => {});
-    }
+    glassLoad(box);
+  }
+  function glassLoad(box) {
+    if (typeof api !== "function") return;
+    const day = PAST.day;
+    W.l = null;
+    glassPaint(box.querySelector(".ios-water"));
+    Promise.all([api("/api/health"), day ? api("/api/health/days?n=1&end=" + day) : null]).then(([h, d]) => {
+      if (day !== PAST.day) return;
+      const r = (day ? d && d.days && d.days[0] : h && h.row) || {}, t = (h && h.targets) || {};
+      W.l = Number(r.water_l) || 0;
+      if (Number(t.water_l)) W.goal = Number(t.water_l);
+      glassPaint(box.querySelector(".ios-water"));
+    }).catch(() => {});
   }
   document.addEventListener("click", e => {
     const b = e.target.closest && e.target.closest(".ios-water .ios-gadd");
@@ -359,6 +545,8 @@
     if (!b) return;
     e.preventDefault();
     e.stopPropagation();
+    if (held) { held = false; return; }
+    PAST.day = "";
     openAdd(b.dataset.iosAdd);
   }, true);
   function dayCard() {
@@ -804,6 +992,59 @@
   function activity() {
     document.querySelectorAll("h1").forEach(h => { if (!h.childElementCount && h.textContent.trim() === "Updates") h.textContent = "Activity"; });
   }
+
+  const vp = document.querySelector('meta[name="viewport"]');
+  if (vp) vp.content = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover";
+  document.addEventListener("gesturestart", e => e.preventDefault());
+  const Z = { on: false };
+  const two = t => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2, d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) });
+  const picAt = t => {
+    if (!t || !t.closest) return null;
+    if (t.closest("#call")) return t.closest("button") ? null : document.getElementById("callBg");
+    if (t.closest(".sk-viewer")) return null;
+    return t.closest(".viewer img, img, .mav, [data-pic]");
+  };
+  function zoomEl(p) {
+    if (p.closest("#call, .viewer")) return { el: p, own: true };
+    const img = p.tagName === "IMG" ? p : p.querySelector("img"), src = img || p, cs = getComputedStyle(src);
+    const bg = img ? `url("${img.currentSrc || img.src}")` : cs.backgroundImage;
+    if (!bg || bg === "none") return null;
+    const r = src.getBoundingClientRect(), c = document.createElement("div");
+    c.style.cssText = `position:fixed;z-index:9999;pointer-events:none;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;`
+      + `border-radius:${cs.borderRadius};background:${bg} no-repeat;background-position:${img ? cs.objectPosition : cs.backgroundPosition};`
+      + `background-size:${img ? (cs.objectFit === "contain" ? "contain" : "cover") : cs.backgroundSize}`;
+    document.body.appendChild(c);
+    src.style.visibility = "hidden";
+    return { el: c, hid: src };
+  }
+  document.addEventListener("touchstart", e => {
+    if (Z.on || e.touches.length !== 2 || location.pathname.startsWith("/desk")) return;
+    const p = picAt(e.touches[0].target) || picAt(e.touches[1].target), z = p && zoomEl(p);
+    if (!z) return;
+    const m = two(e.touches), r = z.el.getBoundingClientRect();
+    Object.assign(Z, z, { on: true, m });
+    z.el.style.transition = "none";
+    z.el.style.transformOrigin = `${m.x - r.left}px ${m.y - r.top}px`;
+  }, { passive: true, capture: true });
+  document.addEventListener("touchmove", e => {
+    if (!Z.on || e.touches.length < 2) return;
+    e.preventDefault();
+    const m = two(e.touches), s = Math.min(4, Math.max(0.85, m.d / Math.max(20, Z.m.d)));
+    Z.el.style.transform = `translate(${m.x - Z.m.x}px, ${m.y - Z.m.y}px) scale(${s})`;
+  }, { passive: false, capture: true });
+  const zoomEnd = e => {
+    if (!Z.on || e.touches.length >= 2) return;
+    const { el, hid, own } = Z;
+    Object.assign(Z, { on: false, el: null, hid: null, own: false });
+    el.style.transition = "transform .25s ease";
+    el.style.transform = "";
+    setTimeout(() => {
+      if (own) { el.style.transition = ""; el.style.transformOrigin = ""; }
+      else { el.remove(); hid.style.visibility = ""; }
+    }, 260);
+  };
+  document.addEventListener("touchend", zoomEnd, { capture: true });
+  document.addEventListener("touchcancel", zoomEnd, { capture: true });
 
   let queued = false;
   function all() {

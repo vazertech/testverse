@@ -680,6 +680,7 @@ struct WebPage: UIViewRepresentable {
 
 final class MooWebView: WKWebView {
     private var said: CGFloat = -1
+    private var saidBottom: CGFloat = -1
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -693,6 +694,7 @@ final class MooWebView: WKWebView {
 
     func retell() {
         said = -1
+        saidBottom = -1
         tellTop()
     }
 
@@ -700,9 +702,13 @@ final class MooWebView: WKWebView {
         guard let win = window else { return }
         let y = convert(CGPoint.zero, to: nil).y
         let top = max(0, (win.safeAreaInsets.top - y).rounded())
-        guard top != said else { return }
+        let gap = win.bounds.height - (y + bounds.height)
+        let bottom = max(0, (win.safeAreaInsets.bottom - gap).rounded())
+        guard top != said || bottom != saidBottom else { return }
         said = top
-        evaluateJavaScript("document.documentElement.style.setProperty('--ios-sat','\(Int(top))px')", completionHandler: nil)
+        saidBottom = bottom
+        evaluateJavaScript("document.documentElement.style.setProperty('--ios-sat','\(Int(top))px');"
+                           + "document.documentElement.style.setProperty('--ios-sab','\(Int(bottom))px')", completionHandler: nil)
     }
 }
 

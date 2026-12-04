@@ -20,8 +20,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Moo
-        CFBundleShortVersionString: "0.47"
-        CFBundleVersion: "47"
+        CFBundleShortVersionString: "0.48"
+        CFBundleVersion: "48"
         CFBundleURLTypes:
           - CFBundleURLName: app.moo.phone.open
             CFBundleURLSchemes: [mooapp]
@@ -39,6 +39,7 @@ targets:
         NSMotionUsageDescription: Moo counts your steps and walks for your health log. Tools use it for the height you climb.
         NSHealthShareUsageDescription: Moo reads your sleep, steps, walking, exercise, heart rate and weight to show them on her Health tab.
         NSFaceIDUsageDescription: Moo asks for Face ID before your Slack keys are replaced or removed.
+        NSPhotoLibraryAddUsageDescription: Moo saves the Slack pictures you choose to your photo library.
         UIBackgroundModes: [fetch, audio]
         NSSupportsLiveActivities: true
         BGTaskSchedulerPermittedIdentifiers: [app.moo.phone.refresh]
@@ -61,8 +62,8 @@ targets:
       path: Widget/Info.plist
       properties:
         CFBundleDisplayName: Moo
-        CFBundleShortVersionString: "0.47"
-        CFBundleVersion: "47"
+        CFBundleShortVersionString: "0.48"
+        CFBundleVersion: "48"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

@@ -1,5 +1,7 @@
 import CryptoKit
 import Foundation
+import Photos
+import QuickLook
 import Security
 import UIKit
 import WebKit
@@ -56,7 +58,12 @@ enum SlackError: Error {
                 return "the key no longer works (\(code))"
             case "missing_scope": return "the key is missing a permission (missing_scope)"
             case "ratelimited": return "Slack asked to slow down; trying again soon"
-            default: return "Slack said \(code)"
+            default:
+                if code.hasPrefix("missing_scope:") {
+                    let need = code.dropFirst("missing_scope:".count)
+                    return "the key needs Slack's \(need) permission: add it under User Token Scopes in your Slack app, reinstall it, and paste the new key in Setup"
+                }
+                return "Slack said \(code)"
             }
         }
     }
@@ -105,9 +112,12 @@ enum SlackAPI {
     }()
 
     private static let reads: Set<String> = ["auth.test", "users.list", "users.conversations", "conversations.info",
-                                             "conversations.history", "conversations.replies"]
+                                             "conversations.history", "conversations.replies",
+                                             "users.info", "conversations.members", "chat.getPermalink"]
     private static let writes: Set<String> = ["chat.postMessage", "reactions.add", "reactions.remove",
-                                              "conversations.mark", "auth.revoke", "apps.connections.open"]
+                                              "conversations.mark", "auth.revoke", "apps.connections.open",
+                                              "chat.update", "chat.delete", "conversations.open",
+                                              "files.getUploadURLExternal", "files.completeUploadExternal"]
 
     static func form(_ p: [String: String]) -> String {
         let ok = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
@@ -143,7 +153,12 @@ enum SlackAPI {
             }
             guard http.statusCode == 200 else { throw SlackError.http(http.statusCode) }
             guard let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { throw SlackError.shape }
-            guard j["ok"] as? Bool == true else { throw SlackError.slack(j["error"] as? String ?? "error") }
+            guard j["ok"] as? Bool == true else {
+                var code = j["error"] as? String ?? "error"
+                if code == "missing_scope", let need = j["needed"] as? String,
+                   need.range(of: "^[a-z.:_,]{1,80}$", options: .regularExpression) != nil { code += ":" + need }
+                throw SlackError.slack(code)
+            }
             return j
         }
         throw SlackError.limited
@@ -161,6 +176,7 @@ struct SlackUser: Codable {
     var handle: String
     var pic: String?
     var bot: Bool
+    var gone: Bool?
 }
 
 struct SlackChat: Codable {
@@ -183,6 +199,10 @@ struct SlackFile: Codable {
     var w: Int?
     var h: Int?
     var link: String?
+    var full: String?
+    var mime: String?
+    var size: Int?
+    var kind: String?
 }
 
 struct SlackReact: Codable {
@@ -215,6 +235,10 @@ extension SlackFile {
             thumb = d["thumb_360"] as? String; w = d["thumb_360_w"] as? Int; h = d["thumb_360_h"] as? Int
         }
         link = d["permalink"] as? String
+        full = d["url_private"] as? String
+        mime = d["mimetype"] as? String
+        size = d["size"] as? Int
+        kind = d["pretty_type"] as? String
     }
 }
 
@@ -271,6 +295,7 @@ enum SlackCache {
         let fm = FileManager.default
         try? fm.removeItem(at: fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("slack"))
         try? fm.removeItem(at: SlackImages.dir)
+        try? fm.removeItem(at: SlackFiles.dir)
     }
 }
 
@@ -301,6 +326,32 @@ final class SlackImages: NSObject, WKURLSchemeHandler {
         return scheme + "://img/?u=" + (r.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
     }
 
+    static func remote(_ page: String?) -> String? {
+        guard let p = page, let c = URLComponents(string: p), c.scheme == scheme,
+              let raw = c.queryItems?.first(where: { $0.name == "u" })?.value, let u = URL(string: raw), allowed(u) else { return nil }
+        return raw
+    }
+
+    static func data(_ raw: String) async -> Data? {
+        guard let remote = URL(string: raw), allowed(remote) else { return nil }
+        let f = file(raw)
+        let withKey = remote.host?.lowercased() == "files.slack.com"
+        return await Task.detached { await SlackImages.fetch(remote, file: f, withKey: withKey) }.value
+    }
+
+    nonisolated static func fetch(_ remote: URL, file: URL, withKey: Bool) async -> Data? {
+        if let d = try? Data(contentsOf: file) { return d }
+        var r = URLRequest(url: remote)
+        if withKey {
+            guard let k = SlackKey.user else { return nil }
+            r.setValue("Bearer " + k, forHTTPHeaderField: "Authorization")
+        }
+        guard let got = try? await SlackAPI.session.data(for: r), let http = got.1 as? HTTPURLResponse,
+              http.statusCode == 200, (http.mimeType ?? "").hasPrefix("image/") else { return nil }
+        try? got.0.write(to: file, options: [.atomic, .completeFileProtection])
+        return got.0
+    }
+
     private static func file(_ remote: String) -> URL {
         let h = SHA256.hash(data: Data(remote.utf8)).map { String(format: "%02x", $0) }.joined()
         return dir.appendingPathComponent(h)
@@ -326,18 +377,7 @@ final class SlackImages: NSObject, WKURLSchemeHandler {
         let file = Self.file(raw)
         let withKey = remote.host?.lowercased() == "files.slack.com"
         Task.detached {
-            var data = try? Data(contentsOf: file)
-            if data == nil {
-                var r = URLRequest(url: remote)
-                if withKey, let k = SlackKey.user { r.setValue("Bearer " + k, forHTTPHeaderField: "Authorization") }
-                if !withKey || r.value(forHTTPHeaderField: "Authorization") != nil,
-                   let got = try? await SlackAPI.session.data(for: r), let http = got.1 as? HTTPURLResponse,
-                   http.statusCode == 200, (http.mimeType ?? "").hasPrefix("image/") {
-                    data = got.0
-                    try? got.0.write(to: file, options: [.atomic, .completeFileProtection])
-                }
-            }
-            let got = data
+            let got = await SlackImages.fetch(remote, file: file, withKey: withKey)
             await MainActor.run {
                 guard self.running.remove(id) != nil else { return }
                 guard let d = got else { task.didFailWithError(URLError(.cannotLoadFromNetwork)); return }
@@ -350,6 +390,91 @@ final class SlackImages: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
         running.remove(ObjectIdentifier(task))
+    }
+}
+
+enum SlackFiles {
+    static var dir: URL {
+        let fm = FileManager.default
+        var d = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("slackfiles", isDirectory: true)
+        if !fm.fileExists(atPath: d.path) {
+            try? fm.createDirectory(at: d, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+            var v = URLResourceValues()
+            v.isExcludedFromBackup = true
+            try? d.setResourceValues(v)
+        }
+        return d
+    }
+
+    static func safe(_ name: String) -> String {
+        var n = name.components(separatedBy: CharacterSet(charactersIn: "/\\:\u{0}")).joined(separator: "-")
+        while n.hasPrefix(".") { n.removeFirst() }
+        n = String(n.prefix(120)).trimmingCharacters(in: .whitespaces)
+        return n.isEmpty ? "file" : n
+    }
+
+    static func download(_ remote: URL, name: String) async throws -> URL {
+        guard remote.scheme == "https", remote.host?.lowercased() == "files.slack.com" else { throw SlackError.host }
+        guard let k = SlackKey.user else { throw SlackError.noKey }
+        var r = URLRequest(url: remote)
+        r.setValue("Bearer " + k, forHTTPHeaderField: "Authorization")
+        let (tmp, resp) = try await SlackAPI.session.download(for: r)
+        guard let http = resp as? HTTPURLResponse else { throw SlackError.shape }
+        guard http.statusCode == 200, http.mimeType != "text/html" else {
+            try? FileManager.default.removeItem(at: tmp)
+            throw SlackError.http(http.statusCode == 200 ? 403 : http.statusCode)
+        }
+        let fm = FileManager.default
+        let folder = dir.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        let dest = folder.appendingPathComponent(safe(name))
+        try fm.moveItem(at: tmp, to: dest)
+        return dest
+    }
+}
+
+final class SlackLook: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
+    let url: URL
+    init(_ u: URL) { url = u }
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { url as NSURL }
+    func previewControllerDidDismiss(_ controller: QLPreviewController) {
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+}
+
+@MainActor
+enum SlackUI {
+    static func top() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let wins = scenes.flatMap { $0.windows }
+        var t = (wins.first { $0.isKeyWindow } ?? wins.first)?.rootViewController
+        while let p = t?.presentedViewController { t = p }
+        return t
+    }
+
+    static func share(_ items: [Any]) {
+        guard let t = top() else { return }
+        let a = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        a.popoverPresentationController?.sourceView = t.view
+        t.present(a, animated: true)
+    }
+
+    static func look(_ l: SlackLook) {
+        guard let t = top() else { return }
+        let q = QLPreviewController()
+        q.dataSource = l
+        q.delegate = l
+        t.present(q, animated: true)
+    }
+
+    static func save(_ d: Data, done: @escaping @MainActor (Bool) -> Void) {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { s in
+            guard s == .authorized || s == .limited else { Task { @MainActor in done(false) }; return }
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: d, options: nil)
+            }, completionHandler: { ok, _ in Task { @MainActor in done(ok) } })
+        }
     }
 }
 
