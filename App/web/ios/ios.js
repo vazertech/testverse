@@ -99,11 +99,27 @@
       c.addEventListener("click", e => {
         const b = e.target.closest("button[data-f]");
         if (!b) return;
-        if (b.dataset.f === "insta") { post({ vibrate: 8 }); post({ open: "insta" }); return; }
+        if (iHeld) { iHeld = false; return; }
         filter = b.dataset.f;
         post({ vibrate: 8 });
         chips();
       });
+      c.addEventListener("pointerdown", e => {
+        const b = e.target.closest('button[data-f="insta"]');
+        clearTimeout(iHoldT);
+        iHeld = false;
+        if (!b) return;
+        iX = e.clientX; iY = e.clientY;
+        iHoldT = setTimeout(() => {
+          iHeld = true;
+          post({ vibrate: 14 });
+          if (filter !== "insta") { filter = "insta"; chips(); }
+          post({ instaMenu: 1 });
+        }, 480);
+      });
+      c.addEventListener("pointermove", e => { if (Math.abs(e.clientX - iX) > 8 || Math.abs(e.clientY - iY) > 8) clearTimeout(iHoldT); });
+      ["pointerup", "pointercancel", "pointerleave"].forEach(t => c.addEventListener(t, () => clearTimeout(iHoldT)));
+      c.addEventListener("contextmenu", e => { if (e.target.closest('button[data-f="insta"]')) e.preventDefault(); });
       search.after(c);
     }
     archMark(list);
@@ -121,7 +137,37 @@
       if (s.textContent !== t) s.textContent = t;
     });
     if (list.dataset.f !== filter) list.dataset.f = filter;
+    instaSync();
   }
+
+  let iHeld = false, iHoldT = 0, iX = 0, iY = 0, instaOn = null, instaTop = -1, findT = 0, syncF = 0;
+  function instaSync() {
+    const on = filter === "insta", c = document.getElementById("iosChips");
+    const vv = window.visualViewport;
+    const top = on && c ? Math.round(c.getBoundingClientRect().bottom - (vv ? vv.offsetTop : 0) + 2) : 0;
+    if (on !== instaOn) {
+      const s = document.getElementById("search");
+      if (s) {
+        s.placeholder = on ? "Search Instagram" : "Search chats";
+        if (s.value) { s.value = ""; s.dispatchEvent(new Event("input", { bubbles: true })); }
+      }
+      if (instaOn && !on) post({ instaFind: "" });
+    }
+    if (on === instaOn && (!on || Math.abs(top - instaTop) < 1)) return;
+    instaOn = on;
+    instaTop = top;
+    post({ insta: { on, top } });
+  }
+  const instaMoved = () => { if (instaOn) { cancelAnimationFrame(syncF); syncF = requestAnimationFrame(instaSync); } };
+  addEventListener("scroll", instaMoved, true);
+  addEventListener("resize", instaMoved);
+  if (window.visualViewport) { visualViewport.addEventListener("resize", instaMoved); visualViewport.addEventListener("scroll", instaMoved); }
+  document.addEventListener("input", e => {
+    if (!e.target || e.target.id !== "search" || filter !== "insta") return;
+    clearTimeout(findT);
+    const q = e.target.value;
+    findT = setTimeout(() => post({ instaFind: q }), 220);
+  }, true);
 
   const ARK = "ios.archived";
   const arch = new Set((() => { try { const v = JSON.parse(localStorage.getItem(ARK) || "[]"); return Array.isArray(v) ? v.map(String) : []; } catch (_) { return []; } })());

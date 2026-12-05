@@ -83,6 +83,7 @@ final class TabState: ObservableObject {
     @Published var pulse = false
     @Published var insta = false
     @Published var instaChat = false
+    var instaShown: Bool { insta && tab == "chats" && bar && !pc && !pulse && !money && !inCall }
     @Published var pcFocus: String?
     @Published var money = false
     @Published var gym = false
@@ -102,10 +103,6 @@ final class TabState: ObservableObject {
         }
         if pulse {
             withAnimation(.snappy(duration: 0.25)) { pulse = false }
-            if key == "chats" && lit == "chats" { return }
-        }
-        if insta {
-            withAnimation(.snappy(duration: 0.25)) { insta = false }
             if key == "chats" && lit == "chats" { return }
         }
         if key == lit && !pc && key != "money" {
@@ -193,7 +190,6 @@ final class TabState: ObservableObject {
             if (tab == "gym" || tab == "health") && was != tab { tellGoal(); tellGymCard(); HealthLog.handle(["ask": true]) }
             bar = (t["bar"] as? Bool) ?? bar
             if pulse && (tab != "chats" || !bar) { pulse = false }
-            if insta && (tab != "chats" || !bar) { insta = false }
             chats = (t["chats"] as? String) ?? ""
             updates = PulseStore.shared.badge ?? ((t["updates"] as? String) ?? "")
         }
@@ -221,7 +217,7 @@ struct Root: View {
     @Environment(\.colorScheme) private var scheme
     @State private var keyboard = false
 
-    private var showBar: Bool { bar.bar && !bar.inCall && !bar.story && !bar.gymFull && !keyboard && !(bar.insta && bar.instaChat) }
+    private var showBar: Bool { bar.bar && !bar.inCall && !bar.story && !bar.gymFull && !keyboard && !(bar.instaShown && bar.instaChat) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -296,7 +292,7 @@ struct Root: View {
                     .ignoresSafeArea(.container, edges: edges)
             }
             if bar.pulse && bar.tab == "chats" && !bar.pc && !bar.inCall { PulseView().transition(.opacity) }
-            if bar.insta && bar.tab == "chats" && !bar.pc && !bar.inCall { InstaView().transition(.opacity) }
+            if bar.instaShown { InstaView().transition(.opacity) }
             if bar.pc && !bar.inCall { PCView(inTab: true).transition(.opacity) }
             if bar.money && !bar.pc && !bar.inCall { NavigationStack { MoneyTool(inTab: true) }.transition(.opacity) }
             if bar.gym && bar.tab == "health" && !bar.pc && !bar.money && !bar.inCall { GymHome().transition(.opacity) }
@@ -399,7 +395,6 @@ enum MooRoute {
             link.tab = "moo"
             bar.pc = false
             bar.pulse = false
-            bar.insta = false
             withAnimation(.snappy(duration: 0.25)) { bar.money = true }
         case "pulse":
             guard link.paired else { return }
@@ -415,7 +410,6 @@ enum MooRoute {
             link.tab = "moo"
             bar.pc = false
             bar.money = false
-            bar.insta = false
             let away = bar.tab != "chats"
             if away {
                 bar.tab = "chats"
@@ -439,7 +433,7 @@ enum MooRoute {
             }
             Task { @MainActor in
                 if away { try? await Task.sleep(nanoseconds: 600_000_000) }
-                withAnimation(.snappy(duration: 0.25)) { bar.insta = true }
+                bar.web?.evaluateJavaScript("window.iosChip && window.iosChip('insta')", completionHandler: nil)
             }
         case "pc", "chats", "updates", "health", "journal":
             guard link.paired else { return }
@@ -456,7 +450,6 @@ enum MooRoute {
             link.route = "tab:" + key
             if key == "chats" && parts.count > 1 && parts[1] == "slack" {
                 bar.pulse = false
-                bar.insta = false
                 link.route = "chats-slack"
             }
             NotificationCenter.default.post(name: .mooRoute, object: nil)
@@ -904,6 +897,13 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
             UIApplication.shared.isIdleTimerDisabled = g
         }
         if let o = d["open"] as? String { MooRoute.open(o) }
+        if let i = d["insta"] as? [String: Any] {
+            let on = (i["on"] as? Bool) ?? false
+            if on, let t = i["top"] as? NSNumber { InstaWeb.shared.top = CGFloat(t.doubleValue) }
+            if TabState.shared.insta != on { withAnimation(.snappy(duration: 0.2)) { TabState.shared.insta = on } }
+        }
+        if let q = d["instaFind"] as? String { InstaWeb.shared.find(q) }
+        if d["instaMenu"] != nil { InstaWeb.shared.menu = true }
         if let r = d["rest"] as? NSNumber {
             let secs = r.doubleValue
             Task { @MainActor in if secs > 0 { GymRest.start(secs) } else { GymRest.stop() } }
