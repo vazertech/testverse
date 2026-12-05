@@ -83,6 +83,7 @@ final class TabState: ObservableObject {
     @Published var pulse = false
     @Published var insta = false
     @Published var instaChat = false
+    @Published var instaCover = false
     var instaShown: Bool { insta && tab == "chats" && bar && !pc && !pulse && !money && !inCall }
     @Published var pcFocus: String?
     @Published var money = false
@@ -299,7 +300,7 @@ struct Root: View {
         }
     }
 
-    private var blackTop: Bool { !bar.inCall }
+    private var blackTop: Bool { !bar.inCall && !(bar.instaShown && bar.instaCover) }
 
     private var window: some View {
         let r: CGFloat = showBar ? 32 : 0
@@ -900,8 +901,10 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         if let i = d["insta"] as? [String: Any] {
             let on = (i["on"] as? Bool) ?? false
             if on, let t = i["top"] as? NSNumber { InstaWeb.shared.top = CGFloat(t.doubleValue) }
-            if TabState.shared.insta != on { withAnimation(.snappy(duration: 0.2)) { TabState.shared.insta = on } }
+            if let k = i["dark"] as? Bool { InstaWeb.shared.setDark(k) }
+            if TabState.shared.insta != on { withAnimation(.snappy(duration: 0.12)) { TabState.shared.insta = on } }
         }
+        if d["instaTop"] != nil { InstaWeb.shared.toTop() }
         if let q = d["instaFind"] as? String { InstaWeb.shared.find(q) }
         if d["instaMenu"] != nil { InstaWeb.shared.menu = true }
         if let r = d["rest"] as? NSNumber {
