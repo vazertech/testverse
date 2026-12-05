@@ -77,8 +77,8 @@ struct GymWindowTop<Note: View, Items: View>: View {
                 note.font(.system(size: 12.5)).foregroundStyle(GymLook.dim).lineLimit(1)
             }
             Spacer(minLength: 4)
-            Menu { items } label: { GymRoundFace(icon: "ellipsis") }
-                .accessibilityLabel("More")
+            Menu { items } label: { GymRoundFace(icon: "line.3.horizontal") }
+                .accessibilityLabel("Menu")
         }
         .padding(.horizontal, 16)
         .padding(.top, 4)
@@ -86,61 +86,25 @@ struct GymWindowTop<Note: View, Items: View>: View {
     }
 }
 
-struct GymHeadCard: View {
+struct GymNameOver: View {
     let name: String
-    let more: () -> Void
+    let line: String
     let timer: () -> Void
-    let how: () -> Void
-    let alt: () -> Void
-    var howOn = false
-    var altOff = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 10) {
-                Text(name).font(.system(size: 22, weight: .semibold)).foregroundStyle(Color.white)
+        HStack(alignment: .bottom, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.system(size: 24, weight: .semibold)).foregroundStyle(Color.white)
+                    .lineLimit(2).minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 6)
-                Button(action: more) {
-                    Text("More details").font(.system(size: 14.5, weight: .medium)).foregroundStyle(GymLook.light)
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(Capsule().fill(GymLook.light.opacity(0.16)))
+                if !line.isEmpty {
+                    Text(line).font(.system(size: 14)).foregroundStyle(Color.white.opacity(0.72)).lineLimit(1)
                 }
-                .buttonStyle(.plain)
             }
-            HStack(spacing: 0) {
-                tool("timer", "Timer", on: false, timer)
-                rule
-                tool("book", "How to", on: howOn, how)
-                rule
-                tool("arrow.triangle.swap", "Alternative", on: false, alt)
-                    .disabled(altOff)
-                    .opacity(altOff ? 0.4 : 1)
-            }
-            .padding(.top, 14)
+            .shadow(color: Color.black.opacity(0.5), radius: 8, x: 0, y: 2)
+            Spacer(minLength: 6)
+            GymRoundButton(icon: "timer", label: "Rest timer", action: timer)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(GymLook.dark2))
-    }
-
-    private var rule: some View { Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 40) }
-
-    private func tool(_ icon: String, _ label: String, on: Bool, _ go: @escaping () -> Void) -> some View {
-        Button {
-            Haptic.tap()
-            go()
-        } label: {
-            VStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 21, weight: .medium)).foregroundStyle(GymLook.light)
-                Text(label).font(.system(size: 14.5, weight: on ? .semibold : .regular)).foregroundStyle(Color.white)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -204,106 +168,183 @@ struct GymMuscleBadge: View {
     }
 }
 
-struct GymCalcRow: View {
-    let action: () -> Void
+struct GymHowSheet: View {
+    let lift: GymLift
+    @Environment(\.dismiss) private var dismiss
+
     var body: some View {
-        Button {
-            Haptic.tap()
-            action()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "plusminus").font(.system(size: 18, weight: .semibold)).foregroundStyle(GymLook.light)
-                Text("How to pick your working weight?").font(.system(size: 16.5)).foregroundStyle(Color.white)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(GymLook.dim)
+        NavigationStack {
+            ScrollView {
+                GymHowCard(lift: lift).padding(.horizontal, 12).padding(.bottom, 20)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(GymLook.dark2))
-            .contentShape(Rectangle())
+            .background(GymLook.dark)
+            .navigationTitle(lift.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) }
+            }
         }
-        .buttonStyle(.plain)
+        .environment(\.colorScheme, .dark)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
 
-struct GymSetRow: View {
-    enum Mode { case done, now, next, locked }
-    let n: Int
-    let kg: Double
-    let reps: Int
-    let mode: Mode
-    var onKg: (() -> Void)?
-    var onReps: (() -> Void)?
-    var onTick: (() -> Void)?
+struct GymSetDeck: View {
+    let sets: [GymSet]
+    var locked = false
+    var foot = ""
+    var onKg: ((Int) -> Void)?
+    var onReps: ((Int) -> Void)?
+    var onTick: ((Int) -> Void)?
+    var onAdd: (() -> Void)?
+    var onRemove: ((Int) -> Void)?
+    @State private var at: Int?
+
+    private static let height: CGFloat = 158
+    private var now: Int? { locked ? nil : sets.firstIndex { $0.done == nil } }
 
     var body: some View {
-        let now = mode == .now
-        HStack(spacing: 10) {
-            Text("\(n)").font(.system(size: 16, weight: .medium)).monospacedDigit().foregroundStyle(Color.white)
-                .frame(width: 34, height: 34).background(Circle().fill(GymLook.dark3))
-            pill(GymText.kg(kg), "kg", onKg)
-            Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(GymLook.dim.opacity(0.7))
-            pill("\(reps)", "reps", onReps)
-            Spacer(minLength: 4)
-            tick
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background {
-            if now {
-                ZStack(alignment: .leading) {
-                    GymLook.light.opacity(0.14)
-                    GymLook.light.frame(width: 3)
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 10) {
+                    ForEach(sets.indices, id: \.self) { k in
+                        card(k)
+                            .containerRelativeFrame(.horizontal) { w, _ in max(200, w - 64) }
+                            .id(k)
+                    }
+                    if let onAdd, !locked {
+                        add(onAdd).id(-1)
+                    }
                 }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $at, anchor: .leading)
+            .contentMargins(.horizontal, 12, for: .scrollContent)
+            .scrollIndicators(.hidden)
+            .frame(height: Self.height)
+            HStack(spacing: 6) {
+                ForEach(sets.indices, id: \.self) { k in
+                    Capsule()
+                        .fill(sets[k].done != nil ? GymLook.light : k == (at ?? 0) ? Color.white.opacity(0.7) : GymLook.dark3)
+                        .frame(width: k == (at ?? 0) ? 16 : 6, height: 6)
+                }
+                if !foot.isEmpty {
+                    Text(foot).font(.system(size: 13)).foregroundStyle(GymLook.dim).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 6)
+                }
+            }
+            .padding(.horizontal, 16)
+            .animation(.snappy(duration: 0.2), value: at)
+            .accessibilityHidden(foot.isEmpty)
+        }
+        .onAppear { at = now ?? 0 }
+        .onChange(of: now) { _, n in
+            guard let n else { return }
+            withAnimation(.snappy(duration: 0.35)) { at = n }
+        }
+    }
+
+    private func card(_ k: Int) -> some View {
+        let st = sets[k]
+        let done = st.done != nil
+        let isNow = k == now
+        let kgTap: (() -> Void)? = locked || onKg == nil ? nil : { onKg?(k) }
+        let repsTap: (() -> Void)? = locked || onReps == nil ? nil : { onReps?(k) }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Text("Set \(k + 1)").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.white)
+                Text("of \(sets.count)").font(.system(size: 15)).foregroundStyle(GymLook.dim)
+                Spacer(minLength: 4)
+                Text(done ? "Done" : isNow ? "Now" : locked ? "Your plan" : "Up next")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(done || isNow ? GymLook.light : GymLook.dim)
+            }
+            HStack(spacing: 8) {
+                number(GymText.kg(st.kg), "kg", kgTap)
+                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(GymLook.dim.opacity(0.7))
+                number("\(st.reps)", "reps", repsTap)
+            }
+            tick(k, done: done, isNow: isNow)
+        }
+        .padding(14)
+        .frame(height: Self.height, alignment: .top)
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(isNow ? GymLook.dark3 : GymLook.dark2))
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .contextMenu {
+            if let onRemove, !locked, !done, sets.count > 1 {
+                Button(role: .destructive) { onRemove(k) } label: { Label("Remove this set", systemImage: "minus.circle") }
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Set \(n)")
+        .accessibilityLabel("Set \(k + 1) of \(sets.count)")
     }
 
-    private func pill(_ value: String, _ unit: String, _ go: (() -> Void)?) -> some View {
+    private func number(_ value: String, _ unit: String, _ go: (() -> Void)?) -> some View {
         Button {
             go?()
         } label: {
-            (Text(value).foregroundColor(.white) + Text(" " + unit).foregroundColor(GymLook.dim))
-                .font(.system(size: 17)).monospacedDigit().lineLimit(1)
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(Capsule().fill(mode == .now ? Color.white.opacity(0.16) : GymLook.dark3))
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(value).font(.system(size: 28, weight: .semibold)).monospacedDigit().foregroundStyle(Color.white)
+                Text(unit).font(.system(size: 15)).foregroundStyle(GymLook.dim)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.08)))
         }
         .buttonStyle(.plain)
-        .disabled(go == nil || mode == .locked)
+        .disabled(go == nil)
+        .accessibilityLabel("\(value) \(unit)")
+        .accessibilityHint(go == nil ? "" : "Change it")
     }
 
-    @ViewBuilder private var tick: some View {
-        if let onTick, mode != .locked {
-            Button {
-                onTick()
-            } label: { face.frame(width: 44, height: 44).contentShape(Rectangle()) }
-            .buttonStyle(.plain)
-            .accessibilityLabel(mode == .done ? "Set \(n) done, tap to undo" : "Tick set \(n)")
-        } else {
-            face.frame(width: 44, height: 44).accessibilityHidden(true)
-        }
-    }
-
-    private var face: some View {
-        ZStack {
-            switch mode {
-            case .done:
-                Circle().fill(GymLook.light)
-                Image(systemName: "checkmark").font(.system(size: 17, weight: .bold)).foregroundStyle(Color(.sRGB, red: 0.043, green: 0.165, blue: 0.090))
-            case .now:
-                Circle().fill(GymLook.light.opacity(0.35))
-                Image(systemName: "checkmark").font(.system(size: 17, weight: .bold)).foregroundStyle(Color.white)
-            case .next:
-                Circle().fill(GymLook.dark3)
-                Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(white: 0.43))
-            case .locked:
-                Circle().fill(GymLook.dark3)
-                Image(systemName: "lock.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(white: 0.43))
+    @ViewBuilder private func tick(_ k: Int, done: Bool, isNow: Bool) -> some View {
+        if locked {
+            HStack(spacing: 6) {
+                Image(systemName: "lock.fill").font(.system(size: 12, weight: .semibold))
+                Text("Ticks open at the gym")
             }
+            .font(.system(size: 14.5, weight: .medium))
+            .foregroundStyle(GymLook.dim)
+            .frame(maxWidth: .infinity, minHeight: 40)
+            .background(Capsule().fill(Color.white.opacity(0.06)))
+        } else if let onTick {
+            Button {
+                onTick(k)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark").font(.system(size: 14, weight: .bold))
+                    Text(done ? "Done · tap to undo" : "Done with set \(k + 1)")
+                }
+                .font(.system(size: 15.5, weight: .semibold))
+                .foregroundStyle(done ? Color(.sRGB, red: 0.043, green: 0.165, blue: 0.090) : isNow ? Color.black : Color.white)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(Capsule().fill(done ? GymLook.light : isNow ? Color.white : Color.white.opacity(0.1)))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(done ? "Set \(k + 1) done, tap to undo" : "Tick set \(k + 1)")
         }
-        .frame(width: 38, height: 38)
+    }
+
+    private func add(_ go: @escaping () -> Void) -> some View {
+        Button {
+            Haptic.tap()
+            go()
+        } label: {
+            VStack(spacing: 8) {
+                Image(systemName: "plus").font(.system(size: 20, weight: .semibold))
+                Text("Add a set").font(.system(size: 14.5, weight: .medium))
+            }
+            .foregroundStyle(GymLook.light)
+            .frame(width: 104, height: Self.height)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(GymLook.dark2))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -352,10 +393,11 @@ struct GymRestPill: View {
 }
 
 struct GymStage<Picture: View, Over: View, Panel: View>: View {
-    var bottomRoom: CGFloat = 110
+    var bottomRoom: CGFloat = 100
     @ViewBuilder var picture: () -> Picture
     @ViewBuilder var over: () -> Over
     @ViewBuilder var panel: () -> Panel
+    var side: ((Int) -> Void)?
     @State private var panelH: CGFloat = 0
     @State private var scrolled: CGFloat = 0
 
@@ -365,7 +407,7 @@ struct GymStage<Picture: View, Over: View, Panel: View>: View {
         GeometryReader { g in
             let h: CGFloat = g.size.height
             let fit: CGFloat = h - panelH - bottomRoom + Self.overlap
-            let pic: CGFloat = min(h * 0.66, max(h * 0.46, fit))
+            let pic: CGFloat = min(h * 0.82, max(h * 0.64, fit))
             let pull: CGFloat = min(1, max(0, scrolled / max(1, pic * 0.7)))
             ZStack(alignment: .top) {
                 picture()
@@ -379,6 +421,13 @@ struct GymStage<Picture: View, Over: View, Panel: View>: View {
                             .frame(height: max(0, pic - Self.overlap))
                             .overlay(alignment: .bottom) { cover }
                             .overlay { over().padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 12) }
+                            .contentShape(Rectangle())
+                            .simultaneousGesture(DragGesture(minimumDistance: 28).onEnded { v in
+                                guard let side else { return }
+                                let dx = v.translation.width, dy = v.translation.height
+                                guard abs(dx) > 64, abs(dx) > abs(dy) * 1.8 else { return }
+                                side(dx < 0 ? 1 : -1)
+                            })
                             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("gymStage")).minY } action: { scrolled = -$0 }
                         panel()
                             .frame(maxWidth: .infinity)
@@ -398,10 +447,11 @@ struct GymStage<Picture: View, Over: View, Panel: View>: View {
 
     private var cover: some View {
         LinearGradient(stops: [.init(color: GymLook.dark.opacity(0), location: 0),
-                               .init(color: GymLook.dark.opacity(0.82), location: 0.7),
+                               .init(color: GymLook.dark.opacity(0.55), location: 0.45),
+                               .init(color: GymLook.dark.opacity(0.88), location: 0.8),
                                .init(color: GymLook.dark, location: 1)],
                        startPoint: .top, endPoint: .bottom)
-            .frame(height: 72)
+            .frame(height: 120)
             .allowsHitTesting(false)
     }
 }
@@ -410,7 +460,8 @@ struct GymWorkoutView: View {
     let done: (GymSession) -> Void
     @ObservedObject private var book = GymBook.shared
     @ObservedObject private var link = MooLink.shared
-    @State private var how = false
+    @Environment(\.dismiss) private var dismiss
+    @State private var howTo: GymLift?
     @State private var details: GymLift?
     @State private var swapping = false
     @State private var adding = false
@@ -461,6 +512,7 @@ struct GymWorkoutView: View {
             }
         }
         .sheet(item: $weighing) { GymWeightSheet(w: $0) }
+        .sheet(item: $howTo) { GymHowSheet(lift: $0) }
         .confirmationDialog("Finish this workout?", isPresented: $ending, titleVisibility: .visible) {
             Button("Finish") { finish() }
             Button("Keep going", role: .cancel) {}
@@ -485,6 +537,18 @@ struct GymWorkoutView: View {
     }
 
     @ViewBuilder private func menu(_ s: GymSession, _ i: Int) -> some View {
+        if s.exercises.indices.contains(i) {
+            let ex = s.exercises[i]
+            Button { howTo = GymLibrary.byID[ex.lib] } label: { Label("How to", systemImage: "book") }
+            Button {
+                weighing = GymWeighing(lib: ex.lib, name: ex.name, reps: ex.sets.first?.reps ?? 12, ex: i)
+            } label: { Label("How to pick your working weight", systemImage: "plusminus") }
+            Button { details = GymLibrary.byID[ex.lib] } label: { Label("More details", systemImage: "info.circle") }
+            if ex.doneSets == 0 {
+                Button { swapping = true } label: { Label("Switch exercise", systemImage: "arrow.triangle.swap") }
+            }
+            Divider()
+        }
         Button { adding = true } label: { Label("Add an exercise", systemImage: "plus") }
         if !s.exercises.isEmpty {
             Button { book.skip(i) } label: { Label("Skip this one", systemImage: "forward") }
@@ -498,7 +562,7 @@ struct GymWorkoutView: View {
         let ex = s.exercises[i]
         return VStack(spacing: 0) {
             GymWindowTop(icon: "chevron.down", label: "Back to the app", title: "Exercise \(i + 1) / \(s.exercises.count)",
-                         back: { link.tab = "moo" }) {
+                         back: close) {
                 clock(s)
             } menu: {
                 menu(s, i)
@@ -512,80 +576,59 @@ struct GymWorkoutView: View {
                             .padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(GymLook.dark2))
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
-                    GymMuscleBadge(lib: ex.lib).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    GymMuscleBadge(lib: ex.lib).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    GymNameOver(name: ex.name, line: line(ex), timer: { GymRest.start(Double(ex.rest)) })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
             } panel: {
-                VStack(spacing: 10) {
-                    GymHeadCard(name: ex.name,
-                                more: { details = GymLibrary.byID[ex.lib] },
-                                timer: { GymRest.start(Double(ex.rest)) },
-                                how: { withAnimation(.snappy(duration: 0.22)) { how.toggle() } },
-                                alt: { swapping = true },
-                                howOn: how,
-                                altOff: ex.doneSets > 0)
-                    if how, let l = GymLibrary.byID[ex.lib] {
-                        GymHowCard(lift: l).transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-                    GymCalcRow {
-                        weighing = GymWeighing(lib: ex.lib, name: ex.name, reps: ex.sets.first?.reps ?? 12, ex: i)
-                    }
-                    sets(ex, i)
-                }
-                .padding(.horizontal, 12)
-            }
-            .onSideSwipe { book.go(to: i + $0) }
+                GymSetDeck(sets: ex.sets, foot: foot(ex),
+                           onKg: { typing = GymTyping(ex: i, set: $0, kg: true) },
+                           onReps: { typing = GymTyping(ex: i, set: $0, kg: false) },
+                           onTick: { book.tick(i, $0) },
+                           onAdd: { book.addSet(i) },
+                           onRemove: { book.removeSet(i, $0) })
+                    .id(ex.id)
+                    .padding(.top, 2)
+            } side: { book.go(to: i + $0) }
         }
         .overlay(alignment: .bottom) { bottom(s, i) }
+        .onAppear { book.seed(i) }
+        .onChange(of: i) { _, n in book.seed(n) }
     }
 
-    private func sets(_ ex: GymEx, _ i: Int) -> some View {
-        let now = ex.sets.firstIndex { $0.done == nil }
-        return VStack(spacing: 0) {
-            ForEach(0..<ex.sets.count, id: \.self) { k in
-                let st = ex.sets[k]
-                GymSetRow(n: k + 1, kg: st.kg, reps: st.reps, mode: st.done != nil ? .done : k == now ? .now : .next,
-                          onKg: { typing = GymTyping(ex: i, set: k, kg: true) },
-                          onReps: { typing = GymTyping(ex: i, set: k, kg: false) },
-                          onTick: { book.tick(i, k) })
-                    .contextMenu {
-                        if st.done == nil && ex.sets.count > 1 {
-                            Button(role: .destructive) { book.removeSet(i, k) } label: { Label("Remove this set", systemImage: "minus.circle") }
-                        }
-                    }
-            }
-            Button {
-                book.addSet(i)
-                Haptic.tap()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "plus").font(.system(size: 14, weight: .semibold))
-                    Text("Add a set").font(.system(size: 15.5, weight: .medium))
-                }
-                .foregroundStyle(GymLook.light)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 14)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+    private func line(_ ex: GymEx) -> String {
+        if ex.skipped { return "Skipped" }
+        if ex.finished { return "All \(ex.sets.count) sets done" }
+        return "\(ex.doneSets) of \(ex.sets.count) sets done · \(ex.rest) s rest"
+    }
+
+    private func foot(_ ex: GymEx) -> String {
+        guard ex.doneSets == 0, book.last(ex.lib) == nil, (ex.sets.first?.kg ?? 0) > 0,
+              let body = BodyStore.shared.current else { return "" }
+        return "From your \(GymText.kg(body)) kg body weight. Change set 1 and the sets after it follow."
+    }
+
+    private func close() {
+        dismiss()
+        DispatchQueue.main.async {
+            if MooLink.shared.tab == "gymlive" || MooLink.shared.tab == "gymstart" { MooLink.shared.tab = "moo" }
         }
-        .padding(.top, 6)
-        .background(GymLook.dark2)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private func bottom(_ s: GymSession, _ i: Int) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { t in
             let left = GymRest.end - t.date.timeIntervalSince1970
             let held = GymRest.held
-            Group {
-                if held > 0 || left > 0 {
+            let ex = s.exercises[i]
+            let last = i >= s.exercises.count - 1
+            if held > 0 || left > 0 {
+                footBar {
                     GymRestPill(left: held > 0 ? held : left, paused: held > 0)
                         .padding(.horizontal, 28)
-                } else {
+                }
+            } else if ex.finished {
+                footBar {
                     HStack(spacing: 10) {
-                        let last = i >= s.exercises.count - 1
                         Button {
                             if last { adding = true } else { ending = true }
                         } label: {
@@ -612,17 +655,40 @@ struct GymWorkoutView: View {
                     }
                     .padding(.horizontal, 16)
                 }
+            } else if ex.doneSets == 0 {
+                footBar {
+                    Button {
+                        Haptic.tap()
+                        swapping = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.triangle.swap").font(.system(size: 15, weight: .semibold))
+                            Text("Switch exercise")
+                        }
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                        .background(Capsule().fill(GymLook.dark2))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16)
+                }
             }
+        }
+    }
+
+    private func footBar<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+        c()
             .padding(.top, 24)
             .padding(.bottom, 8)
             .frame(maxWidth: .infinity)
             .background(LinearGradient(colors: [GymLook.dark.opacity(0), GymLook.dark], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.4)))
-        }
     }
 
     private func empty(_ s: GymSession) -> some View {
         VStack(spacing: 0) {
-            GymWindowTop(icon: "chevron.down", label: "Back to the app", title: "Free session", back: { link.tab = "moo" }) {
+            GymWindowTop(icon: "chevron.down", label: "Back to the app", title: "Free session", back: close) {
                 clock(s)
             } menu: {
                 menu(s, 0)
@@ -676,7 +742,7 @@ struct GymLearnView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var items: [GymLearnItem]
     @State private var i: Int
-    @State private var how = false
+    @State private var howTo: GymLift?
     @State private var details: GymLift?
     @State private var swapping = false
     @State private var weighing: GymWeighing?
@@ -722,6 +788,7 @@ struct GymLearnView: View {
             }
         }
         .sheet(item: $weighing) { GymWeightSheet(w: $0) }
+        .sheet(item: $howTo) { GymHowSheet(lift: $0) }
     }
 
     private func page(_ l: GymLift, _ it: GymLearnItem) -> some View {
@@ -734,44 +801,33 @@ struct GymLearnView: View {
                 Button { book.toggleRoutine(it.part, l.id) } label: {
                     Label(mine ? "Take out of your routine" : "Add to your routine", systemImage: mine ? "minus.circle" : "plus.circle")
                 }
+                Button { howTo = l } label: { Label("How to", systemImage: "book") }
+                Button {
+                    weighing = GymWeighing(lib: l.id, name: l.title, reps: last?.reps ?? pace.reps, ex: nil)
+                } label: { Label("How to pick your working weight", systemImage: "plusminus") }
                 Button { details = l } label: { Label("More details", systemImage: "info.circle") }
+                Button { swapping = true } label: { Label("Alternative", systemImage: "arrow.triangle.swap") }
                 Divider()
                 Button { dismiss() } label: { Label("Close", systemImage: "xmark") }
             }
+            let weighs = BodyStore.shared.current
+            let kg: Double = last?.kg ?? GymBook.startKg(l, reps: pace.reps, body: weighs)
+            let plan = Array(repeating: GymSet(kg: kg, reps: last?.reps ?? pace.reps, done: nil), count: pace.sets)
+            let note: String = lastTime(l.id) ?? newNote(kg: kg, body: last == nil ? weighs : nil)
             GymStage {
                 ExercisePicture(lib: l.id, ink: Color.white.opacity(0.92), paper: GymLook.dark, fill: true)
             } over: {
-                GymMuscleBadge(lib: l.id).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-            } panel: {
-                VStack(spacing: 10) {
-                    GymHeadCard(name: l.title,
-                                more: { details = l },
-                                timer: { GymRest.start(Double(pace.rest)) },
-                                how: { withAnimation(.snappy(duration: 0.22)) { how.toggle() } },
-                                alt: { swapping = true },
-                                howOn: how)
-                    if how {
-                        GymHowCard(lift: l).transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-                    GymCalcRow {
-                        weighing = GymWeighing(lib: l.id, name: l.title, reps: last?.reps ?? pace.reps, ex: nil)
-                    }
-                    VStack(spacing: 0) {
-                        ForEach(0..<pace.sets, id: \.self) { k in
-                            GymSetRow(n: k + 1, kg: last?.kg ?? 0, reps: last?.reps ?? pace.reps, mode: .locked)
-                        }
-                        Text(lastTime(l.id) ?? "New to you: no sets of it yet.")
-                            .font(.system(size: 13.5)).foregroundStyle(GymLook.dim)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 14)
-                    }
-                    .padding(.top, 6)
-                    .background(GymLook.dark2)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                ZStack {
+                    GymMuscleBadge(lib: l.id).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    GymNameOver(name: l.title, line: "\(pace.sets) sets × \(last?.reps ?? pace.reps) reps · \(pace.rest) s rest",
+                                timer: { GymRest.start(Double(pace.rest)) })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
-                .padding(.horizontal, 12)
-            }
-            .onSideSwipe { d in
+            } panel: {
+                GymSetDeck(sets: plan, locked: true, foot: note)
+                    .id(l.id)
+                    .padding(.top, 2)
+            } side: { d in
                 let n = i + d
                 if items.indices.contains(n) {
                     i = n
@@ -833,6 +889,11 @@ struct GymLearnView: View {
             try? await Task.sleep(nanoseconds: 450_000_000)
             MooLink.shared.tab = tab
         }
+    }
+
+    private func newNote(kg: Double, body: Double?) -> String {
+        guard kg > 0, let body else { return "New to you: no sets of it yet." }
+        return "New to you: the weight is from your \(GymText.kg(body)) kg body weight."
     }
 
     private func lastTime(_ lib: String) -> String? {

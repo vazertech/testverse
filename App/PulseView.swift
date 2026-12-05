@@ -863,11 +863,16 @@ struct MentionBubble: View {
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
-                    Text(PulseInboxText.styled(PulseInboxText.snippet(m.text), me: me, accent: look.accent.color))
-                        .font(.subheadline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(8)
-                        .fixedSize(horizontal: false, vertical: true)
+                    let words = PulseInboxText.snippet(m.text, photo: false)
+                    if !words.isEmpty {
+                        Text(PulseInboxText.styled(words, me: me, accent: look.accent.color))
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(8)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    let pics = PulseInboxText.pictures(m.text)
+                    if !pics.isEmpty { PulsePictureStack(ids: pics, width: 210) }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -1337,6 +1342,8 @@ struct PulseThreadSheet: View {
                     .font(.caption.weight(.semibold))
                     .buttonStyle(.borderless)
             }
+            let pics = PulseInboxText.pictures(t.body)
+            if !pics.isEmpty { PulsePictureStack(ids: pics, width: 250) }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1393,6 +1400,7 @@ struct PulseThreadSheet: View {
     private func bubble(_ n: PulseNote, _ t: PulseThread, first: Bool = true) -> some View {
         let hot = n.mid == open.focus
         let parts = PulseInboxText.split(n.text)
+        let pics = PulseInboxText.pictures(n.text)
         let answer = { () -> Void in
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             target = PulseReplyTo(key: t.key, ticket: t.ticket, title: t.title, who: n.who, text: n.text,
@@ -1429,6 +1437,7 @@ struct PulseThreadSheet: View {
                             .font(.subheadline)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    if !pics.isEmpty { PulsePictureStack(ids: pics, width: 210) }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)

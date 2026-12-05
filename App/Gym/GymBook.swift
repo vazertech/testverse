@@ -283,8 +283,94 @@ final class GymBook: ObservableObject {
 
     func exercise(_ l: GymLift, part: String, pace: GymPace) -> GymEx {
         let was = saved.last[l.id]
-        let one = GymSet(kg: was?.kg ?? 0, reps: was?.reps ?? pace.reps, done: nil)
+        let kg = was?.kg ?? Self.startKg(l, reps: pace.reps, body: BodyStore.shared.current)
+        let one = GymSet(kg: kg, reps: was?.reps ?? pace.reps, done: nil)
         return GymEx(lib: l.id, name: l.title, part: part, sets: Array(repeating: one, count: pace.sets), rest: pace.rest)
+    }
+
+    static func startKg(_ l: GymLift, reps: Int, body: Double?) -> Double {
+        guard let body, body > 0 else { return 0 }
+        let share = startShare(l)
+        guard share > 0 else { return 0 }
+        let forReps = 1 + Double(12 - min(20, max(1, reps))) * 0.025
+        let kg = (body * share * forReps / 2.5).rounded() * 2.5
+        return max(l.equip == "barbell" ? 10 : 2.5, kg)
+    }
+
+    private static func startShare(_ l: GymLift) -> Double {
+        let big = l.kind == "compound"
+        switch l.equip ?? "" {
+        case "barbell":
+            if big {
+                switch l.muscle {
+                case "quads", "glutes": return 0.5
+                case "hamstrings", "lower_back": return 0.55
+                case "chest": return 0.4
+                case "lats", "traps": return 0.35
+                case "shoulders": return 0.25
+                default: return 0.3
+                }
+            }
+            switch l.muscle {
+            case "calves", "traps": return 0.45
+            case "quads", "hamstrings", "glutes", "lower_back": return 0.3
+            case "chest", "biceps": return 0.2
+            case "abs", "obliques": return 0
+            default: return 0.15
+            }
+        case "dumbbell":
+            if big {
+                switch l.muscle {
+                case "chest", "lats", "traps", "hamstrings", "lower_back", "glutes": return 0.15
+                default: return 0.1
+                }
+            }
+            switch l.muscle {
+            case "traps": return 0.2
+            case "calves": return 0.15
+            case "biceps": return 0.08
+            case "chest": return 0.07
+            case "triceps": return 0.06
+            case "shoulders", "abs", "obliques": return 0.05
+            default: return 0.08
+            }
+        case "cable":
+            switch l.muscle {
+            case "lats": return big ? 0.45 : 0.25
+            case "traps": return 0.35
+            case "chest": return big ? 0.3 : 0.12
+            case "abs", "obliques": return 0.25
+            case "biceps", "triceps": return 0.15
+            case "shoulders": return 0.08
+            default: return big ? 0.3 : 0.15
+            }
+        case "machine":
+            switch l.muscle {
+            case "quads": return big ? 1.0 : 0.3
+            case "glutes": return big ? 0.8 : 0.3
+            case "calves": return 0.6
+            case "lats", "traps": return 0.4
+            case "chest": return 0.35
+            case "hamstrings", "shoulders": return 0.25
+            case "triceps", "abs", "obliques": return 0.2
+            case "biceps": return 0.15
+            default: return 0.25
+            }
+        case "weight": return 0.1
+        default: return 0
+        }
+    }
+
+    func seed(_ ex: Int) {
+        guard let s = live, s.exercises.indices.contains(ex) else { return }
+        let e = s.exercises[ex]
+        guard e.doneSets == 0, saved.last[e.lib] == nil, e.sets.allSatisfy({ $0.kg == 0 }),
+              let l = GymLibrary.byID[e.lib] else { return }
+        let kg = Self.startKg(l, reps: e.sets.first?.reps ?? 12, body: BodyStore.shared.current)
+        guard kg > 0 else { return }
+        editLive { s in
+            for k in s.exercises[ex].sets.indices { s.exercises[ex].sets[k].kg = kg }
+        }
     }
 
     func start(parts picked: [String], minutes: Int, pace: GymPace, exercises: [GymEx], place: String, free: Bool = false) {
@@ -305,14 +391,24 @@ final class GymBook: ObservableObject {
     func setKg(_ ex: Int, _ set: Int, _ kg: Double) {
         editLive { s in
             guard s.exercises.indices.contains(ex), s.exercises[ex].sets.indices.contains(set) else { return }
-            s.exercises[ex].sets[set].kg = max(0, (kg * 4).rounded() / 4)
+            let was = s.exercises[ex].sets[set].kg
+            let now = max(0, (kg * 4).rounded() / 4)
+            s.exercises[ex].sets[set].kg = now
+            for k in s.exercises[ex].sets.indices where k > set {
+                if s.exercises[ex].sets[k].done == nil && s.exercises[ex].sets[k].kg == was { s.exercises[ex].sets[k].kg = now }
+            }
         }
     }
 
     func setReps(_ ex: Int, _ set: Int, _ reps: Int) {
         editLive { s in
             guard s.exercises.indices.contains(ex), s.exercises[ex].sets.indices.contains(set) else { return }
-            s.exercises[ex].sets[set].reps = max(1, min(100, reps))
+            let was = s.exercises[ex].sets[set].reps
+            let now = max(1, min(100, reps))
+            s.exercises[ex].sets[set].reps = now
+            for k in s.exercises[ex].sets.indices where k > set {
+                if s.exercises[ex].sets[k].done == nil && s.exercises[ex].sets[k].reps == was { s.exercises[ex].sets[k].reps = now }
+            }
         }
     }
 

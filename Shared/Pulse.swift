@@ -92,6 +92,19 @@ actor PulseClient {
     }()
 
     func call(_ tool: String, _ args: [String: Any] = [:]) async throws -> String {
+        Self.text(try await run(tool, args))
+    }
+
+    func picture(_ id: String) async throws -> Data {
+        let res = try await run("pulse_get_attachment_image", ["attachment_id": id])
+        let parts = (res["content"] as? [[String: Any]]) ?? []
+        for p in parts where (p["type"] as? String) == "image" {
+            if let b = p["data"] as? String, let d = Data(base64Encoded: b, options: .ignoreUnknownCharacters) { return d }
+        }
+        throw PulseError.tool("Pulse sent no picture")
+    }
+
+    private func run(_ tool: String, _ args: [String: Any]) async throws -> [String: Any] {
         guard let a = PulseKey.address, let t = PulseKey.token else { throw PulseError.noKey }
         if a != url || t != token {
             url = a
@@ -108,6 +121,11 @@ actor PulseClient {
             try await begin()
             return try await tools(tool, args)
         }
+    }
+
+    private static func text(_ res: [String: Any]) -> String {
+        let parts = (res["content"] as? [[String: Any]]) ?? []
+        return parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
     }
 
     func instructions() async throws -> String {
@@ -148,14 +166,15 @@ actor PulseClient {
         ready = true
     }
 
-    private func tools(_ tool: String, _ args: [String: Any]) async throws -> String {
+    private func tools(_ tool: String, _ args: [String: Any]) async throws -> [String: Any] {
         let params: [String: Any] = ["name": tool, "arguments": args]
         let body: [String: Any] = ["jsonrpc": "2.0", "id": take(), "method": "tools/call", "params": params]
         let res = try reply(try await post(body))
-        let parts = (res["content"] as? [[String: Any]]) ?? []
-        let text = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
-        if (res["isError"] as? Bool) == true { throw PulseError.tool(text.isEmpty ? "Pulse said no" : text) }
-        return text
+        if (res["isError"] as? Bool) == true {
+            let text = Self.text(res)
+            throw PulseError.tool(text.isEmpty ? "Pulse said no" : text)
+        }
+        return res
     }
 
     private func take() -> Int {

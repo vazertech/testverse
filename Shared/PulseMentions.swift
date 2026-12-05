@@ -84,6 +84,9 @@ enum PulseInboxText {
     static let actRe = PulseText.re(#"You act as ([^;.\n]+)"#)
     static let atRe = PulseText.re(#"(?<![A-Za-z0-9])@[A-Za-z0-9_](?:[A-Za-z0-9._-]*[A-Za-z0-9_])?"#)
     private static let imageRe = PulseText.re(#"!\[[^\]]*\]\([^)]*\)"#)
+    private static let cutImageRe = PulseText.re(#"!\[[^\]\n]*(?:\]\([^)\n]*)?$"#)
+    private static let pictureRe = PulseText.re(
+        #"!\[[^\]]*\]\((?:https?://[^/\s)]+)?/api/files/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"#)
     private static let linkRe = PulseText.re(#"\[([^\]]+)\]\((?:https?://|/)[^)]*\)"#)
     private static let gapRe = PulseText.re(#"\n{3,}"#)
 
@@ -290,10 +293,22 @@ enum PulseInboxText {
         return out
     }
 
+    static func pictures(_ s: String) -> [String] {
+        let ns = s as NSString
+        var out: [String] = []
+        for m in pictureRe.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            let id = ns.substring(with: m.range(at: 1)).lowercased()
+            if !out.contains(id) { out.append(id) }
+        }
+        return out
+    }
+
     static func clean(_ s: String) -> String {
         var out = s
         var ns = out as NSString
-        out = imageRe.stringByReplacingMatches(in: out, range: NSRange(location: 0, length: ns.length), withTemplate: "[image]")
+        out = imageRe.stringByReplacingMatches(in: out, range: NSRange(location: 0, length: ns.length), withTemplate: "")
+        ns = out as NSString
+        out = cutImageRe.stringByReplacingMatches(in: out, range: NSRange(location: 0, length: ns.length), withTemplate: "")
         ns = out as NSString
         out = linkRe.stringByReplacingMatches(in: out, range: NSRange(location: 0, length: ns.length), withTemplate: "$1")
         ns = out as NSString
@@ -311,9 +326,12 @@ enum PulseInboxText {
         return (trim(q.filter { !$0.isEmpty }.joined(separator: "\n")), main)
     }
 
-    static func snippet(_ s: String) -> String {
+    static func snippet(_ s: String, photo: Bool = true) -> String {
         let p = split(s)
-        return p.main.isEmpty ? p.quote : p.main
+        let words = p.main.isEmpty ? p.quote : p.main
+        guard words.isEmpty, photo else { return words }
+        let n = pictures(s).count
+        return n == 0 ? "" : n == 1 ? "Photo" : "\(n) photos"
     }
 
     static func styled(_ s: String, me: String, accent: Color) -> AttributedString {
