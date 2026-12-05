@@ -136,7 +136,7 @@ final class CallRing: NSObject, CXProviderDelegate {
         later = (c.ring.chat, Date())
         let n = UNMutableNotificationContent()
         n.title = "Moo"
-        n.body = "She's on the line. Open Moo to talk."
+        n.body = "She's on the line. Open Kosmos to talk."
         n.interruptionLevel = .timeSensitive
         n.userInfo = ["call": c.ring.chat]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "moo.callnow", content: n, trigger: nil))

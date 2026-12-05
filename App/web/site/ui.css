@@ -857,6 +857,11 @@ html.v2 .v2-youpic { width: 112px; height: 112px; border-radius: 50%; padding: 4
 html.v2 .v2-youpic > span { width: 104px; height: 104px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--ink); color: var(--on); }
 html.v2 .v2-youpic .mav { --s: 104px !important; font: 800 38px/1 var(--sans); }
 html.v2 .v2-you h1 { margin: 4px 0 0; font: 800 26px/1.15 var(--sans); letter-spacing: -.02em; }
+
+html.v2 .v2-youname { all: unset; cursor: pointer; border-radius: 8px; padding: 0 4px; -webkit-tap-highlight-color: transparent; }
+html.v2 .v2-youname:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+html.v2 .v2-you .v2-namef { width: min(280px, 100%); margin: 4px 0 0; box-sizing: border-box; }
+html.v2 .v2-namef input { text-align: center; font-weight: 600; }
 html.v2 .v2-quote { margin: 0; max-width: 34ch; font-size: 15px; font-style: italic; color: var(--ink-2); }
 html.v2 .v2-quote.dim { color: var(--muted); font-style: normal; }
 html.v2 .v2-qt { font-weight: 500; font-style: italic; white-space: normal; }

@@ -67,7 +67,7 @@ enum RingChoice: String, AppEnum {
 }
 
 struct RingIntent: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource { "Moo ring" }
+    static var title: LocalizedStringResource { "Quick stat" }
     static var description: IntentDescription { "Pick what the ring shows." }
 
     @Parameter(title: "Show", default: .screen)
@@ -100,7 +100,7 @@ struct MooStats: Widget {
         StaticConfiguration(kind: "MooStats", provider: MooProvider()) { e in
             Sized { StatsView(entry: e, family: $0) }.containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
         }
-        .configurationDisplayName("Moo today")
+        .configurationDisplayName("Daily summary")
         .description("Screen time by app, work done, Slack and your Pulse messages as four rings. On the Lock Screen: your Slack and Pulse messages, and your open work items as a ring.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular, .accessoryInline])
     }
@@ -111,7 +111,7 @@ struct MooTodo: Widget {
         StaticConfiguration(kind: "MooTodo", provider: MooProvider()) { e in
             Sized { TodoView(entry: e, family: $0) }.containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
         }
-        .configurationDisplayName("Pulse to-do")
+        .configurationDisplayName("Task tracker")
         .description("Today's List and your open Pulse to-dos, with their due days.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryInline])
     }
@@ -122,7 +122,7 @@ struct MooGym: Widget {
         StaticConfiguration(kind: "MooGym", provider: MooProvider()) { e in
             Sized { GymView(entry: e, family: $0) }.containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
         }
-        .configurationDisplayName("Moo gym")
+        .configurationDisplayName("Workout tracker")
         .description("Your gym level, streak and today's session.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
     }
@@ -133,7 +133,7 @@ struct MooRing: Widget {
         AppIntentConfiguration(kind: "MooRing", intent: RingIntent.self, provider: RingProvider()) { e in
             RingCard(entry: e, kind: e.ring).containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
         }
-        .configurationDisplayName("Moo ring")
+        .configurationDisplayName("Quick stat")
         .description("One ring: screen time by app, work done, diet, Slack or Pulse messages. Edit the widget to pick.")
         .supportedFamilies([.systemSmall])
     }

@@ -141,6 +141,10 @@
     byId("uiBanners").addEventListener("click", onBanner);
     byId("uiPage").addEventListener("click", onAct);
     byId("uiPage").addEventListener("submit", onSay);
+    byId("uiPage").addEventListener("focusout", e => {
+      const f = e.target.closest && e.target.closest("#uiName");
+      if (f) setTimeout(() => { if (naming && f.isConnected && !f.contains(document.activeElement)) saveName(f); }, 0);
+    });
     if (window.MooIcons) {
       [["callBtn", "phone-r", 22], ["micBtn", "microphone-r", 22], ["sendBtn", "paper-plane-right", 18]].forEach(([id, n, z]) => {
         const el = byId(id), svg = window.MooIcons.svg(n, z);
@@ -385,9 +389,10 @@
     }).catch(() => {});
   }
   function onSay(e) {
-    const f = e.target && e.target.closest && e.target.closest("#uiSay, #uiQuote");
+    const f = e.target && e.target.closest && e.target.closest("#uiSay, #uiQuote, #uiName");
     if (!f) return;
     e.preventDefault();
+    if (f.id === "uiName") return saveName(f);
     const inp = f.querySelector("input"), t = inp.value.trim();
     if (!t || f.dataset.busy) return;
     f.dataset.busy = "1";
@@ -562,10 +567,28 @@
     if (!B.call("MooLife", "add", mode || (view === "home" && tab === "updates" ? "task" : "event"))) toast("Adding isn't available right now. Reload Moo to try again.");
   }
   let body = "", quotes = null;
+  let naming = false;
+  const youName = () => B.call("MooYou", "name") || "Boo";
+  function nameHtml() {
+    const n = youName();
+    return naming
+      ? `<form class="v2-say v2-namef" id="uiName" autocomplete="off"><input name="name" maxlength="40" value="${esc(n)}" placeholder="Boo" aria-label="Your name" enterkeyhint="done"><button type="submit" aria-label="Save">${PH("check-b", 16, "✓")}</button></form>`
+      : `<h1><button type="button" class="v2-youname" data-act="you-name" aria-label="Your name, ${esc(n)}. Tap to change it">${esc(n)}</button></h1>`;
+  }
+  function saveName(f) {
+    if (f.dataset.busy) return;
+    const t = f.querySelector("input").value.trim();
+    if (t === youName() || (!t && youName() === "Boo")) { naming = false; drawPage(false); return; }
+    f.dataset.busy = "1";
+    api("/api/you/name", { method: "PUT", body: { name: t } }).then(d => {
+      B.call("MooYou", "set", d && d.name);
+      naming = false; drawPage(false);
+    }).catch(() => { delete f.dataset.busy; toast("Couldn't save your name. Try again."); });
+  }
   function youHtml(d) {
     const q = d.quotes || [];
     return `<header class="v2-you"><button type="button" class="v2-youpic" data-act="avYou" aria-label="Your picture"><span data-pic="boo" data-z="104">${picz("boo", 104) || "B"}</span></button>`
-      + `<h1>Boo</h1><p class="v2-quote${q[0] ? "" : " dim"}">${q[0] ? "“" + esc(q[0].text) + "”" : "Add a quote that drives you"}</p></header>`
+      + `${nameHtml()}<p class="v2-quote${q[0] ? "" : " dim"}">${q[0] ? "“" + esc(q[0].text) + "”" : "Add a quote that drives you"}</p></header>`
       + '<div class="v2-group">' + item("journal", IC.lesson, "Journal", "Your days, newest first")
       + item("log-event", IC.daily, "Log an event", "Something happening now: food, gym, how you feel")
       + item("body", IC.health, "Body and goals", d.body || "Your goal, targets and gym days") + "</div>"
@@ -658,8 +681,11 @@
     else if (tab === "gym" || tab === "journal") {
       if (!fresh) return;
       html = subHead(tab === "gym" ? "Gym" : "Journal", TITLE[backTo || PARENT[tab]]) + '<div class="v2-life v2-stack" id="uiLife"></div>';
-    } else if (tab === "you") html = youHtml({ inbox: inboxN(), learned: Number(byId("learnedLabel").textContent) || 0, body, quotes: quotes || [], ios: isIos(),
-      words: byId("wordsLabel").textContent, daily: (S.chats || []).find(c => c.id === "daily"), learn: (S.chats || []).find(c => c.id === "learn") });
+    } else if (tab === "you") {
+      if (fresh) naming = false;
+      html = youHtml({ inbox: inboxN(), learned: Number(byId("learnedLabel").textContent) || 0, body, quotes: quotes || [], ios: isIos(),
+        words: byId("wordsLabel").textContent, daily: (S.chats || []).find(c => c.id === "daily"), learn: (S.chats || []).find(c => c.id === "learn") });
+    }
     else if (tab === "settings") { if (!fresh) return; html = settingsHtml(settingsData(false)); }
     else return;
     if (!fresh && html === drawn.page) return;
@@ -706,6 +732,11 @@
     else if (act === "log-more" || act === "log-event") addSheet("event");
     else if (act === "open" && a.dataset.id) open(a.dataset.id);
     else if (act === "quote-drop") dropQuote(a.dataset.id);
+    else if (act === "you-name") {
+      naming = true; drawPage(false);
+      const i = byId("uiPage").querySelector("#uiName input");
+      if (i) { i.focus(); i.select(); }
+    }
     else if (act === "panel-pc" || act === "panel-setup") {
       if (window.MooDesk && typeof window.MooDesk.panel === "function") window.MooDesk.panel(act.slice(6));
     }

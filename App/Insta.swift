@@ -473,7 +473,7 @@ struct InstaView: View {
         .confirmationDialog("Sign out of Instagram here?", isPresented: $asking, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { insta.signOut() }
         } message: {
-            Text("Instagram's sign-in in Moo is removed. The Instagram app isn't changed.")
+            Text("Instagram's sign-in in Kosmos is removed. The Instagram app isn't changed.")
         }
         .alert("What went wrong", isPresented: $why) {
             Button("Copy") { UIPasteboard.general.string = insta.log.joined(separator: "\n") }

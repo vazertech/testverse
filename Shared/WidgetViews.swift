@@ -35,7 +35,7 @@ extension Board {
         b.tasksDone = 2
         b.tasks = [Line(title: "Review the release", detail: "Today", count: 0), Line(title: "Call the bank", detail: "To-do", count: 0)]
         b.unread = 2
-        b.chats = [Line(title: "Moo", detail: "Khana kha liya?", count: 2)]
+        b.chats = [Line(title: "Team", detail: "Standup moved to 11", count: 2)]
         b.hours = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 52, 41, 28, 55, 47, 38, 21, 0, 0, 0, 0, 0, 0]
         b.apps = [Line(title: "Code", detail: "1h 25m", count: 5_100), Line(title: "Chrome", detail: "55m", count: 3_300),
                   Line(title: "Figma", detail: "32m", count: 1_920), Line(title: "Slack", detail: "14m", count: 840)]
@@ -170,8 +170,8 @@ extension MooEntry {
 
     var problem: String? {
         let b = board
-        if !linked { return "Open Moo once to link the widget" }
-        if b.isEmpty { return b.why.isEmpty ? "Open Moo once" : upper(b.why) }
+        if !linked { return "Open the app once to link the widget" }
+        if b.isEmpty { return b.why.isEmpty ? "Open the app once" : upper(b.why) }
         if let at = b.at, !b.why.isEmpty || date.timeIntervalSince(at) > 1800 {
             return "Her PC last answered \(Board.ago(at, now: date))"
         }
@@ -287,8 +287,8 @@ extension MooEntry {
             f.note = "\(done) of \(all) done"
             f.short = f.note
         } else {
-            f.note = PulseKey.ready ? "Open Moo once" : "Add your Pulse key in Setup"
-            f.short = PulseKey.ready ? "Open Moo once" : "No Pulse key"
+            f.note = PulseKey.ready ? "Open the app once" : "Add your Pulse key in Setup"
+            f.short = PulseKey.ready ? "Open the app once" : "No Pulse key"
             return f
         }
         guard all > 0 else { return f }
@@ -308,7 +308,7 @@ extension MooEntry {
             return f
         }
         guard let g = glance else {
-            f.note = "Open Pulse in Moo once"
+            f.note = "Open Pulse in the app once"
             f.short = "Open Pulse once"
             return f
         }
@@ -325,7 +325,7 @@ extension MooEntry {
         let c = Calm.colors(for: accent)
         var f = RingFace(kind: .diet, title: "Diet", icon: "fork.knife", opens: "health")
         guard let d = board.diet, d.day == Board.dayF.string(from: date) else {
-            f.note = board.isEmpty ? "Open Moo once" : "Nothing from today yet"
+            f.note = board.isEmpty ? "Open the app once" : "Nothing from today yet"
             f.short = "Nothing yet"
             return f
         }
@@ -537,7 +537,7 @@ struct StatsView: View {
     }
 
     private var workLine: String {
-        guard let w = b.work else { return PulseKey.ready ? "Work items: open Moo once" : "No Pulse key" }
+        guard let w = b.work else { return PulseKey.ready ? "Work items: open the app once" : "No Pulse key" }
         let n = w.open == 0 ? "No work items open" : w.open == 1 ? "1 work item open" : "\(w.open) work items open"
         if w.progress > 0 { return n + " · \(w.progress) in progress" }
         return w.review > 0 ? n + " · \(w.review) in review" : n
@@ -733,11 +733,11 @@ struct TodoView: View {
     var body: some View {
         switch family {
         case .accessoryInline:
-            Text(t.map { $0.today.isEmpty ? "\($0.todosOpen) to-dos open" : "\($0.todayOpen) left today · \($0.todosOpen) to-dos" } ?? "Pulse to-do")
+            Text(t.map { $0.today.isEmpty ? "\($0.todosOpen) to-dos open" : "\($0.todayOpen) left today · \($0.todosOpen) to-dos" } ?? "Task tracker")
                 .widgetURL(route("updates"))
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
-                Text(big.map { "\($0.n) \($0.label)" } ?? "Pulse to-do").font(.headline).widgetAccentable()
+                Text(big.map { "\($0.n) \($0.label)" } ?? "Task tracker").font(.headline).widgetAccentable()
                 ForEach(Array(open.prefix(2).enumerated()), id: \.offset) { Text($0.element.title).font(.caption).lineLimit(1) }
                 if let p = line { Text(p).font(.caption2).lineLimit(1) }
             }
@@ -873,8 +873,8 @@ struct TodoView: View {
     }
 
     private var line: String? {
-        if !entry.linked { return "Open Moo once to link the widget" }
-        guard let t else { return PulseKey.ready ? "Open Moo once" : "Add your Pulse key in Moo › Setup" }
+        if !entry.linked { return "Open the app once to link the widget" }
+        guard let t else { return PulseKey.ready ? "Open the app once" : "Add your Pulse key in Setup" }
         if let at = t.at, entry.date.timeIntervalSince(at) > 3600 { return "Pulse last answered \(Board.ago(at, now: entry.date))" }
         return nil
     }
@@ -928,7 +928,7 @@ struct GymView: View {
     private var acc: Color { entry.accent }
     private var today: String {
         guard has else { return "Open the Gym page once" }
-        guard g.isToday else { return "Open Moo for today" }
+        guard g.isToday else { return "Open the app for today" }
         if g.session.isEmpty { return "Rest day" }
         return g.sessionDone ? "\(g.session) done" : "\(g.session) today"
     }
@@ -943,7 +943,7 @@ struct GymView: View {
                     .gaugeStyle(.accessoryCircularCapacity)
             case .accessoryRectangular:
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Moo gym · Lv \(g.level)").font(.headline).widgetAccentable()
+                    Text("Gym · Lv \(g.level)").font(.headline).widgetAccentable()
                     Text("\(today) · \(g.streak) in a row").font(.caption).lineLimit(1)
                     ProgressView(value: g.pct)
                 }

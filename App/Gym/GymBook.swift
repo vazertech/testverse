@@ -454,7 +454,7 @@ final class GymBook: ObservableObject {
         guard !s.exercises.isEmpty else { return nil }
         let c = min(max(0, s.current), s.exercises.count - 1)
         guard let i = s.exercises[c].finished ? s.next(after: c) : c else {
-            return GymNow(ex: "Every set done", set: "\(s.doneSets) sets", load: "", next: "Open Moo to finish the workout",
+            return GymNow(ex: "Every set done", set: "\(s.doneSets) sets", load: "", next: "Open the app to finish the workout",
                           pos: "Workout", all: true)
         }
         func load(_ st: GymSet) -> String { st.kg > 0 ? "\(GymText.kg(st.kg)) kg × \(st.reps)" : "\(st.reps) reps" }

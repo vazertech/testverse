@@ -84,11 +84,11 @@ struct WidgetsView: View {
 
     private var note: String {
         switch kind {
-        case 0: return "Moo today, medium and large. A ring opens its page; the + opens a new to-do."
-        case 1: return "Moo ring, small. Touch and hold it on the Home Screen, then Edit Widget, to pick screen time, work done, diet, Slack or Pulse messages."
-        case 2: return "Pulse to-do. The + opens a new to-do."
-        case 3: return "Moo gym. Also on the Lock Screen: a ring with your level, or a line with today's session."
-        default: return "Moo today on the Lock Screen: your open tasks, the time spent today and a +. A tap opens a new to-do."
+        case 0: return "Daily summary, medium and large. A ring opens its page; the + opens a new to-do."
+        case 1: return "Quick stat, small. Touch and hold it on the Home Screen, then Edit Widget, to pick screen time, work done, diet, Slack or Pulse messages."
+        case 2: return "Task tracker. The + opens a new to-do."
+        case 3: return "Workout tracker. Also on the Lock Screen: a ring with your level, or a line with today's session."
+        default: return "Daily summary on the Lock Screen: your open tasks, the time spent today and a +. A tap opens a new to-do."
         }
     }
 
@@ -115,7 +115,7 @@ struct WidgetsView: View {
                              detail: signed ? "Signed with its own profile, as iOS needs." : "Not signed on its own, so iOS won't list it. Install with SideStore (it signs extensions too)."))
             if signed {
                 out.append(Check(id: "It shares the app's group", ok: shared,
-                                 detail: shared ? "It can read what the app saves for it." : "Its group isn't the app's, so it would show “Open Moo once”. Install again with SideStore."))
+                                 detail: shared ? "It can read what the app saves for it." : "Its group isn't the app's, so it would show “Open the app once”. Install again with SideStore."))
             }
         }
         out.append(Check(id: "The app's own group works", ok: MooGroup.defaults != nil,

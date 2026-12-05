@@ -77,6 +77,14 @@ function when(t) {
   if (days < 7) return d.toLocaleDateString(undefined, { weekday: "short" });
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
+S.youName = (() => { try { return localStorage.getItem("moo-you-name") || "Boo"; } catch (e) { return "Boo"; } })();
+function setYouName(n) {
+  const v = String(n || "").trim() || "Boo";
+  if (v === S.youName) return;
+  S.youName = v;
+  try { localStorage.setItem("moo-you-name", v); } catch (e) { /* this page only */ }
+}
+window.MooYou = { name: () => S.youName, set: setYouName };
 function greeting() { const h = new Date().getHours(); return h < 5 ? "Still up, Boo?" : h < 12 ? "Good morning, Boo" : h < 17 ? "Hi Boo" : h < 22 ? "Good evening, Boo" : "Late night, Boo?"; }
 let toastT;
 function toast(text) { const t = $("#toast"); t.textContent = text; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 2600); }
@@ -2229,4 +2237,5 @@ $("#callSong").onclick = async () => {
   await route();
   grow();
   loadWordsLabel();
+  api("/api/you/name").then(d => setYouName(d && d.name)).catch(() => {});
 })();

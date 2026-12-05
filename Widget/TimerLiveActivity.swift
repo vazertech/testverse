@@ -83,7 +83,7 @@ struct TimerParts {
 
     var caption: String {
         if done { return s.after.isEmpty ? "Done" : s.after }
-        if goingOn { return "Left in all · open Moo for the round" }
+        if goingOn { return "Left in all · open the app for the round" }
         return s.line
     }
 
