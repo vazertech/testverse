@@ -259,6 +259,7 @@ enum GymStart {
         bar.pc = false
         bar.money = false
         bar.pulse = false
+        bar.insta = false
         link.tab = "moo"
         if bar.tab != "health" {
             bar.tab = "health"

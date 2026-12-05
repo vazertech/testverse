@@ -93,12 +93,13 @@
       c.id = "iosChips";
       c.className = "ios-chips";
       c.setAttribute("role", "tablist");
-      c.innerHTML = [["all", "All"], ["slack", "Slack"], ["unread", "Unread"], ["pinned", "Pinned"], ["momo", "Momo"], ["updates", "Updates"],
-                     ["archived", "Archived"]]
+      c.innerHTML = [["all", "All"], ["slack", "Slack"], ["insta", "Instagram"], ["unread", "Unread"], ["pinned", "Pinned"], ["momo", "Momo"],
+                     ["updates", "Updates"], ["archived", "Archived"]]
         .map(([k, t]) => `<button type="button" role="tab" data-f="${k}"><span>${t}</span><small></small></button>`).join("");
       c.addEventListener("click", e => {
         const b = e.target.closest("button[data-f]");
         if (!b) return;
+        if (b.dataset.f === "insta") { post({ vibrate: 8 }); post({ open: "insta" }); return; }
         filter = b.dataset.f;
         post({ vibrate: 8 });
         chips();
@@ -112,7 +113,7 @@
     const L = s => list.querySelectorAll(s + ":not(.ios-arch)").length;
     const rows = L("li.v2-row"), mine = L('li.v2-row[data-id^="c"]'), slack = L("li.sk-row");
     const n = { unread: L("li.v2-row.unread"), pinned: L("li.v2-row.pinned"), momo: mine, slack, updates: rows - mine - slack,
-                archived: list.querySelectorAll("li.v2-row.ios-arch").length };
+                archived: list.querySelectorAll("li.v2-row.ios-arch").length, insta: +window.__mooInsta || 0 };
     c.querySelectorAll("button").forEach(b => {
       const on = b.dataset.f === filter, k = b.dataset.f, t = k === "all" || !n[k] ? "" : n[k] > 99 ? "99+" : String(n[k]);
       if (b.classList.contains("on") !== on) { b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); }
@@ -126,6 +127,7 @@
   const arch = new Set((() => { try { const v = JSON.parse(localStorage.getItem(ARK) || "[]"); return Array.isArray(v) ? v.map(String) : []; } catch (_) { return []; } })());
   const skArch = () => post({ slack: { act: "archived", ids: [...arch].filter(x => x.startsWith("sk-")).map(x => x.slice(3)) } });
   setTimeout(skArch, 1500);
+  addEventListener("moo:insta", () => chips());
   window.iosChip = k => { filter = k; chips(); const l = document.getElementById("chatList"); if (l) l.scrollTop = 0; };
   function archMark(list) {
     list.querySelectorAll(":scope > li.v2-row[data-id]").forEach(li => {
