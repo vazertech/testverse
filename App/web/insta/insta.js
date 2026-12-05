@@ -1,0 +1,169 @@
+(() => {
+  if (window.__mooInsta) return;
+  window.__mooInsta = true;
+
+  const CSS = `
+:root, .__fb-light-mode {
+  --ig-primary-background: 255, 255, 255 !important;
+  --ig-secondary-background: 242, 242, 244 !important;
+  --ig-elevated-background: 255, 255, 255 !important;
+  --ig-highlight-background: 242, 242, 244 !important;
+  --ig-primary-text: 0, 0, 0 !important;
+  --ig-secondary-text: 118, 118, 123 !important;
+  --ig-separator: 227, 227, 232 !important;
+  --ig-elevated-separator: 227, 227, 232 !important;
+  --ig-stroke: 227, 227, 232 !important;
+  --ig-primary-button: 0, 0, 0 !important;
+  --ig-primary-button-hover: 28, 28, 30 !important;
+  --ig-badge: 17, 136, 63 !important;
+  --ig-colors-button-primary-background: 0, 0, 0 !important;
+  --ig-bubble-background: 243, 243, 245 !important;
+  --ig-incoming-message-bubble: 243, 243, 245 !important;
+  --ig-outgoing-message-bubble: 17, 17, 19 !important;
+  --chat-outgoing-message-bubble-background-color: #111113 !important;
+  --chat-incoming-message-bubble-background-color: #F3F3F5 !important;
+  --chat-replied-message-background-color: #F3F3F5 !important;
+  --chat-bubble-border-radius: 22px !important;
+  --chat-bubble-padding-vertical: 9px !important;
+  --chat-bubble-padding-horizontal: 14px !important;
+  --web-wash: #FFFFFF !important;
+  --font-family-system: -apple-system, "SF Pro Text", system-ui, sans-serif !important;
+}
+html, body { background: #FFFFFF !important; -webkit-tap-highlight-color: transparent; }
+body { font-family: -apple-system, "SF Pro Text", system-ui, sans-serif !important; }
+h1, h1 span, h2, h2 span, strong, b { font-weight: 600 !important; }
+[data-moo-hide] { display: none !important; }
+[data-moo-pill] { border-color: transparent !important; background: #F2F2F4 !important; }
+[data-moo-pill] > div, [data-moo-pill] > div > div { background: transparent !important; }
+html[data-moo-page="one"], html[data-moo-page="one"] body { overflow: hidden !important; overscroll-behavior: none !important; }
+[data-moo-one] { overflow: hidden !important; overscroll-behavior: none !important; }
+`;
+
+  const post = m => { try { window.webkit.messageHandlers.insta.postMessage(m); } catch (e) { /* not in the app */ } };
+  const chats = p => /^\/direct(\/|$)/.test(p);
+  const signIn = p => /^\/(accounts|challenge|auth_platform|two_factor|consent)(\/|$)/.test(p) || p.startsWith("/privacy/checks");
+  const shared = p => /^\/(p|reel|reels|tv)\/[^/]+/.test(p) || /^\/stories\/[^/]+\/[^/]+/.test(p);
+  const inChat = () => location.pathname.startsWith("/direct/t/");
+  let fromChat = inChat(), last = "";
+
+  const style = () => {
+    if (document.getElementById("moo-insta")) return;
+    const s = document.createElement("style");
+    s.id = "moo-insta";
+    s.textContent = CSS;
+    (document.head || document.documentElement).appendChild(s);
+  };
+  const light = () => {
+    const c = document.documentElement.classList;
+    if (c.contains("__fb-dark-mode")) { c.remove("__fb-dark-mode"); c.add("__fb-light-mode"); }
+  };
+
+  const viewer = () => [...document.querySelectorAll("[data-moo-one]")].some(e => e.isConnected && e.offsetHeight > 0);
+  const seen = new WeakSet();
+  const one = v => {
+    if (seen.has(v)) return;
+    let e = v.parentElement;
+    for (let i = 0; e && i < 24; i++, e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (!s.scrollSnapType.includes("y") || !/auto|scroll/.test(s.overflowY)) continue;
+      seen.add(v);
+      if (e.hasAttribute("data-moo-one")) return;
+      e.setAttribute("data-moo-one", "");
+      let top = null;
+      setTimeout(() => { top = e.scrollTop; }, 600);
+      e.addEventListener("scroll", () => { if (top !== null && Math.abs(e.scrollTop - top) > 1) e.scrollTop = top; }, { passive: true });
+      e.addEventListener("touchmove", ev => { if (ev.target.closest("[data-moo-one]") === e && !inner(ev.target, e)) ev.preventDefault(); }, { passive: false });
+      return;
+    }
+  };
+  const inner = (t, stop) => {
+    for (let e = t; e && e !== stop; e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (/auto|scroll/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 2) return true;
+    }
+    return false;
+  };
+
+  const up = (e, ok, n = 14) => { for (let i = 0; e && i < n; i++, e = e.parentElement) if (ok(e)) return e; return null; };
+  const hide = e => { if (e && !e.hasAttribute("data-moo-hide")) e.setAttribute("data-moo-hide", ""); };
+  const wide = e => e.offsetWidth >= innerWidth - 4;
+  const pinned = e => { const s = getComputedStyle(e); return (s.position === "fixed" || s.position === "sticky") && wide(e); };
+  function tidy() {
+    const page = document.documentElement.dataset.mooPage;
+    if (page === "list") {
+      const nw = document.querySelector('a[href="/direct/new/"]');
+      if (nw && !nw.closest("[data-moo-hide]")) hide(up(nw, e => wide(e) && e.offsetHeight > 30 && e.offsetHeight <= 64));
+      const nav = document.querySelector("[role=navigation]");
+      const ul = nav && nav.querySelector("[role=presentation] ul");
+      if (ul && !ul.closest("[data-moo-hide]")) hide(up(ul, e => e.offsetWidth >= innerWidth - 40 && e.offsetHeight >= 80 && e.offsetHeight <= 220));
+    }
+    if (page === "chat" || page === "one") {
+      const b = [...document.querySelectorAll('svg[aria-label="Back"]')].find(x => { const r = x.getBoundingClientRect(); return r.width > 0 && r.top < 80; });
+      const btn = b && b.closest("[role=button], a, button");
+      if (btn && !btn.closest("[data-moo-hide]")) hide(btn);
+    }
+    document.querySelectorAll('a[href="/"], a[href="/explore/"], a[href="/reels/"], a[href*="apps.apple.com"], a[href*="itunes.apple.com"], a[href^="itms-apps:"], a[href^="instagram:"]')
+      .forEach(a => { if (a.closest("[data-moo-one]")) return; const bar = up(a, pinned); if (bar) hide(bar); else if (a.getAttribute("href") !== "/") hide(a); });
+    const vc = document.querySelector('svg[aria-label="Voice Clip"], svg[aria-label="Add Photo or Video"], svg[aria-label="Choose a GIF or sticker"]');
+    const pill = vc && up(vc, e => parseFloat(getComputedStyle(e).borderTopWidth) > 0 && parseFloat(getComputedStyle(e).borderRadius) >= 16, 10);
+    if (pill && !pill.hasAttribute("data-moo-pill")) pill.setAttribute("data-moo-pill", "");
+    document.querySelectorAll("video").forEach(one);
+  }
+
+  const where = a => {
+    let u;
+    try { u = new URL(a.getAttribute("href"), location.href); } catch (e) { return { k: "no", p: "" }; }
+    if (!/^https?:$/.test(u.protocol)) return { k: "no", p: "" };
+    if (u.hostname === "l.instagram.com") { const to = u.searchParams.get("u"); return to ? { k: "out", to } : { k: "no", p: "" }; }
+    if (!/(^|\.)instagram\.com$/.test(u.hostname)) return { k: "out", to: u.href };
+    if (chats(u.pathname)) return { k: "ok" };
+    return { k: "no", p: u.pathname };
+  };
+  addEventListener("click", e => {
+    const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    if (!a) return;
+    const w = where(a);
+    if (w.k === "ok") return;
+    if (w.k === "no" && inChat() && shared(w.p) && !viewer()) { fromChat = true; return; }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (w.k === "out") post({ out: w.to }); else post({ locked: w.p });
+  }, true);
+
+  const H = history, P = H.pushState, R = H.replaceState;
+  function route() {
+    const p = location.pathname;
+    if (p === last) return;
+    const was = last;
+    last = p;
+    if (p === "/" || p === "") { location.replace("/direct/inbox/"); return; }
+    const ok = chats(p) || signIn(p) || (shared(p) && fromChat);
+    if (!ok) {
+      post({ locked: p });
+      last = was;
+      if (H.length > 1) H.back(); else location.replace("/direct/inbox/");
+      return;
+    }
+    if (p.startsWith("/direct/t/")) fromChat = true;
+    else if (chats(p) || shared(p)) fromChat = false;
+    document.documentElement.dataset.mooPage = chats(p) ? (p.startsWith("/direct/t/") ? "chat" : "list") : shared(p) ? "one" : "other";
+    post({ path: p });
+    later();
+  }
+  H.pushState = function () { const r = P.apply(this, arguments); route(); return r; };
+  H.replaceState = function () { const r = R.apply(this, arguments); route(); return r; };
+  addEventListener("popstate", route);
+
+  let queued = false;
+  function later() {
+    if (queued) return;
+    queued = true;
+    setTimeout(() => { queued = false; style(); light(); tidy(); }, 250);
+  }
+  style();
+  light();
+  new MutationObserver(light).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener("DOMContentLoaded", () => { route(); later(); });
+  route();
+})();
