@@ -4,11 +4,12 @@
   const post = m => { try { webkit.messageHandlers.shell.postMessage(m); } catch (_) {} };
   const $ = (s, r = document) => r.querySelector(s);
   document.addEventListener("click", e => {
-    if (!inApp() || !e.target.closest || !e.target.closest('[data-act="gym-in"]')) return;
+    const b = inApp() && e.target.closest && e.target.closest('[data-act="gym-in"], [data-act="gym"]');
+    if (!b) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     post({ vibrate: 8 });
-    post({ open: "gymstart" });
+    post({ open: b.dataset.act === "gym" ? "gym" : "gymstart" });
   }, true);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

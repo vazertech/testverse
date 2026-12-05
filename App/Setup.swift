@@ -41,7 +41,15 @@ struct SetupView: View {
                     }
                 }
                 Section {
-                    Text("Moo \(Bridge.version) · pages from Moo \(Self.pagesFrom)")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Why Kosmos").font(.subheadline.weight(.semibold))
+                        Text("Kosmos is Greek for order, beauty and the world. Pythagoras was the first to call the universe by it. This app is your Kosmos: your own little world.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+                }
+                Section {
+                    Text("Kosmos \(Bridge.version) · pages from Moo \(Self.pagesFrom)")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -141,7 +149,7 @@ struct SetupView: View {
             Text(health.status).font(.footnote).foregroundStyle(.secondary)
             if HealthSync.entitled == false { Text(health.why).font(.footnote).foregroundStyle(.orange) }
         } header: { Text("Health") } footer: {
-            Text("Moo reads sleep, steps, walking distance, active energy, exercise, flights, resting heart rate, HRV, weight and workouts, and shows them on her Health tab. She never writes to Apple Health. To change what she reads: Settings › Health › Data Access & Devices › Moo.")
+            Text("Moo reads sleep, steps, walking distance, active energy, exercise, flights, resting heart rate, HRV, weight and workouts, and shows them on her Health tab. She never writes to Apple Health. To change what she reads: Settings › Health › Data Access & Devices › Kosmos.")
         }
     }
 

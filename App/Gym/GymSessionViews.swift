@@ -273,8 +273,31 @@ struct GymSessionSetup: View {
                     Button { swapAt = GymSwapAt(index: i) } label: { Label("Swap", systemImage: "arrow.left.arrow.right") }
                     Button(role: .destructive) { leaveOut(i) } label: { Label("Leave out", systemImage: "minus.circle") }
                 }
+                .draggable(e.id) {
+                    HStack(spacing: 10) {
+                        GymThumb(lib: e.lib, size: 40)
+                        Text(e.name).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                    }
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(GymLook.card))
+                }
+                .dropDestination(for: String.self) { ids, _ in moveTo(ids.first, e.id) }
+            }
+            if list.count > 1 {
+                Text("Hold one and drag it onto another to change the order.")
+                    .font(.system(size: 13)).foregroundStyle(.secondary).padding(.top, 8)
             }
         }
+    }
+
+    private func moveTo(_ id: String?, _ target: String) -> Bool {
+        guard let id, id != target, let from = list.firstIndex(where: { $0.id == id }),
+              let to = list.firstIndex(where: { $0.id == target }) else { return false }
+        withAnimation(.snappy(duration: 0.25)) {
+            list.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+        }
+        Haptic.tap()
+        return true
     }
 
     private func leaveOut(_ i: Int) {

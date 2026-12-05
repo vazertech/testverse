@@ -170,7 +170,7 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
         case .denied, .restricted:
             blocked = true
             wanted = nil
-            note = "Location is off for Moo. Turn it on in Settings › Moo › Location (Always, Precise Location)."
+            note = "Location is off for Kosmos. Turn it on in Settings › Kosmos › Location (Always, Precise Location)."
             return
         default: break
         }
@@ -232,7 +232,7 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
             if Date().timeIntervalSince(askedAt) < 20 { note = "Finding where you are… (±\(Int(l.horizontalAccuracy)) m)"; return }
             wanted = nil
             note = mgr.accuracyAuthorization == .reducedAccuracy
-                ? "Precise Location is off for Moo: Settings › Moo › Location › Precise Location."
+                ? "Precise Location is off for Kosmos: Settings › Kosmos › Location › Precise Location."
                 : "Your location is rough right now (±\(Int(l.horizontalAccuracy)) m): try again near a window or outside, or pick the place from the list."
             return
         }
@@ -273,7 +273,7 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
             if code == .locationUnknown { return }
             if code == .denied {
                 self.blocked = true
-                self.note = "Location is off for Moo. Turn it on in Settings › Moo › Location."
+                self.note = "Location is off for Kosmos. Turn it on in Settings › Kosmos › Location."
             } else if self.wanted != nil {
                 self.note = "Couldn't find where you are: pick the place from the list instead."
             }

@@ -13,6 +13,7 @@ struct MooApp: App {
         UNUserNotificationCenter.current().delegate = NoticeTaps.shared
         UNUserNotificationCenter.current().setNotificationCategories([PlannedCalls.categories()])
         _ = CallRing.shared
+        LiveTimer.gymDone = { GymBook.shared.tickNext() }
     }
     var body: some Scene { WindowGroup { Root() } }
 }
@@ -901,8 +902,7 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         if let i = d["insta"] as? [String: Any] {
             let on = (i["on"] as? Bool) ?? false
             if on, let t = i["top"] as? NSNumber { InstaWeb.shared.top = CGFloat(t.doubleValue) }
-            if let k = i["dark"] as? Bool { InstaWeb.shared.setDark(k) }
-            if TabState.shared.insta != on { withAnimation(.snappy(duration: 0.12)) { TabState.shared.insta = on } }
+            if TabState.shared.insta != on { TabState.shared.insta = on }
         }
         if d["instaTop"] != nil { InstaWeb.shared.toTop() }
         if let q = d["instaFind"] as? String { InstaWeb.shared.find(q) }

@@ -116,7 +116,7 @@ struct PlacePicker: View {
     }
 
     private var hereNote: String {
-        if places.blocked { return "Location is off for Moo" }
+        if places.blocked { return "Location is off for Kosmos" }
         guard let l = places.here else { return "Finding you…" }
         return "Within \(Int(l.horizontalAccuracy)) m"
     }

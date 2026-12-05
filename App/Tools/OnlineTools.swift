@@ -1592,7 +1592,7 @@ struct PinTool: View {
         loc.stop()
         defer { finding = false }
         guard let l else {
-            hereNote = loc.denied ? "Location is off for Moo: turn it on in Settings › Moo › Location." : "Couldn't find where you are."
+            hereNote = loc.denied ? "Location is off for Kosmos: turn it on in Settings › Kosmos › Location." : "Couldn't find where you are."
             return
         }
         guard let p = (try? await CLGeocoder().reverseGeocodeLocation(l))?.first, let pc = p.postalCode else {
