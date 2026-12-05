@@ -613,7 +613,7 @@
       + `<button type="button" class="v2-item" data-act="photo"><span class="photo-thumb"${d.photo ? ` style="background-image:url('${esc(cssUrl(d.photo))}')"` : ""}></span>`
       + `<span><b>Her photo on calls</b><small>${d.photo ? "Change photo" : "Add a photo"}</small></span>${IC.chev}</button>`
       + `<div class="v2-item v2-static" data-voice-row${S.voiceProv && S.voiceProv.elevenlabs ? "" : " hidden"}><span><b>Her voice</b>`
-      + `<small>Voice notes and calls · ElevenLabs answers faster, over the internet</small></span>`
+      + `<small>One voice for all her chats and calls: notes, Daily update, lessons · ElevenLabs is faster, over the internet</small></span>`
       + `${seg("voice", (S.voiceProv && S.voiceProv.provider) || "local", [["local", "Her own"], ["elevenlabs", "ElevenLabs"]])}</div></div>`
       + (d.sheet ? '<h2 class="v2-sec">You</h2><div class="v2-group">'
       + picRow("avYou", "boo", "Your picture", "Letters, an emoji or a photo") + "</div>" : "")

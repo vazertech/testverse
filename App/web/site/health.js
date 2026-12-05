@@ -57,7 +57,7 @@
            { name: "text", label: "What you ate", type: "area", full: true, ph: "2 roti, dal, sabzi, a katori of dahi", est: true },
            { name: "kcal", label: "kcal", opt: "if you know", type: "number", min: 0, max: 5000 },
            { name: "protein", label: "Protein (g)", opt: "if you know", type: "number", min: 0, max: 300 }],
-    workout: [{ name: "text", label: "What you did", type: "text", full: true, ph: "Push day, or a 30 min run" },
+    workout: [{ name: "text", label: "What you did", type: "text", full: true, ph: "Chest day, or a 30 min run" },
               { name: "minutes", label: "Minutes", type: "number", min: 1, max: 600 }],
     sleep: [{ name: "bed", label: "Slept at", type: "time" }, { name: "wake", label: "Woke at", type: "time" },
             { name: "hours", label: "Or hours", opt: "instead", type: "number", min: 0, max: 16, step: 0.25 },
