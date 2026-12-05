@@ -5,7 +5,8 @@ import WebKit
 @MainActor
 final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     static let shared = InstaWeb()
-    static let home = URL(string: "https://www.instagram.com/direct/inbox/")!
+    static let home = URL(string: "https://www.instagram.com/direct/inbox/?hl=en")!
+    static let language = "en-US,en;q=0.9"
     private static let store = UUID(uuidString: "6D6F6F69-6E73-7461-0000-000000000001")!
 
     @Published private(set) var unread = 0
@@ -13,12 +14,19 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     @Published private(set) var shared = false
     @Published var top: CGFloat = 0
     @Published var menu = false
+    @Published private(set) var viewer = false
+    @Published private(set) var dark = UserDefaults.standard.object(forKey: "insta.dark") as? Bool
+        ?? (UITraitCollection.current.userInterfaceStyle == .dark)
     @Published private(set) var loading = false
     @Published private(set) var note = ""
     @Published private(set) var log: [String] = []
     private var lastPath = ""
     private var lastSignIn = true
     private var noteId = 0
+    private var englished: (path: String, at: Date)?
+    private var edgeDone = false
+
+    var cover: Bool { shared || viewer }
     private(set) var web: WKWebView?
     private var watch: [NSKeyValueObservation] = []
 
@@ -37,9 +45,9 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         }
         c.userContentController.add(self, name: "insta")
         let w = WKWebView(frame: .zero, configuration: c)
-        w.overrideUserInterfaceStyle = .light
-        w.backgroundColor = .white
-        w.scrollView.backgroundColor = .white
+        w.overrideUserInterfaceStyle = dark ? .dark : .light
+        w.backgroundColor = dark ? .black : .white
+        w.scrollView.backgroundColor = dark ? .black : .white
         w.allowsLinkPreview = false
         w.allowsBackForwardNavigationGestures = false
         w.navigationDelegate = self
@@ -64,8 +72,51 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         ]
         web = w
         UserDefaults.standard.set(true, forKey: "insta.used")
-        w.load(URLRequest(url: Self.home))
+        w.load(Self.english(Self.home))
         return w
+    }
+
+    static func english(_ u: URL) -> URLRequest {
+        var r = URLRequest(url: withEnglish(u))
+        r.setValue(language, forHTTPHeaderField: "Accept-Language")
+        return r
+    }
+
+    static func withEnglish(_ u: URL) -> URL {
+        guard InstaPage.isInstagram(u.host ?? ""), var c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return u }
+        var q = (c.queryItems ?? []).filter { $0.name != "hl" }
+        q.append(URLQueryItem(name: "hl", value: "en"))
+        c.queryItems = q
+        return c.url ?? u
+    }
+
+    static func isEnglish(_ u: URL) -> Bool {
+        URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "hl" && $0.value == "en" } == true
+    }
+
+    func setDark(_ d: Bool) {
+        UserDefaults.standard.set(d, forKey: "insta.dark")
+        guard d != dark else { return }
+        dark = d
+        guard let w = web else { return }
+        w.overrideUserInterfaceStyle = d ? .dark : .light
+        w.backgroundColor = d ? .black : .white
+        w.scrollView.backgroundColor = d ? .black : .white
+        w.superview?.backgroundColor = d ? .black : .white
+    }
+
+    private func covered() {
+        let c = cover
+        if TabState.shared.instaCover != c { withAnimation(.snappy(duration: 0.12)) { TabState.shared.instaCover = c } }
+        guard let w = web else { return }
+        w.scrollView.contentInsetAdjustmentBehavior = c ? .never : .automatic
+        let i = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets ?? .zero
+        let t = c ? Int(i.top.rounded()) : 0, b = c ? Int(i.bottom.rounded()) : 0
+        w.evaluateJavaScript("(() => { const s = document.documentElement.style; s.setProperty('--moo-st', '\(t)px'); s.setProperty('--moo-sb', '\(b)px'); })()", completionHandler: nil)
+    }
+
+    func toTop() {
+        web?.evaluateJavaScript("(() => { const f = window[Symbol.for('moo.insta.top')]; return f ? f() : false; })()", completionHandler: nil)
     }
 
     func warm() {
@@ -116,25 +167,31 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             place(p, shared: true)
         case .home:
             lastPath = p; lastSignIn = false
-            w.load(URLRequest(url: Self.home))
+            if let item = w.backForwardList.backList.last(where: { InstaPage.kind($0.url) == .chats && InstaPage.top($0.url.path) }) {
+                w.go(to: item)
+            } else {
+                w.load(Self.english(Self.home))
+            }
         case .locked where lastSignIn && InstaPage.isInstagram(u.host ?? ""):
             lastPath = p
             place(p, shared: false)
         default:
             remember("sent back from " + Self.bare(u))
             say("Only your chats open here")
-            if w.canGoBack { w.goBack() } else { w.load(URLRequest(url: Self.home)) }
+            if w.canGoBack { w.goBack() } else { w.load(Self.english(Self.home)) }
         }
     }
 
     private func place(_ p: String, shared s: Bool) {
         let l = InstaPage.top(p)
-        guard l != atList || s != shared else { return }
-        withAnimation(.snappy(duration: 0.25)) {
+        if l && viewer { viewer = false }
+        guard l != atList || s != shared else { return covered() }
+        withAnimation(.snappy(duration: 0.12)) {
             atList = l
             shared = s
             TabState.shared.instaChat = !l
         }
+        covered()
     }
 
     func say(_ s: String) {
@@ -158,12 +215,14 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     private func historyBack() {
         guard let w = web else { return }
-        if w.canGoBack { w.goBack() } else { w.load(URLRequest(url: Self.home)) }
+        if w.canGoBack { w.goBack() } else { w.load(Self.english(Self.home)) }
     }
 
     @objc private func swiped(_ g: UIScreenEdgePanGestureRecognizer) {
-        guard g.state == .ended, !atList, g.translation(in: g.view).x > 50 else { return }
-        UISelectionFeedbackGenerator().selectionChanged()
+        if g.state == .began { edgeDone = false }
+        guard g.state == .changed || g.state == .ended, !edgeDone, !atList, g.translation(in: g.view).x > 40 else { return }
+        edgeDone = true
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         back()
     }
 
@@ -177,7 +236,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     }
 
     func reload() {
-        web?.load(URLRequest(url: Self.home))
+        web?.load(Self.english(Self.home))
     }
 
     func signOut() {
@@ -198,13 +257,18 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             return decisionHandler(.allow)
         }
         switch kind {
+        case .chats where (a.request.httpMethod ?? "GET").uppercased() == "GET" && !Self.isEnglish(url):
+            if let e = englished, e.path == url.path, Date.now.timeIntervalSince(e.at) < 5 { return decisionHandler(.allow) }
+            englished = (url.path, Date.now)
+            decisionHandler(.cancel)
+            w.load(Self.english(url))
         case .chats, .signIn:
             decisionHandler(.allow)
         case .shared:
             decisionHandler((w.url?.path ?? "").hasPrefix("/direct/t/") ? .allow : .cancel)
         case .home:
             decisionHandler(.cancel)
-            w.load(URLRequest(url: Self.home))
+            w.load(Self.english(Self.home))
         case .out(let to):
             decisionHandler(.cancel)
             if a.navigationType == .linkActivated { UIApplication.shared.open(to) } else { remember("stopped " + Self.bare(url)) }
@@ -235,7 +299,8 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         if let url = a.request.url {
             switch InstaPage.kind(url) {
             case .out(let to): UIApplication.shared.open(to)
-            case .chats, .signIn: w.load(a.request)
+            case .chats: w.load(Self.english(url))
+            case .signIn: w.load(a.request)
             case .shared where (w.url?.path ?? "").hasPrefix("/direct/t/"): w.load(a.request)
             default: remember("stopped a new window " + Self.bare(url))
             }
@@ -258,12 +323,26 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         w.reload()
     }
 
+    func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
+        if cover { covered() }
+    }
+
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let d = m.body as? [String: Any] else { return }
         if d["locked"] != nil { say("Only your chats open here") }
         if let s = d["why"] as? String { remember(s) }
         if let s = d["out"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
             UIApplication.shared.open(u)
+        }
+        if let n = d["buzz"] as? NSNumber { UIImpactFeedbackGenerator(style: n.intValue > 12 ? .medium : .light).impactOccurred() }
+        if d["refresh"] != nil { reload() }
+        if let n = d["chip"] as? NSNumber {
+            TabState.shared.web?.evaluateJavaScript("window.iosChipStep && window.iosChipStep(\(n.intValue > 0 ? 1 : -1))", completionHandler: nil)
+        }
+        if d["back"] != nil { back() }
+        if let v = d["viewer"] as? Bool, v != viewer {
+            withAnimation(.snappy(duration: 0.12)) { viewer = v }
+            covered()
         }
     }
 }
@@ -327,10 +406,11 @@ struct InstaView: View {
     @State private var why = false
 
     var body: some View {
-        let full = !insta.atList
+        let full = !insta.atList, cover = full && insta.cover
         ZStack(alignment: .topLeading) {
             InstaWebView()
-            if full && insta.shared {
+                .ignoresSafeArea(.all, edges: cover ? .all : [])
+            if cover {
                 Button { insta.back() } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 15, weight: .semibold))
@@ -345,6 +425,8 @@ struct InstaView: View {
             }
         }
         .padding(.top, full ? 0 : max(insta.top, 0))
+        .background { if cover { Color.black.ignoresSafeArea() } }
+        .statusBarHidden(cover)
         .overlay(alignment: .bottom) {
             if !insta.note.isEmpty {
                 Text(insta.note)
@@ -380,7 +462,7 @@ struct InstaView: View {
 struct InstaWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let v = UIView()
-        v.backgroundColor = .white
+        v.backgroundColor = InstaWeb.shared.dark ? .black : .white
         attach(v)
         return v
     }

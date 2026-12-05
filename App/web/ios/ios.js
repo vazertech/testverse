@@ -100,6 +100,7 @@
         const b = e.target.closest("button[data-f]");
         if (!b) return;
         if (iHeld) { iHeld = false; return; }
+        if (b.dataset.f === "insta" && filter === "insta") { post({ instaTop: 1 }); return; }
         filter = b.dataset.f;
         post({ vibrate: 8 });
         chips();
@@ -140,7 +141,9 @@
     instaSync();
   }
 
-  let iHeld = false, iHoldT = 0, iX = 0, iY = 0, instaOn = null, instaTop = -1, findT = 0, syncF = 0;
+  let iHeld = false, iHoldT = 0, iX = 0, iY = 0, instaOn = null, instaTop = -1, instaDark = null, findT = 0, syncF = 0;
+  const darkQ = matchMedia("(prefers-color-scheme: dark)");
+  const isDark = () => { const t = document.documentElement.dataset.theme; return t === "dark" || (t !== "light" && darkQ.matches); };
   function instaSync() {
     const on = filter === "insta", c = document.getElementById("iosChips");
     const vv = window.visualViewport;
@@ -153,11 +156,15 @@
       }
       if (instaOn && !on) post({ instaFind: "" });
     }
-    if (on === instaOn && (!on || Math.abs(top - instaTop) < 1)) return;
+    const dark = isDark();
+    if (on === instaOn && dark === instaDark && (!on || Math.abs(top - instaTop) < 1)) return;
     instaOn = on;
     instaTop = top;
-    post({ insta: { on, top } });
+    instaDark = dark;
+    post({ insta: { on, top, dark } });
   }
+  try { darkQ.addEventListener("change", instaSync); } catch (_) { darkQ.addListener(instaSync); }
+  new MutationObserver(instaSync).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   const instaMoved = () => { if (instaOn) { cancelAnimationFrame(syncF); syncF = requestAnimationFrame(instaSync); } };
   addEventListener("scroll", instaMoved, true);
   addEventListener("resize", instaMoved);
@@ -175,6 +182,18 @@
   setTimeout(skArch, 1500);
   addEventListener("moo:insta", () => chips());
   window.iosChip = k => { filter = k; chips(); const l = document.getElementById("chatList"); if (l) l.scrollTop = 0; };
+  window.iosChipStep = d => {
+    const c = document.getElementById("iosChips");
+    if (!c) return;
+    const keys = [...c.querySelectorAll("button[data-f]")].map(b => b.dataset.f);
+    const i = keys.indexOf(filter), k = keys[i + (d > 0 ? 1 : -1)];
+    if (i < 0 || !k) return;
+    filter = k;
+    post({ vibrate: 8 });
+    chips();
+    const b = c.querySelector(`button[data-f="${k}"]`);
+    if (b) b.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+  };
   function archMark(list) {
     list.querySelectorAll(":scope > li.v2-row[data-id]").forEach(li => {
       const a = arch.has(li.dataset.id);
