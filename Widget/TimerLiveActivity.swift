@@ -6,9 +6,14 @@ import WidgetKit
 struct TimerLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: LiveTimerAttributes.self) { context in
-            TimerCard(p: TimerParts(context: context))
+            if context.attributes.kind == "gym", let g = context.state.gym {
+                GymCard(p: TimerParts(context: context), g: g)
+            } else {
+                TimerCard(p: TimerParts(context: context))
+            }
         } dynamicIsland: { context in
             let p = TimerParts(context: context)
+            if context.attributes.kind == "gym", let g = context.state.gym { return GymIsland.make(p, g) }
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     TimerButtons(p: p)
@@ -213,5 +218,164 @@ struct TimerButtons: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Stop")
         }
+    }
+}
+
+extension TimerParts {
+    var resting: Bool { !s.line.isEmpty }
+}
+
+struct GymDoneButton: View {
+    let p: TimerParts
+    var size: CGFloat = 52
+
+    var body: some View {
+        Button(intent: GymSetDone()) {
+            Image(systemName: "checkmark")
+                .font(.system(size: size * 0.4, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: size, height: size)
+                .background(p.acc, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Set done")
+    }
+}
+
+struct GymRestRow: View {
+    let p: TimerParts
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(p.done ? p.s.after : p.s.line)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(p.acc)
+                .lineLimit(1)
+            TimerProgress(p: p)
+                .progressViewStyle(.linear)
+                .tint(p.acc)
+            if !p.done {
+                TimerTime(p: p, size: 15)
+            }
+        }
+    }
+}
+
+struct GymCard: View {
+    let p: TimerParts
+    let g: GymNow
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Label {
+                        Text(g.pos)
+                    } icon: {
+                        Image(systemName: "dumbbell.fill")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(p.acc)
+                    .lineLimit(1)
+                    Text(g.ex)
+                        .font(.headline)
+                        .lineLimit(1)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        if !g.load.isEmpty {
+                            Text(g.load)
+                                .font(.system(size: 26, weight: .semibold).monospacedDigit())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        Text(g.set)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                if !g.all {
+                    GymDoneButton(p: p, size: 56)
+                }
+            }
+            if p.resting {
+                GymRestRow(p: p)
+            }
+            Text(g.next)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .padding(18)
+        .activityBackgroundTint(scheme == .dark ? Color.black : Color.white)
+        .activitySystemActionForegroundColor(scheme == .dark ? Color.white : Color.black)
+        .widgetURL(LiveTimer.url("gym"))
+    }
+}
+
+enum GymIsland {
+    static func make(_ p: TimerParts, _ g: GymNow) -> DynamicIsland {
+        let short = g.set.replacingOccurrences(of: "Set ", with: "").replacingOccurrences(of: " of ", with: "/")
+        return DynamicIsland {
+            DynamicIslandExpandedRegion(.leading, priority: 1) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(g.ex)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(p.acc)
+                        .lineLimit(1)
+                    Text(g.load.isEmpty ? g.set : g.load)
+                        .font(.system(size: 24, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                .padding(.leading, 4)
+                .dynamicIsland(verticalPlacement: .belowIfTooWide)
+            }
+            DynamicIslandExpandedRegion(.trailing) {
+                if !g.all {
+                    GymDoneButton(p: p, size: 50)
+                        .frame(maxHeight: .infinity)
+                        .padding(.trailing, 4)
+                }
+            }
+            DynamicIslandExpandedRegion(.bottom) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if p.resting {
+                        GymRestRow(p: p)
+                    }
+                    Text(g.all ? g.next : g.set + " · " + g.next)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 4)
+                .padding(.top, 2)
+            }
+        } compactLeading: {
+            Image(systemName: "dumbbell.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(p.acc)
+        } compactTrailing: {
+            if p.resting && !p.done {
+                TimerTime(p: p, size: 15)
+                    .foregroundStyle(p.acc)
+            } else {
+                Text(g.all ? "Done" : short)
+                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(p.acc)
+            }
+        } minimal: {
+            if p.resting && !p.done {
+                TimerRing(p: p)
+            } else {
+                Image(systemName: "dumbbell.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(p.acc)
+            }
+        }
+        .keylineTint(p.acc)
+        .widgetURL(LiveTimer.url("gym"))
     }
 }

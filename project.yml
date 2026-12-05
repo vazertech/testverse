@@ -19,7 +19,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Moo
+        CFBundleDisplayName: Kosmos
         CFBundleShortVersionString: "0.59"
         CFBundleVersion: "59"
         CFBundleURLTypes:
@@ -61,7 +61,7 @@ targets:
     info:
       path: Widget/Info.plist
       properties:
-        CFBundleDisplayName: Moo
+        CFBundleDisplayName: Kosmos
         CFBundleShortVersionString: "0.59"
         CFBundleVersion: "59"
         NSExtension:

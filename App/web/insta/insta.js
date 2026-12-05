@@ -34,41 +34,11 @@ html[data-moo-page], html[data-moo-page] .__fb-light-mode {
   --web-wash: #FFFFFF !important;
   --font-family-system: -apple-system, "SF Pro Text", system-ui, sans-serif !important;
 }
-html[data-moo-page][data-moo-dark], html[data-moo-page][data-moo-dark] .__fb-light-mode, html[data-moo-page][data-moo-dark] .__fb-dark-mode {
-  --ig-primary-background: 0, 0, 0 !important;
-  --ig-secondary-background: 28, 28, 30 !important;
-  --ig-elevated-background: 28, 28, 30 !important;
-  --ig-highlight-background: 28, 28, 30 !important;
-  --ig-primary-text: 255, 255, 255 !important;
-  --ig-secondary-text: 141, 141, 147 !important;
-  --ig-separator: 44, 44, 46 !important;
-  --ig-elevated-separator: 44, 44, 46 !important;
-  --ig-stroke: 44, 44, 46 !important;
-  --ig-primary-button: 255, 255, 255 !important;
-  --ig-primary-button-hover: 229, 229, 234 !important;
-  --ig-badge: 48, 209, 88 !important;
-  --ig-colors-button-primary-background: 255, 255, 255 !important;
-  --ig-text-on-color: 0, 0, 0 !important;
-  --ig-bubble-background: 28, 28, 30 !important;
-  --ig-incoming-message-bubble: 28, 28, 30 !important;
-  --ig-outgoing-message-bubble: 255, 255, 255 !important;
-  --chat-outgoing-message-bubble-background-color: #FFFFFF !important;
-  --chat-incoming-message-bubble-background-color: #1C1C1E !important;
-  --chat-replied-message-background-color: #1C1C1E !important;
-  --bubbleContentUserBackgroundColor: #FFFFFF !important;
-  --bubbleContentUserColor: #000000 !important;
-  --igd-outgoing-message-text-color: #000000 !important;
-  --igd-incoming-message-text-color: #FFFFFF !important;
-  --mwp-message-row-background: #000000 !important;
-  --web-wash: #000000 !important;
-}
 html[data-moo-page], html[data-moo-page] body { background: #FFFFFF !important; -webkit-tap-highlight-color: transparent; }
-html[data-moo-page][data-moo-dark], html[data-moo-page][data-moo-dark] body { background: #000000 !important; }
 html[data-moo-page] body { font-family: -apple-system, "SF Pro Text", system-ui, sans-serif !important; }
 html[data-moo-page] :is(h1, h1 span, h2, h2 span, strong, b) { font-weight: 600 !important; }
 [data-moo-hide] { display: none !important; }
 [data-moo-pill] { border-color: transparent !important; background: #F2F2F4 !important; }
-html[data-moo-dark] [data-moo-pill] { background: #1C1C1E !important; }
 [data-moo-pill] > div, [data-moo-pill] > div > div { background: transparent !important; }
 html[data-moo-page="one"], html[data-moo-page="one"] body { overflow: hidden !important; overscroll-behavior: none !important; }
 [data-moo-one] { overflow: hidden !important; overscroll-behavior: none !important; height: 100% !important; max-height: none !important; }
@@ -83,6 +53,30 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
 .moo-heart { position: fixed; z-index: 2147483647; pointer-events: none; font-size: 54px; line-height: 1; translate: -50% -50%;
   animation: moo-heart 420ms cubic-bezier(.2, .9, .3, 1.2) forwards; }
 @keyframes moo-heart { 0% { scale: .3; opacity: 0; } 35% { scale: 1.15; opacity: 1; } 70% { scale: 1; opacity: 1; } 100% { scale: 1.05; opacity: 0; } }
+html[data-moo-rv], html[data-moo-rv] body { background: #000000 !important; }
+html[data-moo-rv] [data-moo-rvroot] { background: #000000 !important; }
+html[data-moo-rv] [data-moo-rvroot] * { visibility: hidden !important; }
+html[data-moo-rv] [data-moo-pop], html[data-moo-rv] [data-moo-pop] * { visibility: visible !important; }
+html[data-moo-rv] [data-moo-rvroot] [data-moo-rvv] { visibility: visible !important; position: fixed !important; inset: 0 !important;
+  width: 100% !important; height: 100% !important; max-width: none !important; max-height: none !important; margin: 0 !important;
+  object-fit: contain !important; background: #000000 !important; z-index: 2147483000 !important; transform: none !important; }
+#moo-rv { display: none; position: fixed; inset: 0; z-index: 2147483600; pointer-events: none; color: #FFFFFF;
+  font: 15px/1.35 -apple-system, "SF Pro Text", system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+html[data-moo-rv]:not([data-moo-rvpop]) #moo-rv { display: block; }
+html[data-moo-rv] #moo-rv, html[data-moo-rv] #moo-rv * { visibility: visible !important; }
+#moo-rv button { all: unset; pointer-events: auto; position: absolute; width: 44px; height: 44px; display: grid; place-items: center;
+  -webkit-tap-highlight-color: transparent; }
+#moo-rv button svg { width: 26px; height: 26px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .55)); }
+#moo-rv .s { top: calc(var(--moo-st, 0px) + 4px); right: 8px; }
+#moo-rv .m { right: 8px; bottom: calc(var(--moo-sb, 0px) + 70px); }
+#moo-rv .f { right: 8px; bottom: calc(var(--moo-sb, 0px) + 20px); }
+#moo-rv .c { position: absolute; left: 16px; right: 64px; bottom: calc(var(--moo-sb, 0px) + 28px); pointer-events: auto;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .6); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  white-space: pre-line; }
+#moo-rv .c.open { -webkit-line-clamp: 14; }
+#moo-rv .c:empty { display: none; }
+html[data-moo-hop], html[data-moo-hop] body { background: #000000 !important; }
+html[data-moo-hop] body > * { visibility: hidden !important; }
 `;
 
   const post = m => { try { window.webkit.messageHandlers.insta.postMessage(m); } catch (e) { /* not in the app */ } };
@@ -91,6 +85,7 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
   const signIn = p => /^\/(accounts|challenge|auth_platform|two_factor|consent)(\/|$)/.test(p) || p.startsWith("/privacy/checks");
   const shared = p => /^\/(p|reel|reels|tv)\/[^/]+/.test(p) || /^\/(?!direct\/)[^/]+\/(p|reel|tv)\/[^/]+/.test(p) || /^\/stories\/[^/]+\/[^/]+/.test(p);
   const inChat = () => location.pathname.startsWith("/direct/t/");
+  const savedPage = p => /^\/[^/]+\/saved(\/|$)/.test(p || "");
   const quiet = () => !/(^|\.)instagram\.com$/.test(location.hostname) || signIn(location.pathname);
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -154,19 +149,15 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
     s.textContent = CSS;
     (document.head || document.documentElement).appendChild(s);
   };
-  const darkQ = matchMedia("(prefers-color-scheme: dark)");
   const theme = () => {
     if (quiet()) return;
-    const d = document.documentElement, c = d.classList, dk = darkQ.matches;
-    const want = dk ? "__fb-dark-mode" : "__fb-light-mode", not = dk ? "__fb-light-mode" : "__fb-dark-mode";
-    if (c.contains(not)) c.remove(not);
-    if (!c.contains(want)) c.add(want);
-    if (dk !== d.hasAttribute("data-moo-dark")) d.toggleAttribute("data-moo-dark", dk);
+    const c = document.documentElement.classList;
+    if (c.contains("__fb-dark-mode")) c.remove("__fb-dark-mode");
+    if (!c.contains("__fb-light-mode")) c.add("__fb-light-mode");
   };
-  try { darkQ.addEventListener("change", theme); } catch (e) { darkQ.addListener(theme); }
   const page = () => {
     const d = document.documentElement.dataset, p = location.pathname;
-    const k = quiet() ? "" : chats(p) ? (inChat() ? "chat" : "list") : shared(p) ? "one" : "other";
+    const k = quiet() ? "" : chats(p) ? (inChat() ? "chat" : "list") : savedPage(p) ? "saved" : shared(p) ? "one" : "other";
     if (k) { if (d.mooPage !== k) d.mooPage = k; } else if (d.mooPage) delete d.mooPage;
     return k;
   };
@@ -177,7 +168,7 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
       const st = r.style, d = st && st.transitionDuration;
       if (!d) continue;
       const ms = d.split(",").map(x => { x = x.trim(); return parseFloat(x) * (x.endsWith("ms") ? 1 : 1000) || 0; });
-      if (ms.some(v => v > 90)) st.transitionDuration = ms.map(v => Math.min(v, 90) + "ms").join(", ");
+      if (ms.some(v => v > 1)) st.transitionDuration = ms.map(v => Math.min(v, 1) + "ms").join(", ");
     }
   };
   const quick = () => {
@@ -254,6 +245,155 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
     if (on !== vOn) { vOn = on; post({ viewer: on }); }
   };
 
+  const ICON = {
+    on: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>',
+    off: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m23 9-6 6M17 9l6 6"/></svg>',
+    more: '<svg viewBox="0 0 24 24" fill="#fff"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+    fwd: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>'
+  };
+  const curVideo = () => {
+    const mid = innerHeight / 2, d = v => { const r = v.getBoundingClientRect(); return Math.abs(r.top + r.height / 2 - mid); };
+    return [...document.querySelectorAll("video")].filter(v => { const r = v.getBoundingClientRect(); return r.width >= innerWidth * 0.6 && r.height > 120; })
+      .sort((a, b) => d(a) - d(b))[0] || null;
+  };
+  const itemOf = v => { let e = v; while (e.parentElement && e.parentElement !== document.body && e.parentElement.querySelectorAll("video").length === 1) e = e.parentElement; return e; };
+  const btnIn = (scopes, re) => {
+    for (const sc of scopes) {
+      if (!sc) continue;
+      const x = [...sc.querySelectorAll("svg[aria-label]")].find(s => re.test(s.getAttribute("aria-label")) && !s.closest("#moo-rv"));
+      if (x) return x.closest("[role=button], button, a") || x.parentElement;
+    }
+    return null;
+  };
+  const capOf = (item, onPage) => {
+    if (onPage) {
+      const t = document.title.split(" | ");
+      if (t.length >= 3 && t[t.length - 1].trim() === "Instagram") return t.slice(1, -1).join(" | ").replace(/^[\s\u200e\u200f]+|[\s\u200e\u200f]+$/g, "");
+    }
+    const c = [...item.querySelectorAll("div[dir=auto], span[dir=auto], h1")].filter(e => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && r.top > innerHeight * 0.45 && r.top < innerHeight && !e.closest("a, button, [data-moo-up], #moo-rv");
+    }).sort((a, b) => b.textContent.length - a.textContent.length)[0];
+    return c ? c.textContent.trim() : "";
+  };
+  let rvEl = null, rvV = null, rvRoot = null, rvPage = false;
+  const rvIcons = () => {
+    if (!rvEl || !rvV) return;
+    const s = rvEl.querySelector(".s"), m = rvV.muted ? "off" : "on";
+    if (s.dataset.m !== m) { s.dataset.m = m; s.innerHTML = ICON[m]; s.setAttribute("aria-label", rvV.muted ? "Sound on" : "Sound off"); }
+  };
+  const press = async k => {
+    const v = rvV;
+    if (!v) return;
+    const scopes = [itemOf(v), rvRoot, document];
+    if (k === "s") {
+      const was = v.muted, b = btnIn(scopes, /^(Audio is (muted|playing)|Toggle audio|Mute|Unmute)/i);
+      if (b) b.click();
+      await sleep(150);
+      if (v.muted === was) v.muted = !was;
+      if (!v.muted && v.paused) v.play().catch(() => {});
+      return rvIcons();
+    }
+    const b = btnIn(scopes, k === "m" ? /^(More|More options)$/i : /^(Share|Share post|Send|Send post|Forward)$/i);
+    if (!b) return;
+    buzz(8);
+    const POP = "[role=dialog], [role=menu], [aria-modal=true]";
+    const had = new Set(document.querySelectorAll(POP));
+    b.click();
+    let pop = null;
+    for (let i = 0; i < 100 && !pop; i++) { await sleep(40); pop = [...document.querySelectorAll(POP)].find(d => !had.has(d) && !d.contains(v)); }
+    if (!pop) return;
+    const html = document.documentElement;
+    pop.setAttribute("data-moo-pop", "");
+    html.setAttribute("data-moo-rvpop", "");
+    const w = setInterval(() => { if (!pop.isConnected || !shown(pop)) { clearInterval(w); html.removeAttribute("data-moo-rvpop"); } }, 250);
+  };
+  const rvUI = () => {
+    if (rvEl && rvEl.isConnected) return rvEl;
+    rvEl = document.createElement("div");
+    rvEl.id = "moo-rv";
+    rvEl.innerHTML = `<button class="s" aria-label="Sound"></button><div class="c"></div><button class="m" aria-label="More">${ICON.more}</button><button class="f" aria-label="Forward">${ICON.fwd}</button>`;
+    rvEl.addEventListener("click", e => {
+      const c = e.target.closest(".c"), b = e.target.closest("button");
+      if (c) { c.classList.toggle("open"); return; }
+      if (!b) return;
+      e.preventDefault();
+      e.stopPropagation();
+      press(b.classList[0]);
+    });
+    document.body.appendChild(rvEl);
+    return rvEl;
+  };
+  const rvSync = () => {
+    const html = document.documentElement, k = html.dataset.mooPage;
+    const root = vOn ? viewRoot() : null;
+    const v = root || k === "one" ? curVideo() : null;
+    if (!v) {
+      if (html.hasAttribute("data-moo-rv")) { html.removeAttribute("data-moo-rv"); html.removeAttribute("data-moo-rvpop"); }
+      if (rvRoot) rvRoot.removeAttribute("data-moo-rvroot");
+      if (rvV) { rvV.removeAttribute("data-moo-rvv"); rvV.removeEventListener("volumechange", rvIcons); }
+      rvV = rvRoot = null;
+      return;
+    }
+    const r = root || document.body;
+    if (rvRoot !== r) { if (rvRoot) rvRoot.removeAttribute("data-moo-rvroot"); r.setAttribute("data-moo-rvroot", ""); rvRoot = r; }
+    if (rvV !== v) {
+      if (rvV) { rvV.removeAttribute("data-moo-rvv"); rvV.removeEventListener("volumechange", rvIcons); }
+      v.setAttribute("data-moo-rvv", "");
+      v.addEventListener("volumechange", rvIcons);
+      rvV = v;
+    }
+    rvPage = !root;
+    if (!html.hasAttribute("data-moo-rv")) html.setAttribute("data-moo-rv", "");
+    if (html.hasAttribute("data-moo-rvpop") && ![...document.querySelectorAll("[data-moo-pop]")].some(p => p.isConnected && shown(p)))
+      html.removeAttribute("data-moo-rvpop");
+    const c = rvUI().querySelector(".c"), t = capOf(itemOf(v), rvPage);
+    if (c.textContent !== t) { c.textContent = t; c.classList.remove("open"); }
+    rvIcons();
+  };
+
+  const SK = "moo.saved", FK = "moo.fromSaved";
+  const savedList = () => { try { const v = JSON.parse(sessionStorage.getItem(SK) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+  const gridLinks = () => [...document.querySelectorAll("main a[href]")].filter(a => shared(a.pathname));
+  const keepGrid = () => {
+    const now = gridLinks().map(a => a.getAttribute("href"));
+    if (!now.length) return;
+    const had = savedList(), all = had.slice();
+    for (const h of now) if (!all.includes(h)) all.push(h);
+    sessionStorage.setItem(SK, JSON.stringify(now.length >= had.length ? now : all));
+  };
+  const savedAt = () => savedList().findIndex(h => h.split("?")[0] === location.pathname);
+  const fromSaved = () => sessionStorage.getItem(FK) === "1" && document.documentElement.dataset.mooPage === "one" && savedAt() >= 0;
+  let hopping = false;
+  const hop = async d => {
+    const i = savedAt();
+    if (hopping || i < 0) return;
+    if (i + d < 0) { history.back(); return; }
+    hopping = true;
+    const html = document.documentElement;
+    html.setAttribute("data-moo-hop", "");
+    post({ hop: true });
+    buzz(8);
+    history.back();
+    const target = () => { keepGrid(); const h = savedList()[i + d]; return h ? gridLinks().find(a => a.getAttribute("href") === h) : null; };
+    let a = null;
+    for (let n = 0; n < 40 && !a; n++) { await sleep(50); if (savedPage(location.pathname)) a = target(); }
+    if (!a && savedPage(location.pathname)) {
+      scrollTo(0, document.scrollingElement.scrollHeight);
+      for (let n = 0; n < 50 && !a; n++) { await sleep(60); a = target(); }
+    }
+    if (a) { sessionStorage.setItem(FK, "1"); a.click(); }
+    for (let n = 0; n < 50 && a && !(shared(location.pathname) && curVideo()); n++) await sleep(60);
+    html.removeAttribute("data-moo-hop");
+    post({ hop: false });
+    hopping = false;
+  };
+  Object.defineProperty(window, Symbol.for("moo.insta.me"), { value: () => {
+    const h = document.querySelector("[role=navigation] [role=button] h2, [role=navigation] button h2");
+    const n = h ? h.textContent.trim() : "";
+    return /^[A-Za-z0-9._]{1,30}$/.test(n) ? n : "";
+  } });
+
   const up = (e, ok, n = 14) => { for (let i = 0; e && i < n; i++, e = e.parentElement) if (ok(e)) return e; return null; };
   const hide = e => { if (e && !e.hasAttribute("data-moo-hide")) e.setAttribute("data-moo-hide", ""); };
   const wide = e => e.offsetWidth >= innerWidth - 4;
@@ -261,21 +401,37 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
   const isActs = g => g.offsetWidth > 0 && g.offsetWidth < 140 && g.querySelectorAll("[role=button]").length >= 3;
   let want = "", wantAt = 0;
   function tidy(k) {
+    if (k === "list" || k === "chat") sessionStorage.removeItem(FK);
+    if (k === "saved") {
+      keepGrid();
+      const links = gridLinks(), main = document.querySelector("main");
+      if (links.length && main) {
+        for (let e = links[0]; e && e !== main; e = e.parentElement)
+          for (let s = e.previousElementSibling; s; s = s.previousElementSibling) if (!links.some(a => s.contains(a))) hide(s);
+        document.querySelectorAll("header, nav, [role=tablist]").forEach(h => { if (!links.some(a => h.contains(a))) hide(h); });
+        for (const y of [innerHeight - 8, innerHeight - 40, innerHeight - 70]) {
+          const b = up(document.elementFromPoint(innerWidth / 2, y), x => pinned(x) && x.offsetHeight < 200, 20);
+          if (b && !b.contains(main) && !links.some(a => b.contains(a))) hide(b);
+        }
+      }
+    }
     if (k === "list") {
       const nav = document.querySelector("[role=navigation]");
       if (!nav) return;
       nav.querySelectorAll("[data-moo-hide]").forEach(e => e.removeAttribute("data-moo-hide"));
       const box = nav.querySelector("input");
-      const row = [...nav.querySelectorAll("div[role=button], a[href^='/direct/t/']")]
-        .find(b => b.offsetHeight >= 44 && b.offsetHeight <= 110 && b.offsetWidth >= innerWidth - 40 && !b.closest("ul, [role=list]") && !(box && b.contains(box)));
+      const rows = [...nav.querySelectorAll("div[role=button], a[href^='/direct/t/']")]
+        .filter(b => b.offsetHeight >= 44 && b.offsetHeight <= 110 && b.offsetWidth >= innerWidth - 40 && !b.closest("ul, [role=list]") && !(box && b.contains(box)));
+      const row = rows[0];
       let from = row;
+      if (row && rows.length > 1) while (from.parentElement && from.parentElement !== nav && !from.contains(rows[1])) from = from.parentElement;
       if (!from && box) {
         from = box;
         while (from.parentElement && from.parentElement !== nav && from.parentElement.offsetHeight <= 64) from = from.parentElement;
         hide(from);
       }
       for (let e = from; e && e !== nav; e = e.parentElement)
-        for (let s = e.previousElementSibling; s; s = s.previousElementSibling) if (!(row && s.contains(row))) hide(s);
+        for (let s = e.previousElementSibling; s; s = s.previousElementSibling) if (!rows.some(r => s.contains(r))) hide(s);
       if (box && want && box.value !== want && Date.now() - wantAt > 700) fill(box, want);
     }
     if (k === "chat") {
@@ -323,6 +479,7 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
     const w = where(a);
     if (w.k === "ok") return;
     if (w.k === "no" && inChat() && shared(w.p) && !viewer()) return;
+    if (w.k === "no" && savedPage(location.pathname) && shared(w.p)) { sessionStorage.setItem(FK, "1"); return; }
     stop(e);
     if (w.k === "no" && inChat() && a.getBoundingClientRect().top < 100 && details()) return;
     if (w.k === "out") post({ out: w.to }); else post({ locked: w.p });
@@ -436,8 +593,13 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
     const t = e.target, p = e.touches[0], k = document.documentElement.dataset.mooPage;
     const g = { x: p.clientX, y: p.clientY, t: Date.now(), el: t, mode: "" };
     if (vOn || k === "one") {
-      if (t.closest('[role=dialog], input, textarea, [role=textbox], [contenteditable="true"]')) return;
+      if (t.closest('[role=dialog], input, textarea, [role=textbox], [contenteditable="true"], #moo-rv button, #moo-rv .c, [data-moo-pop]')) return;
       G = Object.assign(g, { kind: "view", root: viewRoot(), close: closeSvg() });
+      return;
+    }
+    if (k === "saved") {
+      const a = t.closest("a[href]");
+      if (a && shared(a.pathname)) G = Object.assign(g, { kind: "grid", a });
       return;
     }
     if (k === "list") {
@@ -469,7 +631,7 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
       if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
       clearTimeout(g.hold);
       if (g.held) g.mode = "held";
-      else if (g.kind === "view") g.mode = dy > 0 && Math.abs(dx) < dy ? "down" : "other";
+      else if (g.kind === "view") g.mode = fromSaved() && -dy > Math.abs(dx) ? "up" : dy > 0 && Math.abs(dx) < dy ? "down" : "other";
       else if (g.kind === "list") {
         const finding = !!want;
         if (Math.abs(dx) > Math.abs(dy) * 1.4) g.mode = "chip";
@@ -480,11 +642,11 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
         g.move = g.row;
       } else g.mode = "other";
     }
-    if (g.mode === "down") {
+    if (g.mode === "down" || g.mode === "up") {
       e.preventDefault();
-      const el = g.root || document.body;
-      slide(el, `0 ${Math.max(0, dy)}px`, 0);
-      el.style.opacity = String(Math.max(0.4, 1 - dy / 700));
+      const el = g.root || document.body, y = g.mode === "down" ? Math.max(0, dy) : Math.min(0, dy);
+      slide(el, `0 ${y}px`, 0);
+      el.style.opacity = String(Math.max(0.4, 1 - Math.abs(y) / 700));
     } else if (g.mode === "pull") {
       e.preventDefault();
       const d = Math.max(0, Math.min(dy * 0.45, 96));
@@ -511,9 +673,10 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
     if (!g) return;
     clearTimeout(g.hold);
     const p = e.changedTouches[0], dx = p.clientX - g.x, dy = p.clientY - g.y, fast = Date.now() - g.t < 260;
-    if (g.mode === "down") {
-      const el = g.root || document.body;
-      if (dy > 110 || (fast && dy > 50)) {
+    if (g.mode === "down" || g.mode === "up") {
+      const el = g.root || document.body, far = Math.abs(dy) > 110 || (fast && Math.abs(dy) > 50);
+      if (far && fromSaved()) { slide(el, "", 0); el.style.opacity = ""; hop(g.mode === "up" ? 1 : -1); return; }
+      if (far && g.mode === "down") {
         if (g.root) { const x = g.close || closeSvg(); if (x) tap(x); setTimeout(() => { slide(el, "", 0); el.style.opacity = ""; }, 200); }
         else { slide(el, "", 0); el.style.opacity = ""; post({ back: 1 }); }
       } else { slide(el, "0 0", 90); el.style.opacity = ""; }
@@ -526,6 +689,13 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
       const box = document.querySelector('[role=textbox], textarea, [contenteditable="true"]');
       if (box) box.focus();
     } return; }
+    if (g.kind === "grid") { if (!g.mode && Date.now() - g.t < 450) { e.preventDefault(); sessionStorage.setItem(FK, "1"); g.a.click(); } return; }
+    if (g.kind === "view" && !g.mode && Date.now() - g.t < 350 && rvV && document.documentElement.hasAttribute("data-moo-rv")
+        && !document.documentElement.hasAttribute("data-moo-rvpop")) {
+      e.preventDefault();
+      if (rvV.paused) rvV.play().catch(() => {}); else rvV.pause();
+      return;
+    }
     if (g.kind !== "chat") return;
     if (g.held) { e.preventDefault(); return; }
     if (g.mode || Date.now() - g.t > 450) return;
@@ -551,7 +721,7 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
     clearTimeout(g.hold);
     if (g.mode === "reply" && g.move) slide(g.move, "0 0", 90);
     if ((g.mode === "pull" || g.mode === "chip") && g.nav) slide(g.nav, "0 0", 90);
-    if (g.mode === "down") { const el = g.root || document.body; slide(el, "0 0", 90); el.style.opacity = ""; }
+    if (g.mode === "down" || g.mode === "up") { const el = g.root || document.body; slide(el, "0 0", 90); el.style.opacity = ""; }
   }, true);
 
   let queued = false;
@@ -568,6 +738,7 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
       quick();
       tidy(k);
       vSync();
+      rvSync();
     }, 200);
   }
   let fastF = 0;
@@ -578,6 +749,7 @@ html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
       if (quiet()) return;
       document.querySelectorAll("video").forEach(one);
       vSync();
+      rvSync();
     });
   };
   new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });

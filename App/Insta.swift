@@ -11,12 +11,12 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     @Published private(set) var unread = 0
     @Published private(set) var atList = true
+    @Published private(set) var saved = false
+    private var hopping = false
     @Published private(set) var shared = false
     @Published var top: CGFloat = 0
     @Published var menu = false
     @Published private(set) var viewer = false
-    @Published private(set) var dark = UserDefaults.standard.object(forKey: "insta.dark") as? Bool
-        ?? (UITraitCollection.current.userInterfaceStyle == .dark)
     @Published private(set) var loading = false
     @Published private(set) var note = ""
     @Published private(set) var log: [String] = []
@@ -45,9 +45,9 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         }
         c.userContentController.add(self, name: "insta")
         let w = WKWebView(frame: .zero, configuration: c)
-        w.overrideUserInterfaceStyle = dark ? .dark : .light
-        w.backgroundColor = dark ? .black : .white
-        w.scrollView.backgroundColor = dark ? .black : .white
+        w.overrideUserInterfaceStyle = .light
+        w.backgroundColor = .white
+        w.scrollView.backgroundColor = .white
         w.allowsLinkPreview = false
         w.allowsBackForwardNavigationGestures = false
         w.navigationDelegate = self
@@ -94,20 +94,9 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "hl" && $0.value == "en" } == true
     }
 
-    func setDark(_ d: Bool) {
-        UserDefaults.standard.set(d, forKey: "insta.dark")
-        guard d != dark else { return }
-        dark = d
-        guard let w = web else { return }
-        w.overrideUserInterfaceStyle = d ? .dark : .light
-        w.backgroundColor = d ? .black : .white
-        w.scrollView.backgroundColor = d ? .black : .white
-        w.superview?.backgroundColor = d ? .black : .white
-    }
-
     private func covered() {
         let c = cover
-        if TabState.shared.instaCover != c { withAnimation(.snappy(duration: 0.12)) { TabState.shared.instaCover = c } }
+        if TabState.shared.instaCover != c { TabState.shared.instaCover = c }
         guard let w = web else { return }
         w.scrollView.contentInsetAdjustmentBehavior = c ? .never : .automatic
         let i = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets ?? .zero
@@ -162,9 +151,12 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             place(p, shared: false)
         case .other:
             lastPath = p
-        case .shared where was.hasPrefix("/direct/t/") || InstaPage.sharedPath(was):
+        case .shared where was.hasPrefix("/direct/t/") || InstaPage.sharedPath(was) || InstaPage.savedPath(was):
             lastPath = p; lastSignIn = false
             place(p, shared: true)
+        case .saved:
+            lastPath = p; lastSignIn = false
+            if !hopping { place(p, shared: false) }
         case .home:
             lastPath = p; lastSignIn = false
             if let item = w.backForwardList.backList.last(where: { InstaPage.kind($0.url) == .chats && InstaPage.top($0.url.path) }) {
@@ -183,14 +175,13 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     }
 
     private func place(_ p: String, shared s: Bool) {
-        let l = InstaPage.top(p)
+        let l = InstaPage.top(p), sv = InstaPage.savedPath(p)
         if l && viewer { viewer = false }
-        guard l != atList || s != shared else { return covered() }
-        withAnimation(.snappy(duration: 0.12)) {
-            atList = l
-            shared = s
-            TabState.shared.instaChat = !l
-        }
+        guard l != atList || s != shared || sv != saved else { return covered() }
+        atList = l
+        shared = s
+        saved = sv
+        TabState.shared.instaChat = !l
         covered()
     }
 
@@ -231,6 +222,24 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         w.evaluateJavaScript("(() => { const f = window[Symbol.for('moo.insta.find')]; return f ? f(\(s)) : false; })()")
     }
 
+    func openSaved() {
+        guard let w = web else { return }
+        w.evaluateJavaScript("(() => { const f = window[Symbol.for('moo.insta.me')]; return f ? f() : ''; })()") { [weak self] r, _ in
+            let found = (r as? String) ?? ""
+            Task { @MainActor in
+                guard let self else { return }
+                if !found.isEmpty { UserDefaults.standard.set(found, forKey: "insta.me") }
+                let me = found.isEmpty ? (UserDefaults.standard.string(forKey: "insta.me") ?? "") : found
+                guard me.range(of: "^[A-Za-z0-9._]{1,30}$", options: .regularExpression) != nil,
+                      let u = URL(string: "https://www.instagram.com/\(me)/saved/") else {
+                    self.say("Open your chats once, then Saved reels")
+                    return
+                }
+                self.web?.load(Self.english(u))
+            }
+        }
+    }
+
     func newMessage() {
         web?.evaluateJavaScript("(() => { const a = document.querySelector('a[href=\"/direct/new/\"]'); if (a) a.click(); else location.assign('/direct/new/'); })()")
     }
@@ -265,7 +274,10 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         case .chats, .signIn:
             decisionHandler(.allow)
         case .shared:
-            decisionHandler((w.url?.path ?? "").hasPrefix("/direct/t/") ? .allow : .cancel)
+            let from = w.url?.path ?? ""
+            decisionHandler(from.hasPrefix("/direct/t/") || InstaPage.savedPath(from) || InstaPage.sharedPath(from) ? .allow : .cancel)
+        case .saved:
+            decisionHandler(.allow)
         case .home:
             decisionHandler(.cancel)
             w.load(Self.english(Self.home))
@@ -340,15 +352,19 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             TabState.shared.web?.evaluateJavaScript("window.iosChipStep && window.iosChipStep(\(n.intValue > 0 ? 1 : -1))", completionHandler: nil)
         }
         if d["back"] != nil { back() }
+        if let h = d["hop"] as? Bool {
+            hopping = h
+            if h { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.hopping = false } }
+        }
         if let v = d["viewer"] as? Bool, v != viewer {
-            withAnimation(.snappy(duration: 0.12)) { viewer = v }
+            viewer = v
             covered()
         }
     }
 }
 
 enum InstaPage {
-    enum Kind: Equatable { case chats, signIn, shared, home, out(URL), locked, other }
+    enum Kind: Equatable { case chats, signIn, shared, saved, home, out(URL), locked, other }
 
     static func isInstagram(_ host: String) -> Bool {
         let h = host.lowercased()
@@ -389,8 +405,13 @@ enum InstaPage {
         case "direct": return .chats
         case "p", "reel", "reels", "tv": return seg.count >= 2 ? .shared : .locked
         case "stories": return seg.count >= 3 ? .shared : .locked
-        default: return sharedPath(p) ? .shared : .locked
+        default: return savedPath(p) ? .saved : sharedPath(p) ? .shared : .locked
         }
+    }
+
+    static func savedPath(_ path: String) -> Bool {
+        let seg = path.split(separator: "/").map(String.init)
+        return seg.count >= 2 && seg[1] == "saved" && !["direct", "p", "reel", "reels", "tv", "stories"].contains(seg[0])
     }
 
     static func sharedPath(_ path: String) -> Bool {
@@ -408,8 +429,11 @@ struct InstaView: View {
     var body: some View {
         let full = !insta.atList, cover = full && insta.cover
         ZStack(alignment: .topLeading) {
-            InstaWebView()
-                .ignoresSafeArea(.all, edges: cover ? .all : [])
+            VStack(spacing: 0) {
+                if full && insta.saved && !cover { savedTop }
+                InstaWebView()
+                    .ignoresSafeArea(.all, edges: cover ? .all : [])
+            }
             if cover {
                 Button { insta.back() } label: {
                     Image(systemName: "xmark")
@@ -440,6 +464,7 @@ struct InstaView: View {
             }
         }
         .confirmationDialog("Instagram", isPresented: $insta.menu, titleVisibility: .visible) {
+            Button("Saved reels") { insta.openSaved() }
             Button("New message") { insta.newMessage() }
             Button("Reload") { insta.reload() }
             if !insta.log.isEmpty { Button("What went wrong") { why = true } }
@@ -457,12 +482,31 @@ struct InstaView: View {
             Text(insta.log.suffix(12).joined(separator: "\n"))
         }
     }
+
+    private var savedTop: some View {
+        ZStack {
+            Text("Saved").font(.system(size: 17, weight: .semibold))
+            HStack {
+                Button { insta.back() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 19, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Back")
+                Spacer()
+            }
+        }
+        .foregroundStyle(.black)
+        .frame(height: 44)
+        .padding(.horizontal, 4)
+        .background(Color.white)
+    }
 }
 
 struct InstaWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let v = UIView()
-        v.backgroundColor = InstaWeb.shared.dark ? .black : .white
+        v.backgroundColor = .white
         attach(v)
         return v
     }

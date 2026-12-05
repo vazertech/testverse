@@ -77,6 +77,11 @@ struct GymSession: Codable, Identifiable, Hashable {
     var volume: Double { exercises.reduce(0) { $0 + $1.volume } }
     var lastMove: Date { exercises.flatMap { $0.sets.compactMap(\.done) }.max() ?? start }
     var trained: [String] { parts.filter { p in exercises.contains { $0.part == p && $0.doneSets > 0 } } }
+    func next(after i: Int) -> Int? {
+        let n = exercises.count
+        guard n > 1 else { return nil }
+        return (1..<n).map { (i + $0) % n }.first { !exercises[$0].finished }
+    }
 }
 
 struct GymSaved: Codable {
@@ -149,6 +154,7 @@ final class GymBook: ObservableObject {
         f(&saved)
         save()
         tellSoon()
+        putLive()
     }
 
     private var telling = false
@@ -391,13 +397,79 @@ final class GymBook: ObservableObject {
     func setKg(_ ex: Int, _ set: Int, _ kg: Double) {
         editLive { s in
             guard s.exercises.indices.contains(ex), s.exercises[ex].sets.indices.contains(set) else { return }
-            let was = s.exercises[ex].sets[set].kg
             let now = max(0, (kg * 4).rounded() / 4)
+            let step = Self.step(now)
             s.exercises[ex].sets[set].kg = now
-            for k in s.exercises[ex].sets.indices where k > set {
-                if s.exercises[ex].sets[k].done == nil && s.exercises[ex].sets[k].kg == was { s.exercises[ex].sets[k].kg = now }
+            for k in s.exercises[ex].sets.indices where k > set && s.exercises[ex].sets[k].done == nil {
+                s.exercises[ex].sets[k].kg = now + Double(k - set) * step
             }
         }
+    }
+
+    static func step(_ kg: Double) -> Double { kg <= 0 ? 0 : kg < 10 ? 1 : 2.5 }
+
+    func move(from: IndexSet, to: Int) {
+        editLive { s in
+            let on = s.exercises.indices.contains(s.current) ? s.exercises[s.current].id : nil
+            s.exercises.move(fromOffsets: from, toOffset: to)
+            if let on, let n = s.exercises.firstIndex(where: { $0.id == on }) { s.current = n }
+        }
+        Haptic.tap()
+    }
+
+    func tickNext() {
+        guard let s = live, !s.exercises.isEmpty else { return }
+        var i = min(max(0, s.current), s.exercises.count - 1)
+        if s.exercises[i].finished {
+            guard let n = s.next(after: i) else { return }
+            go(to: n)
+            i = n
+        }
+        if let k = live?.exercises[i].sets.firstIndex(where: { $0.done == nil }) { tick(i, k) }
+        if let n = live, n.exercises.indices.contains(i), n.exercises[i].finished, let next = n.next(after: i) { go(to: next) }
+    }
+
+    private var shown: Data?
+
+    func putLive(start: Bool = false) {
+        let d = UserDefaults.standard
+        guard let s = live, let now = Self.now(s), let raw = try? JSONEncoder().encode(now) else {
+            guard d.bool(forKey: "gym.live.on") else { return }
+            d.set(false, forKey: "gym.live.on")
+            d.removeObject(forKey: "gym.live.now")
+            shown = nil
+            LiveTimer.show("gym", start: false)
+            return
+        }
+        let was = d.bool(forKey: "gym.live.on")
+        guard start || !was || raw != shown else { return }
+        shown = raw
+        d.set(raw, forKey: "gym.live.now")
+        d.set(true, forKey: "gym.live.on")
+        if !was { LiveTimer.show("rest", start: false) }
+        LiveTimer.show("gym", start: start || !was)
+    }
+
+    static func now(_ s: GymSession) -> GymNow? {
+        guard !s.exercises.isEmpty else { return nil }
+        let c = min(max(0, s.current), s.exercises.count - 1)
+        guard let i = s.exercises[c].finished ? s.next(after: c) : c else {
+            return GymNow(ex: "Every set done", set: "\(s.doneSets) sets", load: "", next: "Open Moo to finish the workout",
+                          pos: "Workout", all: true)
+        }
+        func load(_ st: GymSet) -> String { st.kg > 0 ? "\(GymText.kg(st.kg)) kg × \(st.reps)" : "\(st.reps) reps" }
+        let e = s.exercises[i]
+        let k = e.sets.firstIndex { $0.done == nil } ?? 0
+        let then: String
+        if let k2 = e.sets.indices.first(where: { $0 > k && e.sets[$0].done == nil }) {
+            then = "Then " + load(e.sets[k2])
+        } else if let n = s.next(after: i) {
+            then = "Then " + s.exercises[n].name
+        } else {
+            then = "Last set of the workout"
+        }
+        return GymNow(ex: e.name, set: "Set \(k + 1) of \(e.sets.count)", load: e.sets.indices.contains(k) ? load(e.sets[k]) : "",
+                      next: then, pos: "Exercise \(i + 1) of \(s.exercises.count)", all: false)
     }
 
     func setReps(_ ex: Int, _ set: Int, _ reps: Int) {
@@ -421,10 +493,6 @@ final class GymBook: ObservableObject {
                 e.sets[set].done = nil
             } else {
                 e.sets[set].done = Date()
-                for k in (set + 1)..<e.sets.count where e.sets[k].done == nil {
-                    e.sets[k].kg = e.sets[set].kg
-                    e.sets[k].reps = e.sets[set].reps
-                }
                 rest = e.doneSets < e.sets.count ? e.rest : 0
             }
             e.skipped = false
@@ -433,9 +501,11 @@ final class GymBook: ObservableObject {
         guard let s = live, s.exercises.indices.contains(ex) else { return }
         let e = s.exercises[ex]
         if e.sets.indices.contains(set), e.sets[set].done != nil {
-            change { $0.last[e.lib] = GymSet(kg: e.sets[set].kg, reps: e.sets[set].reps, done: nil) }
+            if let first = e.sets.first(where: { $0.done != nil }) {
+                change { $0.last[e.lib] = GymSet(kg: first.kg, reps: first.reps, done: nil) }
+            }
             Haptic.bump()
-            if rest > 0 { GymRest.start(Double(rest)) } else { GymRest.stop() }
+            if rest > 0 && GymRest.auto { GymRest.start(Double(rest)) } else { GymRest.stop() }
         }
     }
 

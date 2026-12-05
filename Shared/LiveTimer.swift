@@ -17,6 +17,7 @@ struct LiveTimerAttributes: ActivityAttributes {
         var allTo: Date? = nil
         var chars: Int = 5
         var accent: String = "green"
+        var gym: GymNow? = nil
     }
 
     var name: String { LiveTimer.name(kind) }
@@ -27,7 +28,11 @@ struct LiveTimerAttributes: ActivityAttributes {
 enum LiveTimer {
     typealias State = LiveTimerAttributes.ContentState
 
-    static let kinds = ["countdown", "rest", "focus", "interval", "stopwatch"]
+    static let kinds = ["countdown", "rest", "focus", "interval", "stopwatch", "gym"]
+
+    static var gymOn: Bool { UserDefaults.standard.bool(forKey: "gym.live.on") }
+
+    @MainActor static var gymDone: (@MainActor () -> Void)?
 
     static func name(_ kind: String) -> String {
         switch kind {
@@ -35,6 +40,7 @@ enum LiveTimer {
         case "focus": return "Focus"
         case "interval": return "Intervals"
         case "stopwatch": return "Stopwatch"
+        case "gym": return "Workout"
         default: return "Timer"
         }
     }
@@ -45,11 +51,12 @@ enum LiveTimer {
         case "focus": return "brain.head.profile"
         case "interval": return "bolt.heart"
         case "stopwatch": return "stopwatch"
+        case "gym": return "dumbbell.fill"
         default: return "hourglass"
         }
     }
 
-    static func url(_ kind: String) -> URL? { URL(string: "mooapp://tools/\(kind)") }
+    static func url(_ kind: String) -> URL? { URL(string: kind == "gym" ? "mooapp://gymlive" : "mooapp://tools/\(kind)") }
 
     static func doneTitle(_ kind: String) -> String { kind == "rest" ? "Rest's over" : "Time's up" }
 
@@ -65,6 +72,7 @@ enum LiveTimer {
 
         switch kind {
         case "countdown", "rest":
+            if kind == "rest" && gymOn { return nil }
             let len = max(1, num("tools.\(kind).len", kind == "rest" ? 90 : 300))
             let end = num("tools.\(kind).end", 0), left = num("tools.\(kind).left", 0)
             if end > t {
@@ -132,6 +140,25 @@ enum LiveTimer {
             let s = State(line: lap.map { "Paused · " + $0 } ?? "Paused", after: "", start: st, end: now, frozen: el,
                           chars: el >= 3600 ? 7 : 5, accent: acc)
             return ActivityContent(state: s, staleDate: nil)
+
+        case "gym":
+            guard gymOn, let raw = d.data(forKey: "gym.live.now"), let g = try? JSONDecoder().decode(GymNow.self, from: raw)
+            else { return nil }
+            let len = max(1, num("tools.rest.len", 90)), end = num("tools.rest.end", 0), held = num("gym.rest.held", 0)
+            if end > t {
+                let e = Date(timeIntervalSince1970: end), span = max(len, end - t)
+                let s = State(line: "Rest", after: doneTitle("rest"), start: e.addingTimeInterval(-span), end: e,
+                              chars: chars(span), accent: acc, gym: g)
+                return ActivityContent(state: s, staleDate: e)
+            }
+            if held > 0 {
+                let span = max(len, held)
+                let s = State(line: "Rest paused", after: doneTitle("rest"), start: now, end: at(held), frozen: held,
+                              left: held / span, chars: chars(span), accent: acc, gym: g)
+                return ActivityContent(state: s, staleDate: nil)
+            }
+            let zero = Date(timeIntervalSince1970: 0)
+            return ActivityContent(state: State(line: "", after: "", start: zero, end: zero, chars: 4, accent: acc, gym: g), staleDate: nil)
 
         default:
             return nil
@@ -299,7 +326,7 @@ enum LiveTimer {
             return nil
         }
         if !ActivityAuthorizationInfo().areActivitiesEnabled {
-            return "Not on the Lock Screen: Live Activities are off for Moo (Settings › Moo › Live Activities)."
+            return "Not on the Lock Screen: Live Activities are off for Kosmos (Settings › Kosmos › Live Activities)."
         }
         if let w = UserDefaults.standard.string(forKey: whyKey), !w.isEmpty {
             return "Not on the Lock Screen: iOS said " + w
@@ -399,6 +426,15 @@ struct IntervalPlan {
     }
 }
 
+struct GymNow: Codable, Hashable {
+    var ex: String
+    var set: String
+    var load: String
+    var next: String
+    var pos: String
+    var all: Bool
+}
+
 struct LiveTimerToggle: LiveActivityIntent {
     static let title: LocalizedStringResource = "Pause or go on"
     static let isDiscoverable = false
@@ -427,6 +463,19 @@ struct LiveTimerStop: LiveActivityIntent {
     @MainActor func perform() async throws -> some IntentResult {
         LiveTimer.stop(kind)
         await LiveTimer.refresh(kind)
+        return .result()
+    }
+}
+
+struct GymSetDone: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Mark the set done"
+    static let isDiscoverable = false
+
+    init() {}
+
+    @MainActor func perform() async throws -> some IntentResult {
+        LiveTimer.gymDone?()
+        await LiveTimer.refresh("gym")
         return .result()
     }
 }

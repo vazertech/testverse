@@ -884,7 +884,7 @@ struct LocationNeed: View {
     var body: some View {
         if loc.denied {
             ToolCard {
-                Text("Location is off for Moo. Turn it on in Settings › Moo › Location (While Using is enough).")
+                Text("Location is off for Kosmos. Turn it on in Settings › Kosmos › Location (While Using is enough).")
                     .font(.subheadline)
                 WideButton(title: "Open Settings", icon: "gear", quiet: true) {
                     if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }

@@ -622,7 +622,7 @@ final class SlackStore: ObservableObject {
         guard let d = await SlackImages.data(raw) else { toast("Couldn't get the picture"); return }
         if save {
             SlackUI.save(d) { [weak self] ok in
-                self?.toast(ok ? "Saved to Photos" : "Photos didn't let Moo add it (Settings › Moo › Photos)")
+                self?.toast(ok ? "Saved to Photos" : "Photos didn't let Kosmos add it (Settings › Kosmos › Photos)")
             }
         } else if let img = UIImage(data: d) {
             SlackUI.share([img])

@@ -432,7 +432,7 @@ struct SoundTool: View {
                 ToolCard { Text("Not during a call with Moo: the call is using the microphone.").foregroundStyle(.secondary) }
             } else if !meter.allowed {
                 ToolCard {
-                    Text("The microphone is off for Moo. Turn it on in Settings › Moo › Microphone.").font(.subheadline)
+                    Text("The microphone is off for Kosmos. Turn it on in Settings › Kosmos › Microphone.").font(.subheadline)
                     WideButton(title: "Open Settings", icon: "gear", quiet: true) {
                         if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
                     }
@@ -957,7 +957,7 @@ struct CameraGate<Content: View>: View {
             }
         default:
             ToolCard {
-                Text("The camera is off for Moo. Turn it on in Settings › Moo › Camera.").font(.subheadline)
+                Text("The camera is off for Kosmos. Turn it on in Settings › Kosmos › Camera.").font(.subheadline)
                 WideButton(title: "Open Settings", icon: "gear", quiet: true) {
                     if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
                 }

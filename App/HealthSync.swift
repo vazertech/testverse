@@ -38,7 +38,7 @@ final class HealthSync: ObservableObject {
     var why: String {
         switch Self.entitled {
         case false?:
-            return "This install was signed without Apple Health (SideStore's free signing leaves HealthKit out), so iOS can't show its Health sheet or list Moo under Settings › Health › Data Access. Steps, walking distance and flights come from the phone's step counter instead."
+            return "This install was signed without Apple Health (SideStore's free signing leaves HealthKit out), so iOS can't show its Health sheet or list Kosmos under Settings › Health › Data Access. Steps, walking distance and flights come from the phone's step counter instead."
         case true?:
             return "This install may read Apple Health."
         case nil:
@@ -75,7 +75,7 @@ final class HealthSync: ObservableObject {
             note = ""
         } catch {
             blocked = true
-            note = "iOS didn't let Moo read Apple Health (\(error.localizedDescription)). Steps and walking come from the phone's step counter instead."
+            note = "iOS didn't let Kosmos read Apple Health (\(error.localizedDescription)). Steps and walking come from the phone's step counter instead."
         }
         await sync(now: true)
     }
