@@ -1,9 +1,10 @@
 (() => {
-  if (window.__mooInsta) return;
-  window.__mooInsta = true;
+  const ME = Symbol.for("moo.insta");
+  if (window[ME]) return;
+  Object.defineProperty(window, ME, { value: true });
 
   const CSS = `
-:root, .__fb-light-mode {
+html[data-moo-page], html[data-moo-page] .__fb-light-mode {
   --ig-primary-background: 255, 255, 255 !important;
   --ig-secondary-background: 242, 242, 244 !important;
   --ig-elevated-background: 255, 255, 255 !important;
@@ -29,9 +30,9 @@
   --web-wash: #FFFFFF !important;
   --font-family-system: -apple-system, "SF Pro Text", system-ui, sans-serif !important;
 }
-html, body { background: #FFFFFF !important; -webkit-tap-highlight-color: transparent; }
-body { font-family: -apple-system, "SF Pro Text", system-ui, sans-serif !important; }
-h1, h1 span, h2, h2 span, strong, b { font-weight: 600 !important; }
+html[data-moo-page], html[data-moo-page] body { background: #FFFFFF !important; -webkit-tap-highlight-color: transparent; }
+html[data-moo-page] body { font-family: -apple-system, "SF Pro Text", system-ui, sans-serif !important; }
+html[data-moo-page] :is(h1, h1 span, h2, h2 span, strong, b) { font-weight: 600 !important; }
 [data-moo-hide] { display: none !important; }
 [data-moo-pill] { border-color: transparent !important; background: #F2F2F4 !important; }
 [data-moo-pill] > div, [data-moo-pill] > div > div { background: transparent !important; }
@@ -44,7 +45,38 @@ html[data-moo-page="one"], html[data-moo-page="one"] body { overflow: hidden !im
   const signIn = p => /^\/(accounts|challenge|auth_platform|two_factor|consent)(\/|$)/.test(p) || p.startsWith("/privacy/checks");
   const shared = p => /^\/(p|reel|reels|tv)\/[^/]+/.test(p) || /^\/stories\/[^/]+\/[^/]+/.test(p);
   const inChat = () => location.pathname.startsWith("/direct/t/");
-  let fromChat = inChat(), last = "";
+  const quiet = () => !/(^|\.)instagram\.com$/.test(location.hostname) || signIn(location.pathname);
+
+  const told = new Set();
+  const tell = s => {
+    s = String(s).replace(/\s+/g, " ").slice(0, 160);
+    if (!s || told.has(s) || told.size >= 40) return;
+    told.add(s);
+    post({ why: s });
+  };
+  const bare = u => { try { const x = new URL(u, location.href); return x.host + x.pathname; } catch (e) { return ""; } };
+  addEventListener("error", e => {
+    if (!quiet()) return;
+    const t = e.target;
+    if (t && t !== window && (t.src || t.href)) tell("didn't load: " + bare(t.src || t.href));
+    else tell("page error: " + (e.message || "unknown"));
+  }, true);
+  addEventListener("unhandledrejection", e => {
+    if (!quiet()) return;
+    const r = e.reason;
+    tell("page error: " + ((r && (r.message || r.name)) || String(r || "unknown")));
+  });
+  try {
+    new PerformanceObserver(l => {
+      if (!quiet()) return;
+      for (const r of l.getEntries()) {
+        if (!/fetch|xmlhttprequest|beacon/.test(r.initiatorType)) continue;
+        if (!/login|bloks|ajax|graphql|\/api\//i.test(r.name)) continue;
+        const st = typeof r.responseStatus === "number" && r.responseStatus ? " " + r.responseStatus : "";
+        tell("call: " + bare(r.name) + st);
+      }
+    }).observe({ type: "resource", buffered: true });
+  } catch (e) { /* no resource timing */ }
 
   const style = () => {
     if (document.getElementById("moo-insta")) return;
@@ -54,8 +86,15 @@ html[data-moo-page="one"], html[data-moo-page="one"] body { overflow: hidden !im
     (document.head || document.documentElement).appendChild(s);
   };
   const light = () => {
+    if (quiet()) return;
     const c = document.documentElement.classList;
     if (c.contains("__fb-dark-mode")) { c.remove("__fb-dark-mode"); c.add("__fb-light-mode"); }
+  };
+  const page = () => {
+    const d = document.documentElement.dataset, p = location.pathname;
+    const k = quiet() ? "" : chats(p) ? (inChat() ? "chat" : "list") : shared(p) ? "one" : "other";
+    if (k) { if (d.mooPage !== k) d.mooPage = k; } else if (d.mooPage) delete d.mooPage;
+    return k;
   };
 
   const viewer = () => [...document.querySelectorAll("[data-moo-one]")].some(e => e.isConnected && e.offsetHeight > 0);
@@ -88,16 +127,15 @@ html[data-moo-page="one"], html[data-moo-page="one"] body { overflow: hidden !im
   const hide = e => { if (e && !e.hasAttribute("data-moo-hide")) e.setAttribute("data-moo-hide", ""); };
   const wide = e => e.offsetWidth >= innerWidth - 4;
   const pinned = e => { const s = getComputedStyle(e); return (s.position === "fixed" || s.position === "sticky") && wide(e); };
-  function tidy() {
-    const page = document.documentElement.dataset.mooPage;
-    if (page === "list") {
+  function tidy(k) {
+    if (k === "list") {
       const nw = document.querySelector('a[href="/direct/new/"]');
       if (nw && !nw.closest("[data-moo-hide]")) hide(up(nw, e => wide(e) && e.offsetHeight > 30 && e.offsetHeight <= 64));
       const nav = document.querySelector("[role=navigation]");
       const ul = nav && nav.querySelector("[role=presentation] ul");
       if (ul && !ul.closest("[data-moo-hide]")) hide(up(ul, e => e.offsetWidth >= innerWidth - 40 && e.offsetHeight >= 80 && e.offsetHeight <= 220));
     }
-    if (page === "chat" || page === "one") {
+    if (k === "chat" || k === "one") {
       const b = [...document.querySelectorAll('svg[aria-label="Back"]')].find(x => { const r = x.getBoundingClientRect(); return r.width > 0 && r.top < 80; });
       const btn = b && b.closest("[role=button], a, button");
       if (btn && !btn.closest("[data-moo-hide]")) hide(btn);
@@ -120,50 +158,33 @@ html[data-moo-page="one"], html[data-moo-page="one"] body { overflow: hidden !im
     return { k: "no", p: u.pathname };
   };
   addEventListener("click", e => {
+    if (quiet()) return;
     const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
     if (!a) return;
     const w = where(a);
     if (w.k === "ok") return;
-    if (w.k === "no" && inChat() && shared(w.p) && !viewer()) { fromChat = true; return; }
+    if (w.k === "no" && inChat() && shared(w.p) && !viewer()) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (w.k === "out") post({ out: w.to }); else post({ locked: w.p });
   }, true);
 
-  const H = history, P = H.pushState, R = H.replaceState;
-  function route() {
-    const p = location.pathname;
-    if (p === last) return;
-    const was = last;
-    last = p;
-    if (p === "/" || p === "") { location.replace("/direct/inbox/"); return; }
-    const ok = chats(p) || signIn(p) || (shared(p) && fromChat);
-    if (!ok) {
-      post({ locked: p });
-      last = was;
-      if (H.length > 1) H.back(); else location.replace("/direct/inbox/");
-      return;
-    }
-    if (p.startsWith("/direct/t/")) fromChat = true;
-    else if (chats(p) || shared(p)) fromChat = false;
-    document.documentElement.dataset.mooPage = chats(p) ? (p.startsWith("/direct/t/") ? "chat" : "list") : shared(p) ? "one" : "other";
-    post({ path: p });
-    later();
-  }
-  H.pushState = function () { const r = P.apply(this, arguments); route(); return r; };
-  H.replaceState = function () { const r = R.apply(this, arguments); route(); return r; };
-  addEventListener("popstate", route);
-
   let queued = false;
   function later() {
     if (queued) return;
     queued = true;
-    setTimeout(() => { queued = false; style(); light(); tidy(); }, 250);
+    setTimeout(() => {
+      queued = false;
+      const k = page();
+      if (!k) return;
+      style();
+      light();
+      tidy(k);
+    }, 250);
   }
-  style();
-  light();
   new MutationObserver(light).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
   new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
-  document.addEventListener("DOMContentLoaded", () => { route(); later(); });
-  route();
+  addEventListener("popstate", later);
+  document.addEventListener("DOMContentLoaded", later);
+  later();
 })();
