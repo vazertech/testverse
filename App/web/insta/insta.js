@@ -43,7 +43,7 @@ html[data-moo-page="one"], html[data-moo-page="one"] body { overflow: hidden !im
   const post = m => { try { window.webkit.messageHandlers.insta.postMessage(m); } catch (e) { /* not in the app */ } };
   const chats = p => /^\/direct(\/|$)/.test(p);
   const signIn = p => /^\/(accounts|challenge|auth_platform|two_factor|consent)(\/|$)/.test(p) || p.startsWith("/privacy/checks");
-  const shared = p => /^\/(p|reel|reels|tv)\/[^/]+/.test(p) || /^\/stories\/[^/]+\/[^/]+/.test(p);
+  const shared = p => /^\/(p|reel|reels|tv)\/[^/]+/.test(p) || /^\/(?!direct\/)[^/]+\/(p|reel|tv)\/[^/]+/.test(p) || /^\/stories\/[^/]+\/[^/]+/.test(p);
   const inChat = () => location.pathname.startsWith("/direct/t/");
   const quiet = () => !/(^|\.)instagram\.com$/.test(location.hostname) || signIn(location.pathname);
 
@@ -129,13 +129,28 @@ html[data-moo-page="one"], html[data-moo-page="one"] body { overflow: hidden !im
   const pinned = e => { const s = getComputedStyle(e); return (s.position === "fixed" || s.position === "sticky") && wide(e); };
   function tidy(k) {
     if (k === "list") {
-      const nw = document.querySelector('a[href="/direct/new/"]');
-      if (nw && !nw.closest("[data-moo-hide]")) hide(up(nw, e => wide(e) && e.offsetHeight > 30 && e.offsetHeight <= 64));
-      const nav = document.querySelector("[role=navigation]");
-      const ul = nav && nav.querySelector("[role=presentation] ul");
-      if (ul && !ul.closest("[data-moo-hide]")) hide(up(ul, e => e.offsetWidth >= innerWidth - 40 && e.offsetHeight >= 80 && e.offsetHeight <= 220));
+      document.querySelectorAll("[role=navigation] [data-moo-hide]").forEach(e => e.removeAttribute("data-moo-hide"));
+      const box = document.querySelector("[role=navigation] input"), nw = document.querySelector('[role=navigation] a[href="/direct/new/"]');
+      const finding = !!(box && box.value);
+      const kid = (p, x) => { let s = x; while (s && s.parentElement !== p) s = s.parentElement; return s; };
+      let all = box && box.parentElement;
+      while (all && nw && !all.contains(nw)) all = all.parentElement;
+      if (all && nw && all !== document.body) {
+        hide(kid(all, nw));
+        const blk = kid(all, box);
+        hide(finding ? kid(blk, box) : blk);
+      }
+      const row = [...document.querySelectorAll("[role=navigation] div[role=button]")]
+        .find(b => b.offsetHeight >= 50 && b.offsetHeight <= 110 && b.offsetWidth >= innerWidth - 40 && !b.closest("ul, [role=list]"));
+      const over = e => {
+        let s = e;
+        while (s && s.parentElement && !s.parentElement.contains(row)) s = s.parentElement;
+        return s && s.parentElement && s.parentElement !== document.body && !s.contains(row) ? s : null;
+      };
+      if (row && !finding) document.querySelectorAll('[role=navigation] :is(a[href="/direct/new/"], a[href="/direct/requests/"], input, h1, [role=presentation])')
+        .forEach(x => { if (!x.closest("[data-moo-hide]")) hide(over(x)); });
     }
-    if (k === "chat" || k === "one") {
+    if (k === "one") {
       const b = [...document.querySelectorAll('svg[aria-label="Back"]')].find(x => { const r = x.getBoundingClientRect(); return r.width > 0 && r.top < 80; });
       const btn = b && b.closest("[role=button], a, button");
       if (btn && !btn.closest("[data-moo-hide]")) hide(btn);
@@ -168,6 +183,32 @@ html[data-moo-page="one"], html[data-moo-page="one"] body { overflow: hidden !im
     e.stopImmediatePropagation();
     if (w.k === "out") post({ out: w.to }); else post({ locked: w.p });
   }, true);
+
+  const shown = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const tap = s => { (s.closest("[role=button], button, a") || s).click(); return true; };
+  Object.defineProperty(window, Symbol.for("moo.insta.back"), { value: () => {
+    if (quiet()) return false;
+    const top = s => s.getBoundingClientRect().top < 140;
+    const close = [...document.querySelectorAll('svg[aria-label="Close"]')].filter(s => shown(s) && top(s)).pop();
+    if (close) return tap(close);
+    const back = [...document.querySelectorAll('svg[aria-label="Back"]')].filter(s => shown(s) && top(s)).pop();
+    if (back) return tap(back);
+    return false;
+  } });
+  Object.defineProperty(window, Symbol.for("moo.insta.find"), { value: q => {
+    const box = document.querySelector("[role=navigation] input");
+    if (!box) return false;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(box, q);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    if (!q) [150, 500, 1100].forEach(t => setTimeout(() => {
+      const now = document.querySelector("[role=navigation] input");
+      if (!now || now.value) return;
+      const b = [...document.querySelectorAll('svg[aria-label="Back"]')].map(s => s.closest("[role=button], button, a"))
+        .find(b => b && b.parentElement && b.parentElement.contains(now));
+      if (b) b.click();
+    }, t));
+    return true;
+  } });
 
   let queued = false;
   function later() {

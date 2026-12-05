@@ -10,6 +10,9 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     @Published private(set) var unread = 0
     @Published private(set) var atList = true
+    @Published private(set) var shared = false
+    @Published var top: CGFloat = 0
+    @Published var menu = false
     @Published private(set) var loading = false
     @Published private(set) var note = ""
     @Published private(set) var log: [String] = []
@@ -41,6 +44,10 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         w.allowsBackForwardNavigationGestures = false
         w.navigationDelegate = self
         w.uiDelegate = self
+        let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(swiped(_:)))
+        edge.edges = .left
+        w.addGestureRecognizer(edge)
+        w.scrollView.panGestureRecognizer.require(toFail: edge)
         watch = [
             w.observe(\.title, options: [.new]) { [weak self] w, _ in
                 let t = w.title ?? ""
@@ -98,21 +105,35 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         switch InstaPage.kind(u) {
         case .chats:
             lastPath = p; lastSignIn = false
+            place(p, shared: false)
         case .signIn:
             lastPath = p; lastSignIn = true
+            place(p, shared: false)
         case .other:
             lastPath = p
-        case .shared where was.hasPrefix("/direct/t/"):
+        case .shared where was.hasPrefix("/direct/t/") || InstaPage.sharedPath(was):
             lastPath = p; lastSignIn = false
+            place(p, shared: true)
         case .home:
             lastPath = p; lastSignIn = false
             w.load(URLRequest(url: Self.home))
         case .locked where lastSignIn && InstaPage.isInstagram(u.host ?? ""):
             lastPath = p
+            place(p, shared: false)
         default:
             remember("sent back from " + Self.bare(u))
             say("Only your chats open here")
             if w.canGoBack { w.goBack() } else { w.load(URLRequest(url: Self.home)) }
+        }
+    }
+
+    private func place(_ p: String, shared s: Bool) {
+        let l = InstaPage.top(p)
+        guard l != atList || s != shared else { return }
+        withAnimation(.snappy(duration: 0.25)) {
+            atList = l
+            shared = s
+            TabState.shared.instaChat = !l
         }
     }
 
@@ -128,7 +149,27 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     func back() {
         guard let w = web else { return }
+        if shared { return historyBack() }
+        w.evaluateJavaScript("(() => { const f = window[Symbol.for('moo.insta.back')]; return f ? f() : false; })()") { [weak self] r, _ in
+            let done = (r as? Bool) == true
+            Task { @MainActor in if !done { self?.historyBack() } }
+        }
+    }
+
+    private func historyBack() {
+        guard let w = web else { return }
         if w.canGoBack { w.goBack() } else { w.load(URLRequest(url: Self.home)) }
+    }
+
+    @objc private func swiped(_ g: UIScreenEdgePanGestureRecognizer) {
+        guard g.state == .ended, !atList, g.translation(in: g.view).x > 50 else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        back()
+    }
+
+    func find(_ q: String) {
+        guard let w = web, let d = try? JSONEncoder().encode(q), let s = String(data: d, encoding: .utf8) else { return }
+        w.evaluateJavaScript("(() => { const f = window[Symbol.for('moo.insta.find')]; return f ? f(\(s)) : false; })()")
     }
 
     func newMessage() {
@@ -195,7 +236,8 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             switch InstaPage.kind(url) {
             case .out(let to): UIApplication.shared.open(to)
             case .chats, .signIn: w.load(a.request)
-            default: break
+            case .shared where (w.url?.path ?? "").hasPrefix("/direct/t/"): w.load(a.request)
+            default: remember("stopped a new window " + Self.bare(url))
             }
         }
         return nil
@@ -218,15 +260,6 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let d = m.body as? [String: Any] else { return }
-        if let p = d["path"] as? String {
-            let l = InstaPage.top(p)
-            if l != atList {
-                withAnimation(.snappy(duration: 0.2)) {
-                    atList = l
-                    TabState.shared.instaChat = !l
-                }
-            }
-        }
         if d["locked"] != nil { say("Only your chats open here") }
         if let s = d["why"] as? String { remember(s) }
         if let s = d["out"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
@@ -277,8 +310,14 @@ enum InstaPage {
         case "direct": return .chats
         case "p", "reel", "reels", "tv": return seg.count >= 2 ? .shared : .locked
         case "stories": return seg.count >= 3 ? .shared : .locked
-        default: return .locked
+        default: return sharedPath(p) ? .shared : .locked
         }
+    }
+
+    static func sharedPath(_ path: String) -> Bool {
+        let seg = path.split(separator: "/").map(String.init)
+        if seg.count >= 2, ["p", "reel", "reels", "tv"].contains(seg[0]) { return true }
+        return seg.count >= 3 && seg[0] != "direct" && ["p", "reel", "tv"].contains(seg[1])
     }
 }
 
@@ -287,17 +326,25 @@ struct InstaView: View {
     @State private var asking = false
     @State private var why = false
 
-    static func close() {
-        UISelectionFeedbackGenerator().selectionChanged()
-        withAnimation(.snappy(duration: 0.25)) { TabState.shared.insta = false }
-    }
-
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            InstaWebView().onSheet()
+        let full = !insta.atList
+        ZStack(alignment: .topLeading) {
+            InstaWebView()
+            if full && insta.shared {
+                Button { insta.back() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(Color.black.opacity(0.6)))
+                }
+                .accessibilityLabel("Close")
+                .padding(.leading, 12)
+                .padding(.top, 8)
+                .transition(.opacity)
+            }
         }
-        .background(Color.black)
+        .padding(.top, full ? 0 : max(insta.top, 0))
         .overlay(alignment: .bottom) {
             if !insta.note.isEmpty {
                 Text(insta.note)
@@ -310,6 +357,12 @@ struct InstaView: View {
                     .allowsHitTesting(false)
             }
         }
+        .confirmationDialog("Instagram", isPresented: $insta.menu, titleVisibility: .visible) {
+            Button("New message") { insta.newMessage() }
+            Button("Reload") { insta.reload() }
+            if !insta.log.isEmpty { Button("What went wrong") { why = true } }
+            Button("Sign out of Instagram", role: .destructive) { asking = true }
+        }
         .confirmationDialog("Sign out of Instagram here?", isPresented: $asking, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { insta.signOut() }
         } message: {
@@ -321,39 +374,6 @@ struct InstaView: View {
         } message: {
             Text(insta.log.suffix(12).joined(separator: "\n"))
         }
-    }
-
-    private var header: some View {
-        HStack(spacing: 10) {
-            TopButton(icon: "chevron.left", label: insta.atList ? "Back to your chats" : "Back") {
-                if insta.atList { Self.close() } else { insta.back() }
-            }
-            Text("Instagram").font(TopBar.title).kerning(-0.4).foregroundStyle(TopBar.ink).lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-            if insta.loading { ProgressView().controlSize(.small).tint(TopBar.ink) }
-            Spacer(minLength: 0)
-            if insta.atList {
-                TopButton(icon: "square.and.pencil", label: "New message") { insta.newMessage() }
-            }
-            Menu {
-                Button("Reload", systemImage: "arrow.clockwise") { insta.reload() }
-                if !insta.log.isEmpty {
-                    Button("What went wrong", systemImage: "exclamationmark.bubble") { why = true }
-                }
-                Button("Sign out of Instagram", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { asking = true }
-            } label: {
-                TopButton.face("ellipsis")
-            }
-            .accessibilityLabel("More")
-        }
-        .frame(height: 44)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .background(Color.black)
-        .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 30).onEnded { v in
-            if v.translation.width > 80 && abs(v.translation.height) < 60 { Self.close() }
-        })
     }
 }
 

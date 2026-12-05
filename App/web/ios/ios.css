@@ -520,6 +520,9 @@ html.v2.ios-app .ios-chips button { height: 34px; padding: 0 14px; gap: 6px; bac
 html.v2.ios-app .ios-chips button small { font: 500 13px/1 var(--sans); opacity: .45; }
 html.v2.ios-app .ios-chips button.on { background: var(--ink); color: var(--bg); font-weight: 500; }
 html.v2.ios-app .ios-chips button.on small { opacity: .6; }
+
+html.v2.ios-app #chatList[data-f="insta"] > * { display: none !important; }
+html.v2.ios-app .ios-chips button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 html.v2.ios-app #chatList[data-f="momo"] li.v2-row:not([data-id^="c"]),
 html.v2.ios-app #chatList[data-f="updates"] li.v2-row[data-id^="c"],
 html.v2.ios-app #chatList[data-f]:not([data-f="all"]) li.ios-moo { display: none !important; }
