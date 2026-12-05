@@ -141,9 +141,7 @@
     instaSync();
   }
 
-  let iHeld = false, iHoldT = 0, iX = 0, iY = 0, instaOn = null, instaTop = -1, instaDark = null, findT = 0, syncF = 0;
-  const darkQ = matchMedia("(prefers-color-scheme: dark)");
-  const isDark = () => { const t = document.documentElement.dataset.theme; return t === "dark" || (t !== "light" && darkQ.matches); };
+  let iHeld = false, iHoldT = 0, iX = 0, iY = 0, instaOn = null, instaTop = -1, findT = 0, syncF = 0;
   function instaSync() {
     const on = filter === "insta", c = document.getElementById("iosChips");
     const vv = window.visualViewport;
@@ -156,15 +154,11 @@
       }
       if (instaOn && !on) post({ instaFind: "" });
     }
-    const dark = isDark();
-    if (on === instaOn && dark === instaDark && (!on || Math.abs(top - instaTop) < 1)) return;
+    if (on === instaOn && (!on || Math.abs(top - instaTop) < 1)) return;
     instaOn = on;
     instaTop = top;
-    instaDark = dark;
-    post({ insta: { on, top, dark } });
+    post({ insta: { on, top } });
   }
-  try { darkQ.addEventListener("change", instaSync); } catch (_) { darkQ.addListener(instaSync); }
-  new MutationObserver(instaSync).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   const instaMoved = () => { if (instaOn) { cancelAnimationFrame(syncF); syncF = requestAnimationFrame(instaSync); } };
   addEventListener("scroll", instaMoved, true);
   addEventListener("resize", instaMoved);
