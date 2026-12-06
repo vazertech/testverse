@@ -428,7 +428,7 @@ enum MooRoute {
                 if away { try? await Task.sleep(nanoseconds: 600_000_000) }
                 withAnimation(.snappy(duration: 0.25)) { bar.pulse = true }
             }
-        case "insta":
+        case "insta", "instasaved":
             link.tab = "moo"
             bar.pc = false
             bar.money = false
@@ -442,6 +442,9 @@ enum MooRoute {
             Task { @MainActor in
                 if away { try? await Task.sleep(nanoseconds: 600_000_000) }
                 bar.web?.evaluateJavaScript("window.iosChip && window.iosChip('insta')", completionHandler: nil)
+                guard key == "instasaved" else { return }
+                for _ in 0..<20 where InstaWeb.shared.web == nil { try? await Task.sleep(nanoseconds: 150_000_000) }
+                InstaWeb.shared.openSaved()
             }
         case "pc", "chats", "updates", "health", "journal":
             guard link.paired else { return }
@@ -915,7 +918,12 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         }
         if d["instaTop"] != nil { InstaWeb.shared.toTop() }
         if let q = d["instaFind"] as? String { InstaWeb.shared.find(q) }
-        if d["instaMenu"] != nil { InstaWeb.shared.menu = true }
+        if let m = d["instaMenu"] {
+            if let at = m as? [String: Any], let x = at["x"] as? NSNumber, let y = at["y"] as? NSNumber {
+                InstaWeb.shared.menuAt = CGPoint(x: x.doubleValue, y: y.doubleValue)
+            }
+            InstaWeb.shared.menu = true
+        }
         if let r = d["rest"] as? NSNumber {
             let secs = r.doubleValue
             Task { @MainActor in if secs > 0 { GymRest.start(secs) } else { GymRest.stop() } }

@@ -57,6 +57,7 @@
     tools: SV('<path d="M14.6 5.2a4 4 0 0 0 4.7 5.4l-8.7 8.7a2.2 2.2 0 0 1-3.1-3.1l8.7-8.7A4 4 0 0 0 14.6 5.2z"/><path d="m16.2 4.6 1.3 2.6 2.6 1.3"/>'),
     grid: SV('<rect x="3.5" y="3.5" width="7.4" height="7.4" rx="2"/><rect x="13.1" y="3.5" width="7.4" height="7.4" rx="2"/><rect x="3.5" y="13.1" width="7.4" height="7.4" rx="2"/><rect x="13.1" y="13.1" width="7.4" height="7.4" rx="2"/>'),
     chev: SV('<path d="m9.5 6 6 6-6 6"/>'),
+    saved: SV('<path d="M6.5 4.2h11a.8.8 0 0 1 .8.8v15.2l-6.3-4.3-6.3 4.3V5a.8.8 0 0 1 .8-.8z"/>'),
     play: SV('<path d="M8 5.5v13l10.5-6.5z"/>'),
     timer: SV('<circle cx="12" cy="13.2" r="7.4"/><path d="M12 9.4v4l2.6 1.6M9.6 2.8h4.8"/>'),
     scale: SV('<rect x="3.6" y="3.6" width="16.8" height="16.8" rx="4.2"/><path d="M8.6 9.4a4.6 4.6 0 0 1 6.8 0l-2.2 2.7"/>'),
@@ -953,7 +954,8 @@
     put($('[data-mx="ystats"]', page) || head, "afterend", "ypc", pcCard());
     put($('[data-mx="ypc"]', page), "afterend", "ytools",
       `<div class="v2-group" data-mx="ytools"><button type="button" class="v2-item" data-mxtool="">${IC.tools}<span><b>Tools</b><small>Timers, converters, compass, scanner, weather: they work without her PC</small></span>${IC.chev}</button>`
-      + `<button type="button" class="v2-item" data-mxopen="widgets">${IC.grid}<span><b>Widgets</b><small>Moo stats, Pulse to-do and Moo gym, here and on your Home Screen</small></span>${IC.chev}</button></div>`);
+      + `<button type="button" class="v2-item" data-mxopen="widgets">${IC.grid}<span><b>Widgets</b><small>Moo stats, Pulse to-do and Moo gym, here and on your Home Screen</small></span>${IC.chev}</button>`
+      + `<button type="button" class="v2-item" data-mxopen="instasaved">${IC.saved}<span><b>Saved reels</b><small>Your saved reels and posts on Instagram</small></span>${IC.chev}</button></div>`);
   }
   function journalPage(life) {
     if (!$(".v2-dayh", life) || $(".v2-gin, .v2-work, .v2-sum", life)) return;

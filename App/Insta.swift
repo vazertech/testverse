@@ -16,6 +16,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     @Published private(set) var shared = false
     @Published var top: CGFloat = 0
     @Published var menu = false
+    var menuAt = CGPoint(x: 16, y: 0)
     @Published private(set) var viewer = false
     @Published private(set) var loading = false
     @Published private(set) var note = ""
@@ -222,7 +223,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         w.evaluateJavaScript("(() => { const f = window[Symbol.for('moo.insta.find')]; return f ? f(\(s)) : false; })()")
     }
 
-    func openSaved() {
+    func openSaved(tries: Int = 0) {
         guard let w = web else { return }
         w.evaluateJavaScript("(() => { const f = window[Symbol.for('moo.insta.me')]; return f ? f() : ''; })()") { [weak self] r, _ in
             let found = (r as? String) ?? ""
@@ -232,6 +233,10 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
                 let me = found.isEmpty ? (UserDefaults.standard.string(forKey: "insta.me") ?? "") : found
                 guard me.range(of: "^[A-Za-z0-9._]{1,30}$", options: .regularExpression) != nil,
                       let u = URL(string: "https://www.instagram.com/\(me)/saved/") else {
+                    if tries < 6 {
+                        Task { @MainActor in try? await Task.sleep(nanoseconds: 800_000_000); self.openSaved(tries: tries + 1) }
+                        return
+                    }
                     self.say("Open your chats once, then Saved reels")
                     return
                 }
@@ -423,6 +428,7 @@ enum InstaPage {
 
 struct InstaView: View {
     @ObservedObject private var insta = InstaWeb.shared
+    @ObservedObject private var bar = TabState.shared
     @State private var asking = false
     @State private var why = false
 
@@ -463,13 +469,8 @@ struct InstaView: View {
                     .allowsHitTesting(false)
             }
         }
-        .confirmationDialog("Instagram", isPresented: $insta.menu, titleVisibility: .visible) {
-            Button("Saved reels") { insta.openSaved() }
-            Button("New message") { insta.newMessage() }
-            Button("Reload") { insta.reload() }
-            if !insta.log.isEmpty { Button("What went wrong") { why = true } }
-            Button("Sign out of Instagram", role: .destructive) { asking = true }
-        }
+        .overlay(alignment: .topLeading) { if insta.menu { chipMenu } }
+        .onChange(of: bar.instaShown) { _, on in if !on { insta.menu = false } }
         .confirmationDialog("Sign out of Instagram here?", isPresented: $asking, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { insta.signOut() }
         } message: {
@@ -481,6 +482,50 @@ struct InstaView: View {
         } message: {
             Text(insta.log.suffix(12).joined(separator: "\n"))
         }
+    }
+
+    private var chipMenu: some View {
+        GeometryReader { geo in
+            let w: CGFloat = 248
+            let x = min(max(insta.menuAt.x, 12), max(geo.size.width - w - 12, 12))
+            let y = insta.atList ? max(insta.menuAt.y, 0) + 6 : 56
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .onTapGesture { insta.menu = false }
+                VStack(spacing: 0) {
+                    menuRow("New message", "square.and.pencil") { insta.newMessage() }
+                    menuRow("Reload", "arrow.clockwise") { insta.reload() }
+                    if !insta.log.isEmpty { menuRow("What went wrong", "exclamationmark.bubble") { why = true } }
+                    menuRow("Sign out of Instagram", "rectangle.portrait.and.arrow.right", red: true) { asking = true }
+                }
+                .padding(.vertical, 6)
+                .frame(width: w)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
+                .shadow(color: .black.opacity(0.14), radius: 22, x: 0, y: 8)
+                .offset(x: x, y: y)
+            }
+        }
+    }
+
+    private func menuRow(_ title: String, _ icon: String, red: Bool = false, _ act: @escaping () -> Void) -> some View {
+        Button {
+            insta.menu = false
+            act()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(width: 22)
+                Text(title).font(.system(size: 16, weight: .regular))
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(red ? Color.red : Color.black)
+            .padding(.horizontal, 16)
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var savedTop: some View {

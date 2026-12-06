@@ -318,6 +318,19 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     x.click();
     for (let i = 0; i < 8; i++) { await sleep(120); if (showPop(had, v)) return; rvSync(); if (!rvCap.cut) return; }
   };
+  const SNK = "moo.rv.sound";
+  const wantSound = () => { try { return localStorage.getItem(SNK) === "1"; } catch (e) { return false; } };
+  const soundOn = v => [60, 350, 900, 1800].forEach(t => setTimeout(() => {
+    if (v !== rvV || !v.muted || !wantSound()) return;
+    const b = btnIn([itemOf(v), rvRoot, document], /^(Audio is muted|Unmute|Toggle audio)/i);
+    if (b) b.click(); else v.muted = false;
+    setTimeout(() => {
+      if (v !== rvV || !wantSound()) return;
+      if (v.muted) v.muted = false;
+      if (v.paused) v.play().catch(() => {});
+      rvIcons();
+    }, 120);
+  }, t));
   const rvIcons = () => {
     if (!rvEl || !rvV) return;
     const s = rvEl.querySelector(".s"), m = rvV.muted ? "off" : "on";
@@ -333,6 +346,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       await sleep(150);
       if (v.muted === was) v.muted = !was;
       if (!v.muted && v.paused) v.play().catch(() => {});
+      try { localStorage.setItem(SNK, v.muted ? "0" : "1"); } catch (e) { /* not kept */ }
       return rvIcons();
     }
     const b = btnIn(scopes, k === "m" ? /^(More|More options)$/i : k === "k" ? /^(Comment|Comments|View comments)$/i
@@ -382,6 +396,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       v.addEventListener("volumechange", rvIcons);
       rvV = v;
       rvOpen = false;
+      soundOn(v);
     }
     rvPage = !root;
     if (!html.hasAttribute("data-moo-rv")) html.setAttribute("data-moo-rv", "");

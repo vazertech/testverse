@@ -115,7 +115,8 @@
           iHeld = true;
           post({ vibrate: 14 });
           if (filter !== "insta") { filter = "insta"; chips(); }
-          post({ instaMenu: 1 });
+          const r = (c.querySelector('button[data-f="insta"]') || b).getBoundingClientRect(), vv = window.visualViewport;
+          post({ instaMenu: { x: Math.round(r.left), y: Math.round(r.bottom - (vv ? vv.offsetTop : 0)) } });
         }, 480);
       });
       c.addEventListener("pointermove", e => { if (Math.abs(e.clientX - iX) > 8 || Math.abs(e.clientY - iY) > 8) clearTimeout(iHoldT); });
