@@ -41,6 +41,7 @@ html[data-moo-page] :is(h1, h1 span, h2, h2 span, strong, b) { font-weight: 600 
 [data-moo-pill] { border-color: transparent !important; background: #F2F2F4 !important; }
 [data-moo-pill] > div, [data-moo-pill] > div > div { background: transparent !important; }
 html[data-moo-page="one"], html[data-moo-page="one"] body { overflow: hidden !important; overscroll-behavior: none !important; }
+html[data-moo-page="story"], html[data-moo-page="story"] body { background: #000000 !important; overflow: hidden !important; overscroll-behavior: none !important; }
 [data-moo-one] { overflow: hidden !important; overscroll-behavior: none !important; height: 100% !important; max-height: none !important; }
 [data-moo-x] { opacity: 0 !important; pointer-events: none !important; }
 [data-moo-down] { translate: 0 var(--moo-st, 0px) !important; }
@@ -86,6 +87,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
   const listPath = p => /^\/direct(\/inbox)?\/?$/.test(p || "");
   const signIn = p => /^\/(accounts|challenge|auth_platform|two_factor|consent)(\/|$)/.test(p) || p.startsWith("/privacy/checks");
   const shared = p => /^\/(p|reel|reels|tv)\/[^/]+/.test(p) || /^\/(?!direct\/)[^/]+\/(p|reel|tv)\/[^/]+/.test(p) || /^\/stories\/[^/]+\/[^/]+/.test(p);
+  const story = p => /^\/stories\//.test(p || "");
   const inChat = () => location.pathname.startsWith("/direct/t/");
   const savedPage = p => /^\/[^/]+\/saved(\/|$)/.test(p || "");
   const quiet = () => !/(^|\.)instagram\.com$/.test(location.hostname) || signIn(location.pathname);
@@ -110,6 +112,72 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
         }
       } catch (e) { /* as it was */ }
       return f.call(this, input, init);
+    };
+  }
+
+  if (!quiet()) {
+    const S = Symbol("moo.seen"), OK = '{"status":"ok","data":{}}';
+    const onStory = () => story(location.pathname);
+    const ig = h => /(^|\.)instagram\.com$/.test(h);
+    const kindOf = u => {
+      try {
+        const x = new URL(u, location.href);
+        if (!ig(x.hostname)) return 0;
+        if (/\/seen\/?$/i.test(x.pathname)) return 1;
+        return /^\/(api\/graphql|graphql\/query)\/?$/.test(x.pathname) ? 2 : 0;
+      } catch (e) { return 0; }
+    };
+    const SEEN = /fb_api_req_friendly_name=[^&]*seen|viewSeenAt|reel_?seen/i;
+    const text = b => {
+      try {
+        if (typeof b === "string") return b;
+        if (b instanceof URLSearchParams) return b.toString();
+        if (b instanceof FormData) return [...b].map(([k, v]) => k + "=" + (typeof v === "string" ? v : "")).join("&");
+      } catch (e) { /* none */ }
+      return "";
+    };
+    const seen = (k, body, name) => onStory() && (k === 1 || (k === 2 && (SEEN.test(text(body)) || /seen/i.test(name || ""))));
+    const fake = (x, u) => {
+      const def = (n, v) => { try { Object.defineProperty(x, n, { configurable: true, get: () => v }); } catch (e) { /* kept */ } };
+      let url = ""; try { url = new URL(u, location.href).href; } catch (e) { /* none */ }
+      def("readyState", 4); def("status", 200); def("statusText", "OK"); def("responseURL", url);
+      def("responseText", OK); def("response", x.responseType === "json" ? JSON.parse(OK) : OK);
+      setTimeout(() => { for (const t of ["readystatechange", "load", "loadend"]) { try { x.dispatchEvent(new Event(t)); } catch (e) { /* as it goes */ } } }, 20);
+    };
+    const X = XMLHttpRequest.prototype, open = X.open, send = X.send, header = X.setRequestHeader;
+    X.open = function (m, u) {
+      this[S] = { k: String(m).toUpperCase() === "POST" ? kindOf(u) : 0, n: "", u: String(u) };
+      return open.apply(this, arguments);
+    };
+    X.setRequestHeader = function (h, v) {
+      const s = this[S];
+      if (s && /^x-fb-friendly-name$/i.test(String(h))) s.n = String(v);
+      return header.apply(this, arguments);
+    };
+    X.send = function (b) {
+      const s = this[S];
+      if (s && s.k && seen(s.k, b, s.n)) return fake(this, s.u);
+      return send.apply(this, arguments);
+    };
+    const f = window.fetch;
+    if (f) window.fetch = function (input, init) {
+      try {
+        const u = typeof input === "string" ? input : input && (input.url || input.href);
+        const m = String((init && init.method) || (input instanceof Request ? input.method : "GET")).toUpperCase();
+        const k = m === "POST" && u ? kindOf(u) : 0;
+        if (k) {
+          const h = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined));
+          if (seen(k, init && init.body, h.get("X-FB-Friendly-Name"))) {
+            return Promise.resolve(new Response(OK, { status: 200, headers: { "content-type": "application/json" } }));
+          }
+        }
+      } catch (e) { /* as it was */ }
+      return f.apply(this, arguments);
+    };
+    const beacon = navigator.sendBeacon;
+    if (beacon) navigator.sendBeacon = function (u, d) {
+      try { const k = kindOf(u); if (k && seen(k, d, "")) return true; } catch (e) { /* as it was */ }
+      return beacon.apply(this, arguments);
     };
   }
 
@@ -159,7 +227,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
   };
   const page = () => {
     const d = document.documentElement.dataset, p = location.pathname;
-    const k = quiet() ? "" : chats(p) ? (inChat() ? "chat" : "list") : savedPage(p) ? "saved" : shared(p) ? "one" : "other";
+    const k = quiet() ? "" : chats(p) ? (inChat() ? "chat" : "list") : savedPage(p) ? "saved" : story(p) ? "story" : shared(p) ? "one" : "other";
     if (k) { if (d.mooPage !== k) d.mooPage = k; } else if (d.mooPage) delete d.mooPage;
     return k;
   };
@@ -649,6 +717,20 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     return { k: "no", p: u.pathname };
   };
   const stop = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+  const NOT_PEOPLE = new Set(["direct", "explore", "reels", "reel", "p", "tv", "stories", "accounts", "about", "legal",
+    "developer", "web", "emails", "challenge", "privacy", "your_activity", "settings", "notifications", "session", "oauth",
+    "api", "graphql", "ajax", "static", "directory", "topics", "locations", "music", "audio", "create", "lite", "help", "terms"]);
+  const personOf = a => {
+    let u;
+    try { u = new URL(a.getAttribute("href"), location.href); } catch (e) { return ""; }
+    if (!/(^|\.)instagram\.com$/.test(u.hostname)) return "";
+    const m = /^\/([A-Za-z0-9._]{1,30})\/?$/.exec(u.pathname);
+    return m && !NOT_PEOPLE.has(m[1].toLowerCase()) ? m[1] : "";
+  };
+  const onPicture = (a, e) => [...a.querySelectorAll("img")].some(i => {
+    const r = i.getBoundingClientRect();
+    return r.width > 0 && e.clientX >= r.left - 6 && e.clientX <= r.right + 6 && e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6;
+  });
   const details = () => { const i = [...document.querySelectorAll('svg[aria-label="Conversation information"]')].find(shown); return i ? tap(i) : false; };
   addEventListener("click", e => {
     if (quiet()) return;
@@ -656,6 +738,8 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     const t = e.target;
     const a = t && t.closest ? t.closest("a[href]") : null;
     if (!a) return;
+    const who = inChat() ? personOf(a) : "";
+    if (who && (onPicture(a, e) || a.getBoundingClientRect().top >= 100)) { stop(e); post({ story: who }); return; }
     const btn = t.closest("[role=button], button");
     if (btn && btn !== a && a.contains(btn)) {
       if (inChat() && btn.querySelector('svg[aria-label="Back"]') && cameFromList()) { stop(e); history.back(); }

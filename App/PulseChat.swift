@@ -502,9 +502,16 @@ enum PulseChatText {
 
     static func until(_ d: Date) -> String { CardTime.ahead(clock.string(from: d)) }
 
-    static func todayLine(_ it: PulseItem) -> String {
-        let title = it.title.replacingOccurrences(of: "@", with: "").components(separatedBy: .newlines).joined(separator: " ")
-        return String((it.key + " " + title).prefix(500))
+    static func todayLine(_ it: PulseItem) -> String { todayLine(key: it.key, title: it.title) }
+
+    static func todayLine(key: String, title: String) -> String {
+        let t = title.replacingOccurrences(of: "@", with: "").components(separatedBy: .newlines).joined(separator: " ")
+        return String((key + " " + t).prefix(500))
+    }
+
+    static func onToday(_ key: String, _ l: PulseLists?) -> Bool {
+        guard let l else { return false }
+        return l.today.contains { names($0.text, key) || names($0.meta, key) }
     }
 
     static func names(_ s: String, _ key: String) -> Bool {
@@ -566,6 +573,7 @@ struct PulseChatView: View {
     @Environment(\.openURL) private var openURL
     @State private var draft = ""
     @State private var ask: Ask?
+    @State private var open: PulseOpen?
     @FocusState private var typing: Bool
 
     private enum Ask {
@@ -618,6 +626,7 @@ struct PulseChatView: View {
         } message: { a in
             askMessage(a)
         }
+        .sheet(item: $open) { PulseThreadSheet(open: $0) }
         .onAppear {
             Task { await PulseStore.shared.look(numbers: true) }
             Task { await m.loadMoo() }
@@ -736,7 +745,12 @@ struct PulseChatView: View {
         .padding(.vertical, 5)
         .contentShape(Rectangle())
         .onTapGesture {
-            if m.selecting { m.pick(it.key) } else { ask = .item(it) }
+            if m.selecting { m.pick(it.key) } else { open = PulseOpen(key: it.key, ticket: false, focus: nil) }
+        }
+        .onLongPressGesture(minimumDuration: 0.45) {
+            guard !m.selecting else { return }
+            Haptic.tap()
+            ask = .item(it)
         }
         .listRowBackground(Paper.page)
         .listRowSeparatorTint(Paper.line)

@@ -14,6 +14,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     @Published private(set) var saved = false
     private var hopping = false
     private var allowOnce = ""
+    private var storyOf = ""
     @Published private(set) var shared = false
     @Published var top: CGFloat = 0
     @Published var menu = false
@@ -147,13 +148,14 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         switch InstaPage.kind(u) {
         case .chats:
             lastPath = p; lastSignIn = false
+            storyOf = ""
             place(p, shared: false)
         case .signIn:
             lastPath = p; lastSignIn = true
             place(p, shared: false)
         case .other:
             lastPath = p
-        case .shared where was.hasPrefix("/direct/t/") || InstaPage.sharedPath(was) || InstaPage.savedPath(was) || p == allowOnce:
+        case .shared where was.hasPrefix("/direct/t/") || InstaPage.sharedPath(was) || InstaPage.savedPath(was) || letIn(p):
             lastPath = p; lastSignIn = false
             if p == allowOnce { allowOnce = "" }
             place(p, shared: true)
@@ -162,7 +164,10 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             if !hopping { place(p, shared: false) }
         case .home:
             lastPath = p; lastSignIn = false
-            if let item = w.backForwardList.backList.last(where: { InstaPage.kind($0.url) == .chats && InstaPage.top($0.url.path) }) {
+            if InstaPage.storyPath(was), let item = lastChat(w) {
+                endStory()
+                w.go(to: item)
+            } else if let item = w.backForwardList.backList.last(where: { InstaPage.kind($0.url) == .chats && InstaPage.top($0.url.path) }) {
                 w.go(to: item)
             } else {
                 w.load(Self.english(Self.home))
@@ -172,9 +177,32 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             place(p, shared: false)
         default:
             remember("sent back from " + Self.bare(u))
-            say("Only your chats open here")
+            if !storyOf.isEmpty {
+                let seen = InstaPage.storyPath(was) && was.split(separator: "/").count >= 3
+                say(seen ? "That's all their stories" : "No story from them right now")
+                endStory()
+                if let item = lastChat(w) { w.go(to: item); return }
+            } else {
+                say("Only your chats open here")
+            }
             if w.canGoBack { w.goBack() } else { w.load(Self.english(Self.home)) }
         }
+    }
+
+    private func letIn(_ p: String) -> Bool {
+        if !allowOnce.isEmpty && p == allowOnce { return true }
+        guard !storyOf.isEmpty else { return false }
+        let s = p.lowercased()
+        return s == "/stories/" + storyOf || s.hasPrefix("/stories/" + storyOf + "/")
+    }
+
+    private func endStory() {
+        storyOf = ""
+        if allowOnce.hasPrefix("/stories/") { allowOnce = "" }
+    }
+
+    private func lastChat(_ w: WKWebView) -> WKBackForwardListItem? {
+        w.backForwardList.backList.last { InstaPage.kind($0.url) == .chats }
     }
 
     private func place(_ p: String, shared s: Bool) {
@@ -209,6 +237,11 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     private func historyBack() {
         guard let w = web else { return }
+        if InstaPage.storyPath(lastPath), let item = lastChat(w) {
+            endStory()
+            w.go(to: item)
+            return
+        }
         if w.canGoBack { w.goBack() } else { w.load(Self.english(Self.home)) }
     }
 
@@ -254,6 +287,15 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         web?.load(Self.english(u))
     }
 
+    func openStory(_ user: String) {
+        let name = user.lowercased()
+        guard name.range(of: "^[a-z0-9._]{1,30}$", options: .regularExpression) != nil,
+              let u = URL(string: "https://www.instagram.com/stories/\(name)/") else { return }
+        storyOf = name
+        allowOnce = u.path
+        web?.load(Self.english(u))
+    }
+
     func newMessage() {
         web?.evaluateJavaScript("(() => { const a = document.querySelector('a[href=\"/direct/new/\"]'); if (a) a.click(); else location.assign('/direct/new/'); })()")
     }
@@ -289,7 +331,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             decisionHandler(.allow)
         case .shared:
             let from = w.url?.path ?? ""
-            decisionHandler(from.hasPrefix("/direct/t/") || InstaPage.savedPath(from) || InstaPage.sharedPath(from) || url.path == allowOnce ? .allow : .cancel)
+            decisionHandler(from.hasPrefix("/direct/t/") || InstaPage.savedPath(from) || InstaPage.sharedPath(from) || letIn(url.path) ? .allow : .cancel)
         case .saved:
             decisionHandler(.allow)
         case .home:
@@ -301,7 +343,12 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         case .locked:
             decisionHandler(.cancel)
             remember("stopped " + Self.bare(url))
-            say("Only your chats open here")
+            if !storyOf.isEmpty && !InstaPage.storyPath(w.url?.path ?? "") {
+                say("No story from them right now")
+                endStory()
+            } else {
+                say("Only your chats open here")
+            }
         case .other:
             let ok = ["about", "blob", "data"].contains(url.scheme?.lowercased() ?? "")
             if !ok { remember("stopped " + Self.bare(url)) }
@@ -366,6 +413,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             TabState.shared.web?.evaluateJavaScript("window.iosChipStep && window.iosChipStep(\(n.intValue > 0 ? 1 : -1))", completionHandler: nil)
         }
         if d["back"] != nil { back() }
+        if let s = d["story"] as? String { openStory(s) }
         if let r = d["reels"] as? [String: Any] { ReelStore.shared.took(r) }
         if let g = d["reelGone"] as? String { ReelStore.shared.gone(g) }
         if let h = d["hop"] as? Bool {
@@ -420,7 +468,7 @@ enum InstaPage {
         switch seg[0] {
         case "direct": return .chats
         case "p", "reel", "reels", "tv": return seg.count >= 2 ? .shared : .locked
-        case "stories": return seg.count >= 3 ? .shared : .locked
+        case "stories": return seg.count >= 2 ? .shared : .locked
         default: return savedPath(p) ? .saved : sharedPath(p) ? .shared : .locked
         }
     }
@@ -429,6 +477,8 @@ enum InstaPage {
         let seg = path.split(separator: "/").map(String.init)
         return seg.count >= 2 && seg[1] == "saved" && !["direct", "p", "reel", "reels", "tv", "stories"].contains(seg[0])
     }
+
+    static func storyPath(_ path: String) -> Bool { path.hasPrefix("/stories/") }
 
     static func sharedPath(_ path: String) -> Bool {
         let seg = path.split(separator: "/").map(String.init)

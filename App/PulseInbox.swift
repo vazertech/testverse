@@ -291,8 +291,9 @@ final class PulseInbox: ObservableObject {
         }
     }
 
-    private func absorb(_ t: PulseThread) {
+    private func absorb(_ t: PulseThread, seen: Bool = false) {
         let was = answeredIds()
+        let known = Set(mentions.map(\.id))
         threads[t.key] = t
         if !t.title.isEmpty { titles[t.key] = t.title }
         if name.isEmpty, let mine = t.notes.first(where: \.mine) { name = mine.who }
@@ -301,6 +302,7 @@ final class PulseInbox: ObservableObject {
             found.append(PulseMention(id: n.mid, key: t.key, title: t.title, who: n.who, text: n.text, at: n.at ?? Date(), ticket: t.ticket))
         }
         merge(found)
+        if seen { for m in found where !known.contains(m.id) { read.insert(m.id) } }
         let me = name
         func isMine(_ n: PulseNote) -> Bool { n.mine || (!me.isEmpty && n.who == me) }
         if let lastWord = t.notes.lastIndex(where: isMine) {
@@ -319,14 +321,17 @@ final class PulseInbox: ObservableObject {
         settle(was)
     }
 
-    func thread(_ key: String, ticket: Bool, force: Bool = false) async throws -> PulseThread {
+    func thread(_ key: String, ticket: Bool, force: Bool = false, full: Bool = false) async throws -> PulseThread {
         let k = key.uppercased()
-        if !force, let t = threads[k], Date().timeIntervalSince(t.at) < 60 { return t }
+        let whole = full && !ticket
+        if !force, let t = threads[k], Date().timeIntervalSince(t.at) < 60, t.full || !whole { return t }
         if handle.isEmpty { try? await whoAmI() }
         let c = PulseClient.shared
-        let text = try await c.call(ticket ? "pulse_get_ticket" : "pulse_get_item_context", ["key": k])
-        let t = ticket ? PulseInboxText.ticket(text, key: k, me: name) : PulseInboxText.item(text, key: k)
-        absorb(t)
+        let args: [String: Any] = whole ? ["key": k, "detail": "full"] : ["key": k]
+        let text = try await c.call(ticket ? "pulse_get_ticket" : "pulse_get_item_context", args)
+        var t = ticket ? PulseInboxText.ticket(text, key: k, me: name) : PulseInboxText.item(text, key: k)
+        t.full = whole
+        absorb(t, seen: whole)
         save()
         return t
     }

@@ -45,7 +45,17 @@ enum Claude {
     register and length the thread uses (usually short). No subject line. No placeholders like [Name]. Don't invent \
     facts, dates, prices or promises the thread doesn't support: where he has to decide something, write the most \
     natural neutral answer or leave a short choice he can edit. End with the sign-off he uses in his own earlier mails \
-    in the thread (the ones from "Me") if there are any, otherwise a simple one without a name.
+    in the thread (the ones from "Me") if there are any, otherwise a simple one without a name. Plain text: short \
+    paragraphs; "- " at the start of a line only when listing several things; **bold** rarely, if at all.
+    """
+
+    static let tidy = """
+    You tidy the reply the person reading this thread wrote, before he sends it. Keep his meaning, facts, tone, language \
+    (including Hinglish or any mix) and about his length; keep his greeting and sign-off. Fix grammar, spelling and \
+    punctuation, put it in short paragraphs, and where he lists several things, make a list with "- " at the start of \
+    each line. Don't add facts, promises, dates or names he didn't write, and don't answer anything he left out. Write \
+    only the reply's body as plain text, **bold** only for a word that really needs it. No subject line, no notes about \
+    what you changed.
     """
 
     private static let session: URLSession = {
@@ -64,19 +74,28 @@ enum Claude {
         return f
     }()
 
-    static func prompt(subject: String, mails: [GmailMail]) -> String {
+    static func prompt(subject: String, mails: [GmailMail], ask: String = "Write my reply to the last mail.") -> String {
         var parts = ["Subject: " + (subject.isEmpty ? "(no subject)" : subject)]
         for m in mails.suffix(30) {
             let who = m.mine ? "Me" : m.from
             let at = m.at > 0 ? when.string(from: Date(timeIntervalSince1970: m.at)) : "date unknown"
             parts.append("From \(who) (\(at)):\n" + String(m.body.prefix(20000)))
         }
-        parts.append("Write my reply to the last mail.")
+        parts.append(ask)
         return parts.joined(separator: "\n\n")
     }
 
     static func reply(subject: String, mails: [GmailMail]) async -> ClaudeAnswer {
-        guard let key = ClaudeKey.read() else { return .failed("Add your Claude API key in Setup for a suggested reply") }
+        await ask(system: system, user: prompt(subject: subject, mails: mails))
+    }
+
+    static func structure(subject: String, mails: [GmailMail], draft: String) async -> ClaudeAnswer {
+        let ask = "My reply to the last mail, as I wrote it:\n<<<\n" + String(draft.prefix(20000)) + "\n>>>\nTidy it."
+        return await Self.ask(system: tidy, user: prompt(subject: subject, mails: mails, ask: ask))
+    }
+
+    private static func ask(system: String, user: String) async -> ClaudeAnswer {
+        guard let key = ClaudeKey.read() else { return .failed("Add your Claude API key in Setup to use this") }
         guard let url = URL(string: "https://api.anthropic.com/v1/messages") else { return .failed("couldn't reach Claude") }
         let body: [String: Any] = [
             "model": model,
@@ -84,7 +103,7 @@ enum Claude {
             "output_config": ["effort": "low"],
             "fallbacks": "default",
             "system": system,
-            "messages": [["role": "user", "content": prompt(subject: subject, mails: mails)]]
+            "messages": [["role": "user", "content": user]]
         ]
         var r = URLRequest(url: url)
         r.httpMethod = "POST"

@@ -35,7 +35,14 @@ struct PulseThread {
     var body = ""
     var notes: [PulseNote] = []
     var trimmed = false
+    var sections: [PulseSection] = []
+    var full = false
     var at = Date()
+}
+
+struct PulseSection: Hashable {
+    var title: String
+    var lines: [String]
 }
 
 struct PulseReplyTo: Identifiable, Equatable {
@@ -183,6 +190,15 @@ enum PulseInboxText {
                 if let r = l.range(of: " — ") { t.title = PulseText.decode(trim(String(l[r.upperBound...]))) }
             } else if l.hasPrefix("## ") {
                 section = l.dropFirst(3).lowercased()
+                if !section.hasPrefix("description") && !section.hasPrefix("comments") {
+                    t.sections.append(PulseSection(title: sectionTitle(String(l.dropFirst(3))), lines: []))
+                    section = "+" + section
+                }
+            } else if section.hasPrefix("+") {
+                let s = trim(l)
+                if !s.isEmpty && !s.hasPrefix("<user-content") && !s.hasPrefix("</user-content") && !t.sections.isEmpty {
+                    t.sections[t.sections.count - 1].lines.append(PulseText.decode(s))
+                }
             } else if section.isEmpty, let g = PulseText.groups(fieldRe, l) {
                 field(&t, g[1], g[2])
             } else if section.hasPrefix("description"), let b = block(lines, i) {
@@ -204,6 +220,12 @@ enum PulseInboxText {
             }
             i += 1
         }
+        return t
+    }
+
+    static func sectionTitle(_ s: String) -> String {
+        var t = trim(s)
+        if let r = t.range(of: #"\s*\(.*\)$"#, options: .regularExpression) { t.removeSubrange(r) }
         return t
     }
 

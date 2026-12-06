@@ -810,10 +810,179 @@ extension View {
     }
 }
 
+struct PulseSectionsCard: View {
+    let sections: [PulseSection]
+    var onKey: (String) -> Void
+    @State private var all: Set<String> = []
+    @Environment(\.openURL) private var openURL
+
+    struct Row: Identifiable {
+        var id: String
+        var text: String
+        var note = ""
+        var key: String?
+        var url: URL?
+    }
+
+    struct Part: Identifiable {
+        var title: String
+        var rows: [Row]
+        var first: Bool
+        var id: String { title }
+    }
+
+    private var parts: [Part] {
+        var out: [Part] = []
+        for s in sections {
+            let r = Self.rows(s)
+            if !r.isEmpty { out.append(Part(title: s.title, rows: r, first: out.isEmpty)) }
+        }
+        return out
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(parts) { s in
+                PulseSectionHeader(title: s.title, icon: Self.icon(s.title), count: s.rows.count > 1 ? s.rows.count : nil)
+                    .padding(.top, s.first ? -14 : 0)
+                let open = all.contains(s.title)
+                ForEach(open ? s.rows : Array(s.rows.prefix(4))) { r in row(r) }
+                if s.rows.count > 4 {
+                    Button(open ? "Show less" : "Show all \(s.rows.count)") {
+                        withAnimation(.snappy) { if open { all.remove(s.title) } else { all.insert(s.title) } }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderless)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .paperCard(20)
+    }
+
+    private func row(_ r: Row) -> some View {
+        let tap = r.key != nil || r.url != nil
+        return Button {
+            if let k = r.key { onKey(k) } else if let u = r.url { openURL(u) }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(r.text).font(.subheadline).foregroundStyle(.primary).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !r.note.isEmpty { Text(r.note).font(.caption).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 0)
+                if tap {
+                    Image(systemName: r.key != nil ? "chevron.right" : "arrow.up.right")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!tap)
+    }
+
+    static func icon(_ title: String) -> String {
+        let t = title.lowercased()
+        if t.contains("hierarch") || t.contains("subtask") || t.contains("parent") { return "arrow.triangle.branch" }
+        if t.contains("state") || t.contains("history") { return "clock.arrow.circlepath" }
+        if t.contains("pull") { return "arrow.triangle.pull" }
+        if t.contains("attach") || t.contains("file") { return "paperclip" }
+        if t.contains("doc") { return "doc.richtext" }
+        if t.contains("action") || t.contains("meeting") { return "checklist" }
+        return "list.bullet"
+    }
+
+    private static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.dateFormat = "d MMM"
+        return f
+    }()
+
+    private static func cap(_ pattern: String, _ s: String, _ group: Int = 1) -> String? {
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+              let r = Range(m.range(at: group), in: s) else { return nil }
+        return String(s[r])
+    }
+
+    private static func stamp(_ s: String) -> (day: String, rest: String) {
+        guard let r = s.range(of: #"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}Z\s*[—-]\s*"#, options: .regularExpression) else { return ("", s) }
+        let d = PulseInboxText.utc.date(from: String(s[r].prefix(16))).map { day.string(from: $0) } ?? ""
+        return (d, String(s[r.upperBound...]))
+    }
+
+    static func rows(_ s: PulseSection) -> [Row] {
+        let kind = s.title.lowercased()
+        let lines = s.lines.map { l -> String in
+            var x = l.trimmingCharacters(in: .whitespaces)
+            if x.hasPrefix("- ") || x.hasPrefix("* ") { x.removeFirst(2) }
+            return x.replacingOccurrences(of: "**", with: "")
+        }
+        if kind.contains("pull") { return prs(lines) }
+        var out: [Row] = []
+        for (i, l) in lines.enumerated() {
+            let st = stamp(l)
+            let d = st.day
+            var x = st.rest
+            var url: URL?
+            if let r = x.range(of: #"https?://\S+"#, options: .regularExpression) {
+                url = URL(string: String(x[r]))
+                x.removeSubrange(r)
+            }
+            x = x.trimmingCharacters(in: .whitespaces)
+            var note = d
+            var key: String?
+            if kind.contains("hierarch") || kind.contains("subtask") || kind.contains("parent") {
+                key = cap(#"\b([A-Z][A-Z0-9]+-[A-Z]?\d+)\b"#, x)
+            }
+            if kind.contains("state") || kind.contains("history") {
+                if let r = x.range(of: " by ", options: .backwards) {
+                    note = [String(x[r.upperBound...]), d].filter { !$0.isEmpty }.joined(separator: " · ")
+                    x = String(x[..<r.lowerBound])
+                }
+                x = x.replacingOccurrences(of: "_", with: " ")
+            }
+            if x.isEmpty && url == nil { continue }
+            out.append(Row(id: "\(i)|" + l, text: x.isEmpty ? (url?.host ?? "Link") : x, note: note, key: key, url: key == nil ? url : nil))
+        }
+        return out
+    }
+
+    private static func prs(_ lines: [String]) -> [Row] {
+        var order: [String] = []
+        var info: [String: (event: String, title: String, name: String, day: String)] = [:]
+        for l in lines {
+            guard let r = l.range(of: #"https?://\S+"#, options: .regularExpression),
+                  var c = URLComponents(string: String(l[r])) else { continue }
+            c.fragment = nil
+            let base = c.string ?? String(l[r])
+            let title = cap(#""([^"]+)""#, l) ?? ""
+            if var x = info[base] {
+                if x.title.isEmpty { x.title = title; info[base] = x }
+                continue
+            }
+            order.append(base)
+            info[base] = ((cap(#"PR ([a-z_]+)"#, l) ?? "").replacingOccurrences(of: "_", with: " "), title,
+                          cap(#"([A-Za-z0-9_.-]+#\d+)"#, l) ?? "", stamp(l).day)
+        }
+        return order.compactMap { b in
+            guard let x = info[b] else { return nil }
+            let note = [x.event, x.title.isEmpty ? "" : x.name, x.day].filter { !$0.isEmpty }.joined(separator: " · ")
+            return Row(id: b, text: x.title.isEmpty ? (x.name.isEmpty ? "Pull request" : x.name) : x.title, note: note, url: URL(string: b))
+        }
+    }
+}
+
 struct PulseThreadSheet: View {
     let open: PulseOpen
     @ObservedObject private var inbox = PulseInbox.shared
     @ObservedObject private var look = Look.shared
+    @ObservedObject private var store = PulseStore.shared
     @State private var thread: PulseThread?
     @State private var problem = ""
     @State private var target: PulseReplyTo?
@@ -823,6 +992,7 @@ struct PulseThreadSheet: View {
     @State private var detent: PresentationDetent = .large
     @State private var doneAsk = false
     @State private var away = false
+    @State private var hop: PulseOpen?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -833,6 +1003,9 @@ struct PulseThreadSheet: View {
                         if let t = thread {
                             headCard(t)
                             if !t.body.isEmpty { bodyCard(t) }
+                            if !t.sections.isEmpty {
+                                PulseSectionsCard(sections: t.sections) { hop = PulseOpen(key: $0, ticket: false, focus: nil) }
+                            }
                             trail(t)
                         } else if !problem.isEmpty {
                             failed
@@ -882,6 +1055,9 @@ struct PulseThreadSheet: View {
                         .accessibilityLabel("Close")
                 }
                 ToolbarItem(placement: .primaryAction) { menu }
+                if !open.ticket {
+                    ToolbarItem(placement: .primaryAction) { todayButton }
+                }
             }
             .pulseStateConfirm($ask) { s in
                 say(s)
@@ -893,6 +1069,7 @@ struct PulseThreadSheet: View {
             } message: {
                 Text("It's resolved and closed on Pulse. Your team sees it; nothing goes to the merchant.")
             }
+            .sheet(item: $hop) { PulseThreadSheet(open: $0) }
         }
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.visible)
@@ -953,14 +1130,14 @@ struct PulseThreadSheet: View {
             withAnimation(.snappy(duration: 0.2)) { thread = t }
         }
         Task {
-            guard let t = try? await inbox.thread(open.key, ticket: open.ticket) else { return }
+            guard let t = try? await inbox.thread(open.key, ticket: open.ticket, full: true) else { return }
             if t.notes.count >= (thread?.notes.count ?? 0) { thread = t }
         }
     }
 
     private func load(force: Bool = false) async {
         do {
-            let t = try await inbox.thread(open.key, ticket: open.ticket, force: force)
+            let t = try await inbox.thread(open.key, ticket: open.ticket, force: force, full: true)
             if thread == nil, let f = open.focus, let n = t.notes.first(where: { $0.mid == f }) {
                 target = PulseReplyTo(key: t.key, ticket: t.ticket, title: t.title, who: n.who, text: n.text, mention: f)
             }
@@ -981,6 +1158,22 @@ struct PulseThreadSheet: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 50)
+    }
+
+    private var todayButton: some View {
+        let on = PulseChatText.onToday(open.key, store.lists)
+        return Button {
+            guard !on else { return say("Already on today's list") }
+            Haptic.tap()
+            store.add(PulseChatText.todayLine(key: open.key, title: thread?.title ?? ""))
+            say("Added to today's list")
+        } label: {
+            Image(systemName: on ? "sun.max.fill" : "sun.max")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(on ? Color(red: 1, green: 0.62, blue: 0.04) : Color.primary)
+        }
+        .disabled(thread == nil)
+        .accessibilityLabel(on ? "On today's list" : "Add to today's list")
     }
 
     private var menu: some View {

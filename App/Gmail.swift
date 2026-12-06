@@ -314,6 +314,24 @@ struct GmailMail: Identifiable, Equatable, Sendable {
     let at: Double
     let mine: Bool
     let body: String
+    let html: String
+    let text: String
+    let files: [GmailFile]
+}
+
+struct GmailFile: Identifiable, Equatable, Sendable {
+    var id: String { message + "/" + part + "/" + String(attachment.prefix(24)) }
+    let message: String
+    let part: String
+    let attachment: String
+    let data: String
+    let name: String
+    let mime: String
+    let size: Int
+    let cid: String
+    let inline: Bool
+
+    var isPicture: Bool { mime.hasPrefix("image/") && mime != "image/svg+xml" && size <= 15_000_000 }
 }
 
 struct GmailReplyTo: Sendable {
@@ -417,6 +435,16 @@ enum GmailAPI {
         return GmailParse.mails(t)
     }
 
+    static func attachment(_ f: GmailFile) async throws -> Data {
+        if !f.data.isEmpty { return GmailParse.b64(f.data) }
+        let ok = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        guard let m = f.message.addingPercentEncoding(withAllowedCharacters: ok),
+              let a = f.attachment.addingPercentEncoding(withAllowedCharacters: ok), !a.isEmpty,
+              let j = json(try await call("GET", "/messages/" + m + "/attachments/" + a)),
+              let d = j["data"] as? String else { throw GmailError.shape }
+        return GmailParse.b64(d)
+    }
+
     static func saveDraft(id: String?, threadID: String, raw: String) async throws -> String {
         let msg: [String: Any] = ["raw": raw, "threadId": threadID]
         if let id, !id.isEmpty {
@@ -479,13 +507,46 @@ enum GmailParse {
     static func mails(_ t: [String: Any]) -> [GmailMail] {
         kept(t).map { m -> GmailMail in
             let h = heads(m)
-            let body = clean(text((m["payload"] as? [String: Any]) ?? [:]))
-            return GmailMail(id: (m["id"] as? String) ?? UUID().uuidString, from: sender(h["from"] ?? ""), fromRaw: h["from"] ?? "",
+            let id = (m["id"] as? String) ?? UUID().uuidString
+            let c = content((m["payload"] as? [String: Any]) ?? [:], message: id)
+            let body = clean(c.plain.isEmpty ? unhtml(c.html) : c.plain)
+            return GmailMail(id: id, from: sender(h["from"] ?? ""), fromRaw: h["from"] ?? "",
                              to: h["to"] ?? "", replyTo: h["reply-to"] ?? "", subject: spaces(h["subject"] ?? ""),
                              messageID: (h["message-id"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
                              references: h["references"] ?? "", at: millis(m), mine: labels(m).contains("SENT"),
-                             body: body.isEmpty ? spaces(unescape((m["snippet"] as? String) ?? "")) : body)
+                             body: body.isEmpty ? spaces(unescape((m["snippet"] as? String) ?? "")) : body,
+                             html: c.html, text: c.plain, files: c.files)
         }
+    }
+
+    static func content(_ payload: [String: Any], message: String) -> (plain: String, html: String, files: [GmailFile]) {
+        var plain: [String] = []
+        var rich: [String] = []
+        var files: [GmailFile] = []
+        func walk(_ p: [String: Any]) {
+            let mt = ((p["mimeType"] as? String) ?? "").lowercased()
+            let name = (p["filename"] as? String) ?? ""
+            let body = (p["body"] as? [String: Any]) ?? [:]
+            let data = (body["data"] as? String) ?? ""
+            let att = (body["attachmentId"] as? String) ?? ""
+            var hs: [String: String] = [:]
+            for x in (p["headers"] as? [[String: Any]]) ?? [] {
+                if let n = x["name"] as? String { hs[n.lowercased()] = (x["value"] as? String) ?? "" }
+            }
+            let cid = (hs["content-id"] ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "<> \t"))
+            if !mt.hasPrefix("multipart/"), !name.isEmpty || (!att.isEmpty && !mt.hasPrefix("text/")) || (!cid.isEmpty && mt.hasPrefix("image/")) {
+                files.append(GmailFile(message: message, part: (p["partId"] as? String) ?? "", attachment: att,
+                                       data: att.isEmpty ? data : "", name: name, mime: mt,
+                                       size: (body["size"] as? NSNumber)?.intValue ?? 0, cid: cid,
+                                       inline: (hs["content-disposition"] ?? "").lowercased().hasPrefix("inline")))
+            } else if !data.isEmpty, mt == "text/plain" || mt == "text/html" {
+                let s = decode(b64(data), charset: charset(p))
+                if mt == "text/plain" { plain.append(s) } else { rich.append(s) }
+            }
+            for q in (p["parts"] as? [[String: Any]]) ?? [] { walk(q) }
+        }
+        walk(payload)
+        return (plain.joined(separator: "\n"), rich.joined(separator: "\n"), files)
     }
 
     private static let autoFrom = try? NSRegularExpression(
@@ -592,7 +653,7 @@ enum GmailParse {
         return s.components(separatedBy: "\n").map { spaces($0) }.joined(separator: "\n")
     }
 
-    private static let quoteRE = try? NSRegularExpression(
+    static let quoteRE = try? NSRegularExpression(
         pattern: #"^(On [^\n]{0,200}(\n[^\n]{0,200})?wrote:[ \t]*$|-{2,} ?Original Message ?-{2,}|_{10,}[ \t]*$|From: [^\n]+\n(Sent|Date): )"#,
         options: [.anchorsMatchLines])
 
@@ -667,7 +728,8 @@ enum GmailParse {
         return ("Re: " + t).trimmingCharacters(in: .whitespaces)
     }
 
-    static func draftRaw(to: String, subject: String, inReplyTo: String, references: String, body: String) -> String {
+    static func draftRaw(to: String, subject: String, inReplyTo: String, references: String, body: String,
+                         html: String? = nil) -> String {
         func one(_ v: String) -> String {
             spaces(v.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " "))
         }
@@ -678,12 +740,24 @@ enum GmailParse {
             lines.append(fold("References: " + one(references + " " + ref)))
         }
         lines.append("MIME-Version: 1.0")
-        lines.append("Content-Type: text/plain; charset=utf-8")
-        lines.append("Content-Transfer-Encoding: base64")
-        let text = body.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-            .replacingOccurrences(of: "\n", with: "\r\n")
-        let b = Data(text.utf8).base64EncodedString(options: [.lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed])
-        let raw = lines.joined(separator: "\r\n") + "\r\n\r\n" + b + "\r\n"
+        func b64(_ t: String) -> String {
+            let x = t.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+                .replacingOccurrences(of: "\n", with: "\r\n")
+            return Data(x.utf8).base64EncodedString(options: [.lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed])
+        }
+        let tail: String
+        if let html, !html.isEmpty {
+            let cut = "moo-" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+            lines.append("Content-Type: multipart/alternative; boundary=\"" + cut + "\"")
+            tail = "--" + cut + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+                + b64(body) + "\r\n--" + cut + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+                + b64(html) + "\r\n--" + cut + "--"
+        } else {
+            lines.append("Content-Type: text/plain; charset=utf-8")
+            lines.append("Content-Transfer-Encoding: base64")
+            tail = b64(body)
+        }
+        let raw = lines.joined(separator: "\r\n") + "\r\n\r\n" + tail + "\r\n"
         return Data(raw.utf8).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
     }
 
