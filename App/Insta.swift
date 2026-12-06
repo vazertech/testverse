@@ -16,6 +16,8 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     private var allowOnce = ""
     private var storyOf = ""
     private var storyFromList = false
+    private var homeLoads: [Date] = []
+    private var crashes: [Date] = []
     @Published private(set) var shared = false
     @Published var top: CGFloat = 0
     @Published var menu = false
@@ -175,7 +177,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             } else if let item = w.backForwardList.backList.last(where: { InstaPage.kind($0.url) == .chats && InstaPage.top($0.url.path) }) {
                 w.go(to: item)
             } else {
-                w.load(Self.english(Self.home))
+                homeAgain(w)
             }
         case .locked where lastSignIn && InstaPage.isInstagram(u.host ?? ""):
             lastPath = p
@@ -290,6 +292,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         guard code.range(of: "^[A-Za-z0-9_-]{5,40}$", options: .regularExpression) != nil,
               let u = URL(string: "https://www.instagram.com/reel/\(code)/") else { return }
         allowOnce = u.path
+        ReelStore.shared.watch(code)
         web?.load(Self.english(u))
     }
 
@@ -309,6 +312,17 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     func reload() {
         web?.load(Self.english(Self.home))
+    }
+
+    private func homeAgain(_ w: WKWebView) {
+        let now = Date.now
+        homeLoads = homeLoads.filter { now.timeIntervalSince($0) < 30 } + [now]
+        guard homeLoads.count <= 3 else {
+            remember("didn't load the list again: Instagram kept going to its home")
+            say("Instagram keeps going to its home: try again in a minute")
+            return
+        }
+        w.load(Self.english(Self.home))
     }
 
     func signOut() {
@@ -344,7 +358,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             decisionHandler(.allow)
         case .home:
             decisionHandler(.cancel)
-            w.load(Self.english(Self.home))
+            homeAgain(w)
         case .out(let to):
             decisionHandler(.cancel)
             if a.navigationType == .linkActivated { UIApplication.shared.open(to) } else { remember("stopped " + Self.bare(url)) }
@@ -401,11 +415,17 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     }
 
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
-        w.reload()
+        let now = Date.now
+        crashes = crashes.filter { now.timeIntervalSince($0) < 60 } + [now]
+        if crashes.count <= 2 { w.reload() } else { remember("the page stopped again: not reloaded (pull to load it)") }
     }
 
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
         if cover { covered() }
+        w.evaluateJavaScript("navigator.userAgent") { r, _ in
+            guard let s = r as? String, !s.isEmpty, UserDefaults.standard.string(forKey: "insta.ua") != s else { return }
+            UserDefaults.standard.set(s, forKey: "insta.ua")
+        }
     }
 
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {

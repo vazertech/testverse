@@ -53,8 +53,8 @@ struct SavedReelsView: View {
             LazyVGrid(columns: cols, spacing: 2) {
                 ForEach(store.shown) { r in tile(r) }
             }
-            if store.shown.contains(where: { !store.hasVideo($0.code) && $0.video.isEmpty }) {
-                Text("Some aren't on the phone yet: open Saved on Instagram to copy them.")
+            if store.shown.contains(where: { !store.hasVideo($0.code) }) {
+                Text("A reel comes onto the phone once you've watched it in Saved on Instagram.")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -95,7 +95,7 @@ struct SavedReelsView: View {
                 .foregroundStyle(.secondary)
             Text("Your saved reels, kept on this phone")
                 .font(.system(size: 17, weight: .semibold))
-            Text("Open Saved on Instagram once: the reels you saved are copied here to watch any time, offline too.")
+            Text("Watch them in Saved on Instagram: each one you've watched is kept here, offline too.")
                 .font(.system(size: 15))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

@@ -28,6 +28,7 @@ final class ReelStore: ObservableObject {
         didSet { UserDefaults.standard.set(cellular, forKey: "reels.cellular"); wake() }
     }
     private var skip: Set<String> = []
+    private var watched: Set<String> = []
     private var busy: Set<String> = []
     private var failed: [String: Date] = [:]
     private let dir: URL
@@ -38,6 +39,7 @@ final class ReelStore: ObservableObject {
         var order: [String]
         var items: [String: SavedReel]
         var skip: [String]
+        var watched: [String]?
     }
 
     private init() {
@@ -53,6 +55,7 @@ final class ReelStore: ObservableObject {
             order = i.order
             items = i.items
             skip = Set(i.skip)
+            watched = Set(i.watched ?? [])
         }
     }
 
@@ -85,6 +88,7 @@ final class ReelStore: ObservableObject {
             merge(list, top: (d["top"] as? Bool) == true)
         }
         if let list = d["items"] as? [[String: Any]] { fill(list, saved: (d["saved"] as? Bool) == true) }
+        if let w = d["watched"] as? String, let c = Self.code(w) { watched.insert(c) }
         tidy()
         saveSoon()
         pump()
@@ -101,6 +105,13 @@ final class ReelStore: ObservableObject {
         skip.insert(code)
         deleteFiles(code)
         objectWillChange.send()
+        saveSoon()
+        pump()
+    }
+
+    func watch(_ code: String) {
+        guard let c = Self.code(code), !watched.contains(c) else { return }
+        watched.insert(c)
         saveSoon()
         pump()
     }
@@ -184,6 +195,7 @@ final class ReelStore: ObservableObject {
             items = items.filter { inOrder.contains($0.key) }
         }
         if skip.count > 300 { skip = skip.intersection(Set(order)) }
+        if watched.count > 300 { watched = watched.intersection(Set(order)) }
     }
 
     private func saveSoon() {
@@ -191,7 +203,7 @@ final class ReelStore: ObservableObject {
         saveTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard !Task.isCancelled else { return }
-            let i = Index(order: order, items: items.filter { order.contains($0.key) }, skip: Array(skip))
+            let i = Index(order: order, items: items.filter { order.contains($0.key) }, skip: Array(skip), watched: Array(watched))
             if let data = try? JSONEncoder().encode(i) {
                 try? data.write(to: dir.appendingPathComponent("index.json"), options: .atomic)
             }
@@ -199,10 +211,10 @@ final class ReelStore: ObservableObject {
     }
 
     private func pump() {
-        let list = shown
-        for r in list where busy.count < 2 {
+        let list = shown.filter { watched.contains($0.code) }
+        for r in list where busy.isEmpty {
             if !r.cover.isEmpty, !hasCover(r.code) { start(r.code, r.cover, video: false) }
-            if busy.count < 2, !r.video.isEmpty, !hasVideo(r.code) { start(r.code, r.video, video: true) }
+            else if !r.video.isEmpty, !hasVideo(r.code) { start(r.code, r.video, video: true) }
         }
         copying = list.filter { !$0.video.isEmpty && !hasVideo($0.code) }.count
     }
@@ -239,8 +251,17 @@ final class ReelStore: ObservableObject {
         pump()
     }
 
+    nonisolated static var browser: String {
+        if let s = UserDefaults.standard.string(forKey: "insta.ua"), !s.isEmpty { return s }
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        let os = "\(v.majorVersion)_\(v.minorVersion)" + (v.patchVersion > 0 ? "_\(v.patchVersion)" : "")
+        return "Mozilla/5.0 (iPhone; CPU iPhone OS \(os) like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(v.majorVersion).0 Mobile/15E148 Safari/604.1"
+    }
+
     nonisolated static func fetch(_ url: URL, to: URL, cellular: Bool) async -> Int {
         var q = URLRequest(url: url, timeoutInterval: 120)
+        q.setValue(browser, forHTTPHeaderField: "User-Agent")
+        q.setValue("https://www.instagram.com/", forHTTPHeaderField: "Referer")
         q.allowsCellularAccess = cellular
         q.allowsConstrainedNetworkAccess = false
         do {

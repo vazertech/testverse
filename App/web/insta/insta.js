@@ -121,78 +121,6 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     };
   }
 
-  if (!quiet()) {
-    const S = Symbol("moo.seen"), OK = '{"status":"ok","data":{}}';
-    const onStory = () => story(location.pathname);
-    const ig = h => /(^|\.)instagram\.com$/.test(h);
-    const kindOf = u => {
-      try {
-        const x = new URL(u, location.href);
-        if (!ig(x.hostname)) return 0;
-        if (/\/seen\/?$/i.test(x.pathname)) return /\/(stories|reels?|media|feed\/reels_media)\//i.test(x.pathname) ? 3 : 1;
-        return /^\/(api\/graphql|graphql\/query)\/?$/.test(x.pathname) ? 2 : 0;
-      } catch (e) { return 0; }
-    };
-    const SEEN = /fb_api_req_friendly_name=[^&]*seen|viewSeenAt|reel_?seen/i;
-    const text = b => {
-      try {
-        if (typeof b === "string") return b;
-        if (b instanceof URLSearchParams) return b.toString();
-        if (b instanceof FormData) return [...b].map(([k, v]) => k + "=" + (typeof v === "string" ? v : "")).join("&");
-      } catch (e) { /* none */ }
-      return "";
-    };
-    const STORY = /viewSeenAt|reel_?seen|fb_api_req_friendly_name=[^&]*(stor|reel)[^&]*seen[^&]*mutation/i;
-    const STORYNAME = /(stor|reel)\w*seen\w*mutation|seen\w*(stor|reel)\w*mutation/i;
-    const seen = (k, body, name) => {
-      if (k === 3) return true;
-      if (k === 2 && (STORY.test(text(body)) || STORYNAME.test(name || ""))) return true;
-      return onStory() && (k === 1 || (k === 2 && (SEEN.test(text(body)) || /seen/i.test(name || ""))));
-    };
-    const fake = (x, u) => {
-      const def = (n, v) => { try { Object.defineProperty(x, n, { configurable: true, get: () => v }); } catch (e) { /* kept */ } };
-      let url = ""; try { url = new URL(u, location.href).href; } catch (e) { /* none */ }
-      def("readyState", 4); def("status", 200); def("statusText", "OK"); def("responseURL", url);
-      def("responseText", OK); def("response", x.responseType === "json" ? JSON.parse(OK) : OK);
-      setTimeout(() => { for (const t of ["readystatechange", "load", "loadend"]) { try { x.dispatchEvent(new Event(t)); } catch (e) { /* as it goes */ } } }, 20);
-    };
-    const X = XMLHttpRequest.prototype, open = X.open, send = X.send, header = X.setRequestHeader;
-    X.open = function (m, u) {
-      this[S] = { k: String(m).toUpperCase() === "POST" ? kindOf(u) : 0, n: "", u: String(u) };
-      return open.apply(this, arguments);
-    };
-    X.setRequestHeader = function (h, v) {
-      const s = this[S];
-      if (s && /^x-fb-friendly-name$/i.test(String(h))) s.n = String(v);
-      return header.apply(this, arguments);
-    };
-    X.send = function (b) {
-      const s = this[S];
-      if (s && s.k && seen(s.k, b, s.n)) return fake(this, s.u);
-      return send.apply(this, arguments);
-    };
-    const f = window.fetch;
-    if (f) window.fetch = function (input, init) {
-      try {
-        const u = typeof input === "string" ? input : input && (input.url || input.href);
-        const m = String((init && init.method) || (input instanceof Request ? input.method : "GET")).toUpperCase();
-        const k = m === "POST" && u ? kindOf(u) : 0;
-        if (k) {
-          const h = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined));
-          if (seen(k, init && init.body, h.get("X-FB-Friendly-Name"))) {
-            return Promise.resolve(new Response(OK, { status: 200, headers: { "content-type": "application/json" } }));
-          }
-        }
-      } catch (e) { /* as it was */ }
-      return f.apply(this, arguments);
-    };
-    const beacon = navigator.sendBeacon;
-    if (beacon) navigator.sendBeacon = function (u, d) {
-      try { const k = kindOf(u); if (k && seen(k, d, "")) return true; } catch (e) { /* as it was */ }
-      return beacon.apply(this, arguments);
-    };
-  }
-
   const NOT_PEOPLE = new Set(["direct", "explore", "reels", "reel", "p", "tv", "stories", "accounts", "about", "legal",
     "developer", "web", "emails", "challenge", "privacy", "your_activity", "settings", "notifications", "session", "oauth",
     "api", "graphql", "ajax", "static", "directory", "topics", "locations", "music", "audio", "create", "lite", "help", "terms"]);
@@ -743,6 +671,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     if (!m.kind) m.kind = "reel";
     reelMeta.set(code, m);
     reelSend();
+    post({ reels: { watched: code } });
   };
   Object.defineProperty(window, Symbol.for("moo.insta.me"), { value: () => {
     const h = document.querySelector("[role=navigation] [role=button] h2, [role=navigation] button h2");
