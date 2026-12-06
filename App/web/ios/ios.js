@@ -196,9 +196,13 @@
   }
   const dispatch0 = window.dispatchEvent.bind(window);
   window.dispatchEvent = function (ev) {
-    if (ev && ev.type === "moo:tabs" && ev.detail && arch.size) {
+    if (ev && ev.type === "moo:tabs" && ev.detail) {
       let off = 0;
-      document.querySelectorAll("#chatList > li.v2-row[data-id]:not(.sk-row)").forEach(li => {
+      try {
+        const g = typeof S === "object" && S && (S.chats || []).find(c => c && c.id === "gmail");
+        if (g && typeof unreadOf === "function") off += Number(unreadOf(g)) || 0;
+      } catch (_) {}
+      if (arch.size) document.querySelectorAll('#chatList > li.v2-row[data-id]:not(.sk-row):not(.gm-row):not([data-id="gmail"])').forEach(li => {
         const p = arch.has(li.dataset.id) && li.querySelector(".v2-pill");
         if (p) off += parseInt(p.textContent, 10) || 0;
       });

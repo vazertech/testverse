@@ -14,7 +14,7 @@
   const CARD_CHATS = new Map([["pulse", "pulsechat"], ["gmail", "gmailchat"]]);
   const cardChat = e => {
     if (!inApp() || e.defaultPrevented || !e.target.closest || e.target.closest(".ios-swact, .ios-swpin")) return "";
-    const li = e.target.closest("#chatList li.chat-li[data-id]");
+    const li = e.target.closest('#chatList li.chat-li[data-id], button.v2-noti[data-act="open"][data-id]');
     return (li && CARD_CHATS.get(li.dataset.id)) || "";
   };
   const openCardChat = (e, to) => {

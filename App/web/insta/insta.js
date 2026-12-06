@@ -68,12 +68,13 @@ html[data-moo-rv] #moo-rv, html[data-moo-rv] #moo-rv * { visibility: visible !im
   -webkit-tap-highlight-color: transparent; }
 #moo-rv button svg { width: 26px; height: 26px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .55)); }
 #moo-rv .s { top: calc(var(--moo-st, 0px) + 4px); right: 8px; }
+#moo-rv .k { right: 8px; bottom: calc(var(--moo-sb, 0px) + 120px); }
 #moo-rv .m { right: 8px; bottom: calc(var(--moo-sb, 0px) + 70px); }
 #moo-rv .f { right: 8px; bottom: calc(var(--moo-sb, 0px) + 20px); }
 #moo-rv .c { position: absolute; left: 16px; right: 64px; bottom: calc(var(--moo-sb, 0px) + 28px); pointer-events: auto;
   text-shadow: 0 1px 3px rgba(0, 0, 0, .6); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   white-space: pre-line; }
-#moo-rv .c.open { -webkit-line-clamp: 14; }
+#moo-rv .c.open { -webkit-line-clamp: 14; overflow-y: auto; max-height: 45vh; }
 #moo-rv .c:empty { display: none; }
 html[data-moo-hop], html[data-moo-hop] body { background: #000000 !important; }
 html[data-moo-hop] body > * { visibility: hidden !important; }
@@ -180,6 +181,16 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       try { quickRules(rs); } catch (e) { /* a sheet it can't change */ }
     }
   };
+  const mine = el => !el || !el.closest || !!el.closest("#moo-rv, .moo-heart, [data-moo-slide]");
+  const done = a => {
+    try { if (a.playState !== "finished" && a.effect && a.effect.getComputedTiming().iterations !== Infinity) a.finish(); }
+    catch (e) { /* one it can't end */ }
+  };
+  const ends = e => { const t = e.target; if (t instanceof Element && !mine(t)) t.getAnimations().forEach(done); };
+  addEventListener("animationstart", ends, true);
+  addEventListener("transitionrun", ends, true);
+  const animate0 = Element.prototype.animate;
+  if (animate0) Element.prototype.animate = function (...a) { const x = animate0.apply(this, a); if (!mine(this)) done(x); return x; };
 
   const viewer = () => [...document.querySelectorAll("[data-moo-one]")].some(e => e.isConnected && e.offsetHeight > 0);
   const seen = new WeakSet();
@@ -248,6 +259,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
   const ICON = {
     on: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>',
     off: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m23 9-6 6M17 9l6 6"/></svg>',
+    cmt: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.7 16.4A9 9 0 1 0 17.3 20l3.7 1-0.3-4.6z"/></svg>',
     more: '<svg viewBox="0 0 24 24" fill="#fff"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
     fwd: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>'
   };
@@ -265,18 +277,47 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     }
     return null;
   };
+  const MORE = /\s*(…|\.\.\.)\s*more\s*$/i;
   const capOf = (item, onPage) => {
+    const c = capEl(item);
+    const raw = c ? c.textContent.trim() : "";
     if (onPage) {
       const t = document.title.split(" | ");
-      if (t.length >= 3 && t[t.length - 1].trim() === "Instagram") return t.slice(1, -1).join(" | ").replace(/^[\s\u200e\u200f]+|[\s\u200e\u200f]+$/g, "");
+      if (t.length >= 3 && t[t.length - 1].trim() === "Instagram") {
+        const full = t.slice(1, -1).join(" | ").replace(/^[\s\u200e\u200f]+|[\s\u200e\u200f]+$/g, "");
+        if (full.length >= raw.replace(MORE, "").length) return { t: full, el: c, cut: false };
+      }
     }
+    const tail = !!c && [...c.querySelectorAll("span, div, [role=button]")].some(n => /^more$/i.test(n.textContent.trim()));
+    return { t: raw.replace(tail ? /\s*(…|\.\.\.)?\s*more\s*$/i : MORE, ""), el: c, cut: tail || MORE.test(raw) };
+  };
+  const capEl = item => {
     const c = [...item.querySelectorAll("div[dir=auto], span[dir=auto], h1")].filter(e => {
       const r = e.getBoundingClientRect();
       return r.width > 0 && r.top > innerHeight * 0.45 && r.top < innerHeight && !e.closest("a, button, [data-moo-up], #moo-rv");
     }).sort((a, b) => b.textContent.length - a.textContent.length)[0];
-    return c ? c.textContent.trim() : "";
+    return c || null;
   };
-  let rvEl = null, rvV = null, rvRoot = null, rvPage = false;
+  let rvEl = null, rvV = null, rvRoot = null, rvPage = false, rvCap = { t: "", el: null, cut: false }, rvOpen = false;
+  const showPop = (had, v) => {
+    const POP = "[role=dialog], [role=menu], [aria-modal=true]";
+    const pop = [...document.querySelectorAll(POP)].find(d => !had.has(d) && !d.contains(v));
+    if (!pop) return false;
+    const html = document.documentElement;
+    pop.setAttribute("data-moo-pop", "");
+    html.setAttribute("data-moo-rvpop", "");
+    const w = setInterval(() => { if (!pop.isConnected || !shown(pop)) { clearInterval(w); html.removeAttribute("data-moo-rvpop"); } }, 250);
+    return true;
+  };
+  const capOpen = async () => {
+    const el = rvCap.el, v = rvV;
+    if (!el || !rvCap.cut) return;
+    const x = [...el.querySelectorAll("span, div, [role=button]")].reverse().find(n => /^(…|\.\.\.)?\s*more$/i.test(n.textContent.trim()))
+      || el.closest("[role=button]") || el;
+    const had = new Set(document.querySelectorAll("[role=dialog], [role=menu], [aria-modal=true]"));
+    x.click();
+    for (let i = 0; i < 8; i++) { await sleep(120); if (showPop(had, v)) return; rvSync(); if (!rvCap.cut) return; }
+  };
   const rvIcons = () => {
     if (!rvEl || !rvV) return;
     const s = rvEl.querySelector(".s"), m = rvV.muted ? "off" : "on";
@@ -294,28 +335,26 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       if (!v.muted && v.paused) v.play().catch(() => {});
       return rvIcons();
     }
-    const b = btnIn(scopes, k === "m" ? /^(More|More options)$/i : /^(Share|Share post|Send|Send post|Forward)$/i);
-    if (!b) return;
+    const b = btnIn(scopes, k === "m" ? /^(More|More options)$/i : k === "k" ? /^(Comment|Comments|View comments)$/i
+      : /^(Share|Share post|Send|Send post|Forward)$/i);
+    if (!b) {
+      const code = (location.pathname.match(/\/(?:reel|reels|p|tv)\/([^/]+)/) || [])[1];
+      if (k === "k" && rvPage && code) { buzz(8); location.assign("/p/" + code + "/comments/"); }
+      return;
+    }
     buzz(8);
-    const POP = "[role=dialog], [role=menu], [aria-modal=true]";
-    const had = new Set(document.querySelectorAll(POP));
+    const had = new Set(document.querySelectorAll("[role=dialog], [role=menu], [aria-modal=true]"));
     b.click();
-    let pop = null;
-    for (let i = 0; i < 100 && !pop; i++) { await sleep(40); pop = [...document.querySelectorAll(POP)].find(d => !had.has(d) && !d.contains(v)); }
-    if (!pop) return;
-    const html = document.documentElement;
-    pop.setAttribute("data-moo-pop", "");
-    html.setAttribute("data-moo-rvpop", "");
-    const w = setInterval(() => { if (!pop.isConnected || !shown(pop)) { clearInterval(w); html.removeAttribute("data-moo-rvpop"); } }, 250);
+    for (let i = 0; i < 100; i++) { await sleep(40); if (showPop(had, v)) return; }
   };
   const rvUI = () => {
     if (rvEl && rvEl.isConnected) return rvEl;
     rvEl = document.createElement("div");
     rvEl.id = "moo-rv";
-    rvEl.innerHTML = `<button class="s" aria-label="Sound"></button><div class="c"></div><button class="m" aria-label="More">${ICON.more}</button><button class="f" aria-label="Forward">${ICON.fwd}</button>`;
+    rvEl.innerHTML = `<button class="s" aria-label="Sound"></button><div class="c"></div><button class="k" aria-label="Comments">${ICON.cmt}</button><button class="m" aria-label="More">${ICON.more}</button><button class="f" aria-label="Forward">${ICON.fwd}</button>`;
     rvEl.addEventListener("click", e => {
       const c = e.target.closest(".c"), b = e.target.closest("button");
-      if (c) { c.classList.toggle("open"); return; }
+      if (c) { rvOpen = !rvOpen; c.classList.toggle("open", rvOpen); if (rvOpen) capOpen(); return; }
       if (!b) return;
       e.preventDefault();
       e.stopPropagation();
@@ -342,13 +381,16 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       v.setAttribute("data-moo-rvv", "");
       v.addEventListener("volumechange", rvIcons);
       rvV = v;
+      rvOpen = false;
     }
     rvPage = !root;
     if (!html.hasAttribute("data-moo-rv")) html.setAttribute("data-moo-rv", "");
     if (html.hasAttribute("data-moo-rvpop") && ![...document.querySelectorAll("[data-moo-pop]")].some(p => p.isConnected && shown(p)))
       html.removeAttribute("data-moo-rvpop");
-    const c = rvUI().querySelector(".c"), t = capOf(itemOf(v), rvPage);
-    if (c.textContent !== t) { c.textContent = t; c.classList.remove("open"); }
+    const c = rvUI().querySelector(".c");
+    rvCap = capOf(itemOf(v), rvPage);
+    if (c.textContent !== rvCap.t) c.textContent = rvCap.t;
+    c.classList.toggle("open", rvOpen);
     rvIcons();
   };
 
@@ -569,7 +611,13 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     if (h) h.click(); else if (dlg) b.click();
     setTimeout(() => html.removeAttribute("data-moo-quiet"), 160);
   };
-  const slide = (el, x, ms) => { el.style.transition = ms ? `translate ${ms}ms ease-out, opacity ${ms}ms ease-out` : "none"; el.style.translate = x; };
+  const slide = (el, x, ms) => {
+    el.style.transition = ms ? `translate ${ms}ms ease-out` : "none";
+    el.style.translate = x;
+    clearTimeout(el.mooSlide);
+    if (ms) { el.setAttribute("data-moo-slide", ""); el.mooSlide = setTimeout(() => el.removeAttribute("data-moo-slide"), ms + 40); }
+    else el.removeAttribute("data-moo-slide");
+  };
   const scroller = t => {
     for (let e = t; e && e !== document.body; e = e.parentElement) {
       const s = getComputedStyle(e);
@@ -646,7 +694,6 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       e.preventDefault();
       const el = g.root || document.body, y = g.mode === "down" ? Math.max(0, dy) : Math.min(0, dy);
       slide(el, `0 ${y}px`, 0);
-      el.style.opacity = String(Math.max(0.4, 1 - Math.abs(y) / 700));
     } else if (g.mode === "pull") {
       e.preventDefault();
       const d = Math.max(0, Math.min(dy * 0.45, 96));
@@ -677,8 +724,23 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       const el = g.root || document.body, far = Math.abs(dy) > 110 || (fast && Math.abs(dy) > 50);
       if (far && fromSaved()) { slide(el, "", 0); el.style.opacity = ""; hop(g.mode === "up" ? 1 : -1); return; }
       if (far && g.mode === "down") {
-        if (g.root) { const x = g.close || closeSvg(); if (x) tap(x); setTimeout(() => { slide(el, "", 0); el.style.opacity = ""; }, 200); }
-        else { slide(el, "", 0); el.style.opacity = ""; post({ back: 1 }); }
+        const x = g.root && (g.close || closeSvg());
+        if (g.root && !x) { slide(el, "0 0", 90); return; }
+        const was = location.pathname;
+        const v0 = [rvV, el.querySelector && el.querySelector("video")].find(v => v && v.isConnected && shown(v));
+        const gone = () => !el.isConnected || (v0 ? !(v0.isConnected && shown(v0)) : location.pathname !== was);
+        slide(el, `0 ${innerHeight}px`, 140);
+        setTimeout(() => {
+          el.style.visibility = "hidden";
+          el.removeAttribute("data-moo-slide");
+          if (x) tap(x); else post({ back: 1 });
+          let n = 0;
+          const w = setInterval(() => {
+            if (!gone() && ++n < 25) return;
+            clearInterval(w);
+            requestAnimationFrame(() => requestAnimationFrame(() => { slide(el, "", 0); el.style.visibility = ""; el.style.opacity = ""; }));
+          }, 30);
+        }, 140);
       } else { slide(el, "0 0", 90); el.style.opacity = ""; }
       return;
     }

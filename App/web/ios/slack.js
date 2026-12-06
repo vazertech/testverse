@@ -228,6 +228,29 @@
       + `<span class="v2-mid"><span class="v2-l1"><span class="t">${esc(name)}</span><span class="w">${esc(when(Number(r.time) || 0))}</span></span>`
       + `<span class="v2-l2"><span class="p">${esc(pre)}</span>${n ? `<span class="v2-pill">${n > 99 ? "99+" : n}</span>` : ""}</span></span></li>`;
   }
+  const G = { row: null };
+  let gmEl = null;
+  function gmHtml(p) {
+    const n = Number(p.unread) || 0, pre = String(p.preview || "");
+    return `<li class="chat-li v2-row gm-row${n ? " unread" : ""}" data-id="gmail" tabindex="0" role="button" aria-label="Gmail${n ? ", " + n + " unread" : ""}">`
+      + `<span class="mav" aria-hidden="true"></span>`
+      + `<span class="v2-mid"><span class="v2-l1"><span class="t">Gmail</span><span class="w">${esc(when(Number(p.time) || 0))}</span></span>`
+      + `<span class="v2-l2"><span class="p">${esc(pre)}</span>${n ? `<span class="v2-pill">${n > 99 ? "99+" : n}</span>` : ""}</span></span></li>`;
+  }
+  function gmRow(f) {
+    const p = G.row;
+    if (!p || !p.on) return null;
+    if (f && !("gmail " + String(p.preview || "")).toLowerCase().includes(f)) return null;
+    const html = gmHtml(p);
+    if (!gmEl || gmEl._h !== html) {
+      const box = document.createElement("ul");
+      box.innerHTML = html;
+      gmEl = box.firstElementChild;
+      gmEl._h = html;
+    }
+    gmEl._t = Number(p.time) || 0;
+    return gmEl;
+  }
   function mooTime(id) {
     try {
       const c = (typeof S === "object" && S && S.chats || []).find(x => x.id === id);
@@ -258,7 +281,11 @@
       const ids = new Set(L.rows.map(r => String(r.id)));
       rowEls.forEach((v, k) => { if (!ids.has(k)) rowEls.delete(k); });
     }
-    const moo = Array.from(ul.querySelectorAll(":scope > li.v2-row:not(.sk-row), :scope > li.chat-li:not(.sk-row)"));
+    const slackN = sk.length;
+    ul.querySelectorAll(':scope > li[data-id="gmail"]:not(.gm-row)').forEach(li => li.remove());
+    const gm = gmRow(f);
+    if (gm) { sk.push(gm); sk.sort((a, b) => b._t - a._t); }
+    const moo = Array.from(ul.querySelectorAll(":scope > li.v2-row:not(.sk-row):not(.gm-row), :scope > li.chat-li:not(.sk-row):not(.gm-row)"));
     if (typeof window.iosPinMark === "function") window.iosPinMark(moo.concat(sk));
     const rank = typeof window.iosPinRank === "function" ? window.iosPinRank : () => 0;
     const isPin = li => li.classList.contains("pinned");
@@ -274,10 +301,10 @@
     const same = now.length === order.length && now.every((li, k) => li === order[k]);
     if (!same) {
       const keep = new Set(sk);
-      ul.querySelectorAll(":scope > li.sk-row").forEach(li => { if (!keep.has(li)) li.remove(); });
+      ul.querySelectorAll(":scope > li.sk-row, :scope > li.gm-row").forEach(li => { if (!keep.has(li)) li.remove(); });
       order.forEach(li => ul.appendChild(li));
     }
-    ul.classList.toggle("sk-has", sk.length > 0);
+    ul.classList.toggle("sk-has", slackN > 0);
     document.documentElement.classList.toggle("sk-on", L.on && L.rows.length > 0);
   }
   function watch() {
@@ -1499,6 +1526,14 @@
   }
   addEventListener("resize", fit);
 
+  window.MooGmail = {
+    row(p) {
+      G.row = p && typeof p === "object" ? p : null;
+      watch();
+      place();
+      if (obs) obs.takeRecords();
+    }
+  };
   window.MooSlack = {
     list(p) {
       L.on = !!(p && p.on);
@@ -1568,6 +1603,6 @@
     close() { closeAll(); }
   };
 
-  function start() { watch(); say({ act: "ready" }); }
+  function start() { watch(); say({ act: "ready" }); post({ gmail: { act: "ready" } }); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();

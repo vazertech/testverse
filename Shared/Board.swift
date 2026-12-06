@@ -349,7 +349,7 @@ struct Board: Codable, Equatable {
     }()
 
     private mutating func take(chats d: [String: Any]) {
-        let list = (d["chats"] as? [[String: Any]]) ?? []
+        let list = ((d["chats"] as? [[String: Any]]) ?? []).filter { ($0["id"] as? String) != "gmail" }
         let lines = list.map { c -> Line in
             let call = c["last_kind"] as? String == "call"
             let preview = (c["preview"] as? String) ?? ""

@@ -252,6 +252,7 @@ struct Root: View {
             if p == .active { link.start() } else { link.stop() }
             if p == .active { PulseStore.shared.start() } else { PulseStore.shared.stop() }
             if p == .active { SlackStore.shared.start() } else { SlackStore.shared.stop() }
+            if p == .active { GmailStore.shared.foreground() }
             if p == .background { Background.schedule() }
             if p == .active { Places.shared.checkGym() }
             if p == .active { GymBook.shared.closeStale(); Task { await GymBook.shared.sync() } }
@@ -273,6 +274,7 @@ struct Root: View {
             link.start()
             PulseStore.shared.start()
             SlackStore.shared.start()
+            GmailStore.shared.start()
             LiveTimer.sweep()
             UIApplication.shared.shortcutItems = QuickActions.items
             if let p = QuickActions.pending {
@@ -379,7 +381,6 @@ enum MooRoute {
         case "here":
             link.tab = "here"
         case "pulsechat", "gmailchat":
-            guard key == "pulsechat" || link.paired else { return }
             link.tab = key
         case "body", "goal":
             guard link.paired else { return }
@@ -894,6 +895,9 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         if let p = d["pulse"] as? [String: Any] { PulseStore.shared.handle(p) }
         if let s = d["slack"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" {
             SlackStore.shared.handle(s)
+        }
+        if let g = d["gmail"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" {
+            GmailStore.shared.handle(g)
         }
         if let l = d["log"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" {
             HealthLog.handle(l)

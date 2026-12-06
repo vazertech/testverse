@@ -32,6 +32,8 @@ struct SetupView: View {
                 }
                 pulseSection
                 SlackSetupSection()
+                GmailSetupSection()
+                ClaudeSetupSection()
                 placeSection
                 healthSection
                 permSection

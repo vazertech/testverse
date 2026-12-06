@@ -498,7 +498,7 @@ final class MooLink: ObservableObject {
         var total = 0
         let center = UNUserNotificationCenter.current()
         for c in list {
-            guard let id = c["id"] as? String else { continue }
+            guard let id = c["id"] as? String, id != "gmail" else { continue }
             let unread = c["unread"] as? Int ?? 0
             total += unread
             let mark = "\(c["count"] as? Int ?? 0).\(c["calls"] as? Int ?? 0)"
