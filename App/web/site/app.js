@@ -318,7 +318,7 @@ $$("#modeSeg button").forEach(b => b.onclick = async () => {
   if (S.cur) S.cur.meta = await patchChat({ reply: m });
   else if (S.draft) S.draft.reply = m;
   paintHeader();
-  toast(m === "mix" ? "Mix: some voice notes, some texts in English." : m === "voice" ? "Voice notes: you'll hear her. Tap Show text to read along." : m === "text" ? "Text replies only." : "Text and her voice.");
+  toast(m === "mix" ? "Mix: some voice notes, some texts in English." : m === "voice" ? "Voice notes: you'll hear her. Tap Transcribe to read along." : m === "text" ? "Text replies only." : "Text and her voice.");
 });
 
 function openDraft() {
@@ -349,6 +349,13 @@ async function openChat(id) {
   closeDrawer();
   if (S.sel && !(S.cur && S.cur.meta.id === id)) endSelect();
   if (S.cur && S.cur.meta.id === id) { paintHeader(); return; }
+  const lv = S.live;
+  if (lv && lv.cid === id) {
+    reopening = ""; S.draft = null; S.cur = lv.cur;
+    setChatStatus(lv.rec() ? "recording…" : "");
+    paintHeader(); renderMessages();
+    return;
+  }
   try { S.cur = await api("/api/chats/" + encodeURIComponent(id)); }
   catch (e) {
     if (e.status !== 404) { reopen(id); return; }
@@ -375,18 +382,21 @@ function reopen(id) {
   }), 3000);
 }
 async function awaitReply(id, turn) {
-  setChatStatus("Moo is still replying…");
+  setChatStatus("typing…");
+  const dots = msgEl({ i: -2, role: "assistant", content: "", t: nowStr(), kind: "text" });
+  thread().appendChild(dots); toBottom(true);
   for (let k = 0; k < 120; k++) {
     await visible();
     await new Promise(res => setTimeout(res, 2000));
-    if (!S.cur || S.cur.meta.id !== id || S.streaming) return;
+    if (!S.cur || S.cur.meta.id !== id || S.streaming) { dots.remove(); return; }
     let c; try { c = await api("/api/chats/" + encodeURIComponent(id)); } catch (e) { continue; }
     if (!c.replying || c.replying.turn !== turn) {
+      dots.remove();
       if (S.cur && S.cur.meta.id === id && !S.streaming) { S.cur = c; setChatStatus(""); paintHeader(); renderMessages(); }
       return;
     }
   }
-  setChatStatus("");
+  dots.remove(); setChatStatus("");
 }
 function thread() { let t = $("#messages .thread"); if (!t) { $("#messages").innerHTML = ""; t = document.createElement("div"); t.className = "thread"; $("#messages").appendChild(t); } return t; }
 function nearBottom() { const m = $("#messages"); return m.scrollHeight - m.scrollTop - m.clientHeight < 160; }
@@ -402,11 +412,14 @@ function renderMessages() {
     return;
   }
   let ci = 0;
+  const lv = S.live && S.live.cur === S.cur ? S.live : null;
   S.cur.turns.forEach(t => {
     while (ci < calls.length && calls[ci].t <= t.t) th.appendChild(callEl(calls[ci++]));
+    if (lv && t === lv.moo) { const el = lv.el(); if (el) th.appendChild(el); return; }
     th.appendChild(msgEl(t));
   });
   while (ci < calls.length) th.appendChild(callEl(calls[ci++]));
+  if (lv && lv.rec()) th.appendChild(lv.rec());
   if (S.sel) paintSel();
   renderChips();
   requestAnimationFrame(() => toBottom(true));
@@ -422,7 +435,7 @@ function partsEl(t) {
   t.parts.forEach((p, k) => {
     const el = document.createElement("div"), last = k === n - 1, pv = partIsVoice(t, k);
     el.className = "row moo part" + (k ? " cont" : ""); el.dataset.i = t.i; el.dataset.part = k;
-    const show = `<button class="act showtext" aria-label="Show what she said">${ICON.text}<span>Show text</span></button>`;
+    const show = `<button class="act showtext" aria-label="Transcribe what she said">${ICON.text}<span>Transcribe</span></button>`;
     const acts = !last ? (mixed && pv ? `<div class="acts">${show}</div>` : "")
       : voiceKind || (mixed && pv)
       ? `<div class="acts">${show}<button class="act copy" aria-label="Copy">${ICON.copy}</button><span class="time">${esc(hhmm(t.t))}</span><span class="vs" hidden></span></div>`
@@ -437,7 +450,7 @@ function partsEl(t) {
     paintPart(g, t, k);
     if (mixed && pv) {
       const b = $(".showtext", el);
-      if (b) b.onclick = () => { const f = $(".md", el).classList.toggle("folded"); $("span", b).textContent = f ? "Show text" : "Hide text"; };
+      if (b) b.onclick = () => { const f = $(".md", el).classList.toggle("folded"); $("span", b).textContent = f ? "Transcribe" : "Hide transcript"; };
     }
   });
   const lastRow = g.lastElementChild;
@@ -448,7 +461,7 @@ function partsEl(t) {
   if (st && !mixed) st.onclick = () => {
     const f = !$$(".md", g)[0].classList.contains("folded");
     $$(".md", g).forEach(m => m.classList.toggle("folded", f));
-    $(".showtext span", lastRow).textContent = f ? "Show text" : "Hide text";
+    $(".showtext span", lastRow).textContent = f ? "Transcribe" : "Hide transcript";
     const src = $(".sources", g); if (src) src.classList.toggle("folded", f);
   };
   $(".copy", lastRow).onclick = async () => {
@@ -570,7 +583,7 @@ function msgEl(t) {
     if (MooBoot.ui === "v2") { const bt = document.createElement("span"); bt.className = "bt"; bt.textContent = hhmm(t.t); ($(".cap", b) || b).appendChild(bt); }
   } else if (t.kind === "voice") {
     el.innerHTML = `<div class="av">${HEART}</div><div class="body"><div class="vn-slot"></div><div class="md folded"></div>
-      <div class="acts"><button class="act showtext" aria-label="Show what she said">${ICON.text}<span>Show text</span></button>
+      <div class="acts"><button class="act showtext" aria-label="Transcribe what she said">${ICON.text}<span>Transcribe</span></button>
       <button class="act copy" aria-label="Copy">${ICON.copy}</button><span class="time">${esc(hhmm(t.t))}</span><span class="vs" hidden></span></div></div>`;
     $(".md", el).innerHTML = t.content ? md(t.content) : "";
     if (t.sources && t.sources.length) showSources(el, t.sources);
@@ -578,7 +591,7 @@ function msgEl(t) {
     voiceNote(el, t, t.rendering && !t.audio ? "recording" : undefined);
     $(".showtext", el).onclick = () => {
       const f = $(".md", el).classList.toggle("folded");
-      $(".showtext span", el).textContent = f ? "Show text" : "Hide text";
+      $(".showtext span", el).textContent = f ? "Transcribe" : "Hide transcript";
       const src = $(".sources", el); if (src) src.classList.toggle("folded", f);
     };
     const src = $(".sources", el); if (src) src.classList.add("folded");
@@ -628,13 +641,18 @@ function voiceNote(el, t, state) {
     else { playUrl(t.audio, btn); S.audio.addEventListener("loadedmetadata", () => { S.audio.currentTime = f * S.audio.duration; }, { once: true }); }
   };
 }
-function recordingIndicator(th) {
+function recordingIndicator(th, away) {
   const el = document.createElement("div");
   el.className = "rec-ind";
   el.innerHTML = '<span class="mic-dot"></span><span class="ri-label">Moo is recording…</span>';
   th.appendChild(el);
-  setChatStatus("recording…");
+  if (!away) setChatStatus("recording…");
   return el;
+}
+function replyEst() { let v = 0; try { v = Number(localStorage.getItem("moo.replyEst")); } catch (e) { /* private mode */ } return v > 0 ? v : 8000; }
+function learnReply(ms) {
+  if (!(ms > 300 && ms < 120000)) return;
+  try { localStorage.setItem("moo.replyEst", String(Math.round(replyEst() * 0.7 + ms * 0.3))); } catch (e) { /* private mode */ }
 }
 function setChatStatus(t) { const s = $("#chatStatus"); if (!s) return; s.hidden = !t; $("span", s).textContent = t; MooBoot.call("MooUI", "chatStatus", t); }
 const chime = {
@@ -751,6 +769,7 @@ function setPlaying(btn) {
   S.playing = btn;
   if (btn) {
     btn.classList.add("playing");
+    btn.closest(".vn")?.classList.remove("unread");
     btn.innerHTML = btn.classList.contains("pill-play") ? ICON.pauseFill + "<span>" + clock(Number(btn.dataset.dur)) + "</span>"
       : btn.classList.contains("vn-play") ? ICON.pauseFill : ICON.stop + "<span>Stop</span>";
   }
@@ -992,11 +1011,44 @@ async function send(text, extra, opts = {}) {
   const moo = { i: -2, role: "assistant", content: "", t: nowStr(), kind: vmode ? "voice" : "text" };
   cur.turns.push(me, moo);
   const th = thread(), meEl = msgEl(me);
-  let mooEl = vmode ? null : msgEl(moo);
-  th.appendChild(meEl); if (mooEl) th.appendChild(mooEl);
-  let rec = null;
-  if (vmode) { rec = recordingIndicator(th); chime.prime(); }
+  let mooEl = null, rec = null;
+  th.appendChild(meEl);
+  if (vmode) chime.prime();
   toBottom(true);
+  S.live = { cid, cur, moo, el: () => mooEl, rec: () => rec };
+  const sentAt = Date.now(), held = [];
+  let typingAt = 0, holding = true, freeT = 0, settle = null;
+  const startTyping = () => {
+    if (typingAt) return;
+    typingAt = Date.now(); clearTimeout(holdT);
+    const here = S.cur === cur ? thread() : th;
+    if (vmode) rec = recordingIndicator(here, S.cur !== cur);
+    else { mooEl = msgEl(moo); here.appendChild(mooEl); }
+    if (S.cur === cur) toBottom(true);
+    MooBoot.call("MooUI", "stream", cid, { type: "typing" });
+  };
+  const flush = () => {
+    clearTimeout(freeT); freeT = 0; holding = false;
+    while (held.length) handle(held.shift());
+    if (settle) { settle(); settle = null; }
+  };
+  const holdT = setTimeout(() => { startTyping(); if (!freeT) flush(); }, Math.min(15000, Math.max(1200, replyEst() / 2)));
+  const take = e => {
+    if (e.type === "final") learnReply(Date.now() - sentAt);
+    if (e.type === "user" || !holding) return handle(e);
+    held.push(e);
+    if (e.type === "error") { startTyping(); flush(); }
+    else if (e.type === "final" && !freeT) {
+      startTyping();
+      const left = Math.min(2400, Math.max(900, 600 + 20 * String(e.text || "").length)) - (Date.now() - typingAt);
+      if (left > 0) freeT = setTimeout(flush, left); else flush();
+    }
+  };
+  const settled = async () => {
+    clearTimeout(holdT);
+    if (freeT) await new Promise(res => { settle = res; });
+    else if (holding) { if (held.length) startTyping(); flush(); }
+  };
   let popped = false, stamped = false;
   const popIn = note => {
     rec?.remove(); rec = null; setChatStatus("");
@@ -1139,7 +1191,7 @@ async function send(text, extra, opts = {}) {
         let k;
         while ((k = buf.indexOf("\n\n")) >= 0) {
           const chunk = buf.slice(0, k); buf = buf.slice(k + 2);
-          if (chunk.startsWith("data: ")) { seen++; try { handle(JSON.parse(chunk.slice(6))); } catch (err) { /* a broken line */ } }
+          if (chunk.startsWith("data: ")) { seen++; try { take(JSON.parse(chunk.slice(6))); } catch (err) { /* a broken line */ } }
         }
       }
     } finally { w.stop(); }
@@ -1150,6 +1202,9 @@ async function send(text, extra, opts = {}) {
     await pump(r); finished = true;
   } catch (err) { /* a break: read on below */ }
   if (!finished) finished = await readOn(`/api/chats/${encodeURIComponent(cid)}/live`, turn, () => seen, pump, st => { if (S.cur === cur) setChatStatus(st); });
+  if (finished === "gone") { clearTimeout(holdT); clearTimeout(freeT); held.length = 0; holding = false; }
+  else await settled();
+  if (S.live && S.live.cur === cur) S.live = null;
   if (S.cur === cur) setChatStatus("");
   if (finished === "gone") {
     MooBoot.call("MooUI", "replying", cur, false);

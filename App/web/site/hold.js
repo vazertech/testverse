@@ -77,7 +77,7 @@
                    it("copy", "Copy", "copy"), select, del];
     } else if (voice) {
       out.items = [it("play", ctx.playing ? "Pause" : "Play", ctx.playing ? "pause" : "play", { live: true }),
-                   it("showtext", ctx.folded === false ? "Hide text" : "Show text", "text"), it("copy", "Copy text", "copy")]
+                   it("showtext", ctx.folded === false ? "Hide transcript" : "Transcribe", "text"), it("copy", "Copy text", "copy")]
         .concat(say, mood, [fix, select, del]);
     } else {
       const listen = t.mixed ? [] : [it("listen", ctx.playing ? "Stop" : "Listen", ctx.playing ? "stop" : "speaker", { live: true })];

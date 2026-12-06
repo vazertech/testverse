@@ -208,6 +208,7 @@ final class MooLink: ObservableObject {
 
     private var fastUntil = Date.distantPast
     private var followUp: Task<Void, Never>?
+    private var ringCheck: Task<Void, Never>?
     private var sleptAt: Double?
     private var relaySkew: Double?
     private var todayAt = Date.distantPast
@@ -335,6 +336,12 @@ final class MooLink: ObservableObject {
                 problem = ""
                 await Pics.shared.tick()
                 if on {
+                    if ringCheck == nil {
+                        ringCheck = Task { [weak self] in
+                            await CallRing.shared.check()
+                            self?.ringCheck = nil
+                        }
+                    }
                     if followUp == nil {
                         followUp = Task { [weak self] in
                             await self?.followUps()
@@ -351,7 +358,6 @@ final class MooLink: ObservableObject {
     }
 
     private func followUps() async {
-        await CallRing.shared.check()
         await flush()
         if Date().timeIntervalSince(todayAt) > 60 { await loadToday() }
         if Date().timeIntervalSince(chatsAt) > 60 { await checkChats() }

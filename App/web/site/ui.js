@@ -69,10 +69,21 @@
   }
   function rowHtml(c, o) {
     const n = Number(o.unread) || 0;
-    const pin = c.mode === "reminders";
+    const pin = c.mode === "reminders", live = o.live || "";
     return `<li class="chat-li v2-row${n ? " unread" : ""}${pin ? " pinned" : ""}" data-id="${esc(c.id)}" tabindex="0" role="button" aria-label="${esc(c.title)}${pin ? ", pinned" : ""}${n ? ", " + n + " unread" : ""}">`
       + avatarHtml(c) + `<span class="v2-mid"><span class="v2-l1"><span class="t">${esc(c.title)}</span>${pin ? `<span class="v2-pin" aria-hidden="true">${MI.pin}</span>` : ""}<span class="w">${esc(o.time || "")}</span></span>`
-      + `<span class="v2-l2"><span class="p">${esc(previewOf(c))}</span>${n ? `<span class="v2-pill">${n > 99 ? "99+" : n}</span>` : ""}</span></span></li>`;
+      + `<span class="v2-l2"><span class="p${live ? " live" : ""}">${esc(live || previewOf(c))}</span>${n ? `<span class="v2-pill">${n > 99 ? "99+" : n}</span>` : ""}</span></span></li>`;
+  }
+  function runLine(id) {
+    if (!run.cid || run.cid !== id) return "";
+    return run.state === "rec" ? "recording audio…" : run.state === "typing" || run.state === "status" ? "typing…" : "";
+  }
+  function paintRunRow(id) {
+    const ul = id && byId("chatList"), c = ul && (S.chats || []).find(x => x.id === id);
+    const li = c && Array.from(ul.querySelectorAll("li.v2-row[data-id]")).find(x => x.dataset.id === id);
+    const p = li && li.querySelector(".v2-l2 > .p"); if (!p) return;
+    const live = runLine(id);
+    p.textContent = live || previewOf(c); p.classList.toggle("live", !!live);
   }
   function presenceOf(o) {
     if (o.override) return { text: o.override, kind: "relay" };
@@ -84,7 +95,6 @@
     if (cs) return { text: cut(cs), kind: "busy" };
     const r = o.run;
     if (r && r.cid === m.id) {
-      if (!r.live) return { text: "still replying…", kind: "busy" };
       if (r.state === "rec") return { text: "recording audio…", kind: "rec" };
       if (r.state === "status" && r.text) return { text: cut(r.text), kind: "busy" };
       if (r.state === "typing") return { text: "typing…", kind: "busy" };
@@ -258,7 +268,7 @@
   }
   function list(items) {
     setup();
-    if (phone() && items.length) byId("chatList").innerHTML = items.map(c => rowHtml(c, { unread: unreadOf(c), time: when(c.updated) })).join("");
+    if (phone() && items.length) byId("chatList").innerHTML = items.map(c => rowHtml(c, { unread: unreadOf(c), time: when(c.updated), live: runLine(c.id) })).join("");
     if (view === "home" && tab === "you") drawPage(false);
     if (view === "home" && tab === "updates") paintUpdates();
     if (Date.now() - tk.at > 120000) {
@@ -310,19 +320,20 @@
   }
 
   function replying(cur, on) {
+    const was = run.cid;
     if (on) Object.assign(run, { cid: cur.meta.id, cur, state: "", text: "" });
     else if (run.cur === cur) Object.assign(run, { cid: "", cur: null, state: "", text: "" });
-    paintStatus();
+    paintStatus(); if (built) paintRunRow(was || run.cid);
   }
   function stream(cid, e) {
     if (!e || cid !== run.cid) return;
-    if (e.type === "user" || e.type === "delta") run.state = "typing";
+    if (e.type === "typing" || e.type === "delta") run.state = "typing";
     else if (e.type === "status") Object.assign(run, { state: "status", text: String(e.text || "") });
     else if (e.type === "final" || e.type === "error") run.state = "";
     else if (e.type === "voice" && e.state === "rendering") run.state = "rec";
     else if (e.type === "voice" && e.state === "failed" && e.part === undefined) run.state = "";
     else return;
-    paintStatus();
+    paintStatus(); if (built) paintRunRow(run.cid);
   }
   function chatStatus(t) { chatStat = String(t || ""); paintStatus(); }
   function net(path, code) {
@@ -977,7 +988,7 @@
 
   const REPLIES = [["mix", "Mix"], ["text", "Text"], ["voice", "Voice"], ["both", "Both"]];
   const REPLY_SAY = { mix: "Mix: some voice notes, some texts in English.", text: "Text replies only.",
-                      voice: "Voice notes: you'll hear her. Tap Show text to read along.", both: "Text and her voice." };
+                      voice: "Voice notes: you'll hear her. Tap Transcribe to read along.", both: "Text and her voice." };
   function webLine(search, on, auto) {
     if (!search) return "Not set up (config.yaml, search:)";
     if (on) return "On: she searches every question she has no recent notes for";

@@ -523,12 +523,21 @@ enum LiquidGlass {
 extension View {
     @ViewBuilder func glass<S: Shape>(_ shape: S, tint: Color? = nil, fallback: Color? = nil) -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(tint.map { Glass.regular.tint($0).interactive() } ?? Glass.regular.interactive(), in: shape)
+            self.glassEffect(tint.map { Glass.regular.tint($0) } ?? Glass.regular, in: shape)
         } else if let f = fallback {
             self.background(shape.fill(f))
         } else {
             self.background(.ultraThinMaterial, in: shape)
         }
+    }
+}
+
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -645,6 +654,8 @@ struct VideoCall: View {
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 20).frame(height: 46)
                     .glass(Capsule(), tint: holding ? Color.blue : nil, fallback: Color.white.opacity(holding ? 0.34 : 0.18))
+                    .scaleEffect(holding ? 0.95 : 1)
+                    .animation(.easeOut(duration: 0.12), value: holding)
                     .contentShape(Capsule())
                     .gesture(DragGesture(minimumDistance: 0)
                         .onChanged { _ in if !holding { holding = true; desk.talk("pointerdown") } }
@@ -658,6 +669,7 @@ struct VideoCall: View {
                 }
                 .padding(.bottom, 24)
             }
+            .zIndex(1)
         }
         .statusBarHidden()
         .onAppear { StatusBar.hide(true) }
@@ -673,21 +685,23 @@ struct VideoCall: View {
                 .overlay(alignment: .topTrailing) {
                     if let dot { Circle().fill(dot).frame(width: 8, height: 8).padding(6) }
                 }
+                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .accessibilityLabel(label)
     }
 
     private func round(_ symbol: String, _ label: String, _ fill: Color, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
+        Button(action: { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); act() }) {
             VStack(spacing: 6) {
                 Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
                     .frame(width: 62, height: 62)
                     .glass(Circle(), tint: fill == Color.red ? Color.red : nil, fallback: fill)
                 Text(label).font(.caption.weight(.medium)).foregroundStyle(.white)
             }
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .accessibilityLabel(label)
     }
 }

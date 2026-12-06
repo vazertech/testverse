@@ -320,7 +320,7 @@ struct PulseView: View {
     }
 
     private var badges: some View {
-        let chatCount = chatList.count
+        let chatCount = chatList.reduce(0) { $0 + $1.unread }
         let itemCount = shown.count
         return FilterRow {
             PulseBadge(title: "Chats", count: chatCount, dot: inbox.unread > 0, on: segment == 0) { pick(0) }
