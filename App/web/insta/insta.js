@@ -68,9 +68,10 @@ html[data-moo-rv] #moo-rv, html[data-moo-rv] #moo-rv * { visibility: visible !im
   -webkit-tap-highlight-color: transparent; }
 #moo-rv button svg { width: 26px; height: 26px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .55)); }
 #moo-rv .s { top: calc(var(--moo-st, 0px) + 4px); right: 8px; }
-#moo-rv .k { right: 8px; bottom: calc(var(--moo-sb, 0px) + 120px); }
-#moo-rv .m { right: 8px; bottom: calc(var(--moo-sb, 0px) + 70px); }
-#moo-rv .f { right: 8px; bottom: calc(var(--moo-sb, 0px) + 20px); }
+#moo-rv .k { right: 8px; bottom: calc(var(--moo-sb, 0px) + 170px); }
+#moo-rv .f { right: 8px; bottom: calc(var(--moo-sb, 0px) + 120px); }
+#moo-rv .v { right: 8px; bottom: calc(var(--moo-sb, 0px) + 70px); }
+#moo-rv .m { right: 8px; bottom: calc(var(--moo-sb, 0px) + 20px); }
 #moo-rv .c { position: absolute; left: 16px; right: 64px; bottom: calc(var(--moo-sb, 0px) + 28px); pointer-events: auto;
   text-shadow: 0 1px 3px rgba(0, 0, 0, .6); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   white-space: pre-line; }
@@ -260,6 +261,8 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     on: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>',
     off: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m23 9-6 6M17 9l6 6"/></svg>',
     cmt: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.7 16.4A9 9 0 1 0 17.3 20l3.7 1-0.3-4.6z"/></svg>',
+    save: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg>',
+    saved: '<svg viewBox="0 0 24 24" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg>',
     more: '<svg viewBox="0 0 24 24" fill="#fff"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
     fwd: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>'
   };
@@ -331,10 +334,21 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       rvIcons();
     }, 120);
   }, t));
+  const SAVE = /^(Save|Remove|Unsave)$/i;
+  const saveSvg = () => {
+    for (const sc of [rvV && itemOf(rvV), rvRoot, document]) {
+      if (!sc) continue;
+      const x = [...sc.querySelectorAll("svg[aria-label]")].find(n => SAVE.test(n.getAttribute("aria-label")) && !n.closest("#moo-rv"));
+      if (x) return x;
+    }
+    return null;
+  };
   const rvIcons = () => {
     if (!rvEl || !rvV) return;
     const s = rvEl.querySelector(".s"), m = rvV.muted ? "off" : "on";
     if (s.dataset.m !== m) { s.dataset.m = m; s.innerHTML = ICON[m]; s.setAttribute("aria-label", rvV.muted ? "Sound on" : "Sound off"); }
+    const v = rvEl.querySelector(".v"), x = saveSvg(), sv = x && /^(Remove|Unsave)$/i.test(x.getAttribute("aria-label")) ? "saved" : "save";
+    if (v && v.dataset.m !== sv) { v.dataset.m = sv; v.innerHTML = ICON[sv]; v.setAttribute("aria-label", sv === "saved" ? "Remove from saved" : "Save"); }
   };
   const press = async k => {
     const v = rvV;
@@ -348,6 +362,14 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       if (!v.muted && v.paused) v.play().catch(() => {});
       try { localStorage.setItem(SNK, v.muted ? "0" : "1"); } catch (e) { /* not kept */ }
       return rvIcons();
+    }
+    if (k === "v") {
+      const b = btnIn(scopes, SAVE);
+      if (!b) return press("m");
+      buzz(8);
+      b.click();
+      [250, 800].forEach(t => setTimeout(rvIcons, t));
+      return;
     }
     const b = btnIn(scopes, k === "m" ? /^(More|More options)$/i : k === "k" ? /^(Comment|Comments|View comments)$/i
       : /^(Share|Share post|Send|Send post|Forward)$/i);
@@ -365,7 +387,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     if (rvEl && rvEl.isConnected) return rvEl;
     rvEl = document.createElement("div");
     rvEl.id = "moo-rv";
-    rvEl.innerHTML = `<button class="s" aria-label="Sound"></button><div class="c"></div><button class="k" aria-label="Comments">${ICON.cmt}</button><button class="m" aria-label="More">${ICON.more}</button><button class="f" aria-label="Forward">${ICON.fwd}</button>`;
+    rvEl.innerHTML = `<button class="s" aria-label="Sound"></button><div class="c"></div><button class="k" aria-label="Comments">${ICON.cmt}</button><button class="f" aria-label="Forward">${ICON.fwd}</button><button class="v" aria-label="Save">${ICON.save}</button><button class="m" aria-label="More">${ICON.more}</button>`;
     rvEl.addEventListener("click", e => {
       const c = e.target.closest(".c"), b = e.target.closest("button");
       if (c) { rvOpen = !rvOpen; c.classList.toggle("open", rvOpen); if (rvOpen) capOpen(); return; }
