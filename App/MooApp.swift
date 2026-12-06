@@ -246,6 +246,7 @@ struct Root: View {
         .fullScreenCover(isPresented: covers(["gymstart", "gymlive"])) { GymCover() }
         .fullScreenCover(isPresented: cover("pulsechat")) { PulseChatView() }
         .fullScreenCover(isPresented: cover("gmailchat")) { GmailChatView() }
+        .fullScreenCover(isPresented: cover("reels")) { SavedReelsView() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
         .onChange(of: phase) { _, p in
@@ -259,6 +260,7 @@ struct Root: View {
             if p == .active { GymStart.cameToFront() }
             if p == .active { LiveTimer.sweep() }
             if p == .active { InstaWeb.shared.warm() }
+            if p == .active { ReelStore.shared.wake() }
         }
         .onChange(of: bar.inCall) { _, c in
             if !c { GymStart.cameToFront() }
@@ -351,7 +353,7 @@ enum StatusBar {
 
 @MainActor
 enum MooRoute {
-    private static let free: Set<String> = ["moo", "setup", "tools", "widgets", "gymstart", "gymlive", "body", "goal"]
+    private static let free: Set<String> = ["moo", "setup", "tools", "widgets", "gymstart", "gymlive", "body", "goal", "reels"]
 
     static func open(_ url: URL) {
         guard url.scheme == "mooapp", let key = url.host else { return }
@@ -380,6 +382,8 @@ enum MooRoute {
             link.tab = "deadlines"
         case "here":
             link.tab = "here"
+        case "reels":
+            link.tab = "reels"
         case "pulsechat", "gmailchat":
             link.tab = key
         case "body", "goal":
@@ -428,7 +432,7 @@ enum MooRoute {
                 if away { try? await Task.sleep(nanoseconds: 600_000_000) }
                 withAnimation(.snappy(duration: 0.25)) { bar.pulse = true }
             }
-        case "insta", "instasaved":
+        case "insta", "instasaved", "instareel":
             link.tab = "moo"
             bar.pc = false
             bar.money = false
@@ -442,9 +446,9 @@ enum MooRoute {
             Task { @MainActor in
                 if away { try? await Task.sleep(nanoseconds: 600_000_000) }
                 bar.web?.evaluateJavaScript("window.iosChip && window.iosChip('insta')", completionHandler: nil)
-                guard key == "instasaved" else { return }
+                guard key != "insta" else { return }
                 for _ in 0..<20 where InstaWeb.shared.web == nil { try? await Task.sleep(nanoseconds: 150_000_000) }
-                InstaWeb.shared.openSaved()
+                if key == "instasaved" { InstaWeb.shared.openSaved() } else if parts.count > 1 { InstaWeb.shared.openReel(parts[1]) }
             }
         case "pc", "chats", "updates", "health", "journal":
             guard link.paired else { return }

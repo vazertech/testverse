@@ -369,6 +369,17 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       buzz(8);
       b.click();
       [250, 800].forEach(t => setTimeout(rvIcons, t));
+      setTimeout(() => {
+        const code = rvPage ? codeOf(location.pathname) : "", x = saveSvg();
+        if (!code || !x || v !== rvV) return;
+        if (/^Save$/i.test(x.getAttribute("aria-label"))) { post({ reelGone: code }); return; }
+        const m = reelMeta.get(code) || { code }, src = v.currentSrc || v.src || "";
+        if (/^https:/.test(src)) m.video = src;
+        if (rvCap.t) m.caption = rvCap.t.slice(0, 2200);
+        m.kind = "reel";
+        reelMeta.set(code, m);
+        reelSend(true);
+      }, 900);
       return;
     }
     const b = btnIn(scopes, k === "m" ? /^(More|More options)$/i : k === "k" ? /^(Comment|Comments|View comments)$/i
@@ -419,6 +430,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       rvV = v;
       rvOpen = false;
       soundOn(v);
+      [1200, 4000].forEach(t => setTimeout(() => reelHere(v), t));
     }
     rvPage = !root;
     if (!html.hasAttribute("data-moo-rv")) html.setAttribute("data-moo-rv", "");
@@ -466,6 +478,100 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     html.removeAttribute("data-moo-hop");
     post({ hop: false });
     hopping = false;
+  };
+  const allSaved = p => /^\/[^/]+\/saved\/?(all-posts\/?)?$/.test(p || "");
+  const wantReels = () => !quiet() && (savedPage(location.pathname) || fromSaved());
+  const codeOf = h => (String(h || "").match(/\/(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/) || [])[1] || "";
+  const pickW = (list, w) => {
+    const ok = (Array.isArray(list) ? list : []).filter(x => x && typeof x.url === "string" && /^https:/.test(x.url));
+    return ok.sort((a, b) => Math.abs((a.width || 0) - w) - Math.abs((b.width || 0) - w))[0] || null;
+  };
+  const reelMeta = new Map();
+  let reelT = 0;
+  const reelSend = (saved) => {
+    clearTimeout(reelT);
+    reelT = setTimeout(() => {
+      if (!reelMeta.size) return;
+      post({ reels: { items: [...reelMeta.values()], saved: !!saved } });
+      reelMeta.clear();
+    }, saved ? 0 : 400);
+  };
+  const reelWalk = (j, depth) => {
+    if (!j || typeof j !== "object" || depth > 14) return;
+    if (Array.isArray(j)) { for (const x of j) reelWalk(x, depth + 1); return; }
+    if (typeof j.code === "string" && /^[A-Za-z0-9_-]{5,40}$/.test(j.code) && (j.video_versions || j.image_versions2)) {
+      const kids = Array.isArray(j.carousel_media) ? j.carousel_media : [];
+      const vs = Array.isArray(j.video_versions) && j.video_versions.length ? j.video_versions : null;
+      const is = (j.image_versions2 && j.image_versions2.candidates) || (kids[0] && kids[0].image_versions2 && kids[0].image_versions2.candidates);
+      const v = vs ? pickW(vs, 720) : null, c = pickW(is, 480), m = reelMeta.get(j.code) || { code: j.code };
+      if (vs) m.kind = "reel"; else if (!m.kind) m.kind = "post";
+      if (v) { m.video = v.url; m.w = v.width || 0; m.h = v.height || 0; }
+      if (c) m.cover = c.url;
+      const cap = j.caption && typeof j.caption.text === "string" ? j.caption.text : "";
+      if (cap) m.caption = cap.slice(0, 2200);
+      const who = (j.user && j.user.username) || (j.owner && j.owner.username) || "";
+      if (who) m.user = String(who).slice(0, 60);
+      reelMeta.set(j.code, m);
+      reelSend();
+      return;
+    }
+    for (const k in j) { const x = j[k]; if (x && typeof x === "object") reelWalk(x, depth + 1); }
+  };
+  const reelText = t => {
+    if (typeof t !== "string" || t.length < 20 || t.length > 12e6 || t.indexOf("_versions") < 0) return;
+    const one = x => { try { reelWalk(JSON.parse(x.replace(/^for \(;;\);/, "")), 0); return true; } catch (e) { return false; } };
+    if (!one(t)) t.split("\n").forEach(l => { if (l.indexOf("_versions") >= 0) one(l); });
+  };
+  {
+    const f = window.fetch;
+    if (f) window.fetch = function () {
+      const r = f.apply(this, arguments);
+      if (wantReels()) r.then(x => {
+        if (x && x.ok && !/^(image|video|audio|font)\//.test(x.headers.get("content-type") || "")) x.clone().text().then(reelText, () => {});
+      }, () => {});
+      return r;
+    };
+    const X = XMLHttpRequest.prototype, send = X.send;
+    X.send = function () {
+      if (wantReels()) this.addEventListener("load", () => {
+        try {
+          if (this.responseType === "" || this.responseType === "text") reelText(this.responseText);
+          else if (this.responseType === "json" && this.response) reelWalk(this.response, 0);
+        } catch (e) { /* not one to read */ }
+      });
+      return send.apply(this, arguments);
+    };
+  }
+  let gridSent = "";
+  const reelGrid = () => {
+    if (quiet() || !savedPage(location.pathname)) return;
+    const order = [], seen = new Set();
+    for (const a of gridLinks()) {
+      const code = codeOf(a.getAttribute("href"));
+      if (!code || seen.has(code)) continue;
+      seen.add(code);
+      const img = a.querySelector("img"), src = img ? img.currentSrc || img.src || "" : "";
+      const ic = [...a.querySelectorAll("svg[aria-label]")].map(x => x.getAttribute("aria-label")).join(" ");
+      order.push({ code, cover: /^https:/.test(src) ? src : "", kind: /clip|reel|video/i.test(ic) ? "reel" : /carousel/i.test(ic) ? "post" : "" });
+    }
+    if (!order.length) return;
+    const all = allSaved(location.pathname), top = all && (document.scrollingElement || document.documentElement).scrollTop < 200;
+    const key = (top ? "t" : "") + (all ? "a" : "") + order.map(o => o.code + (o.cover ? "+" : "")).join(",");
+    if (key === gridSent) return;
+    gridSent = key;
+    post({ reels: { order, top, all } });
+  };
+  const reelHere = v => {
+    if (!fromSaved() || v !== rvV) return;
+    const code = codeOf(location.pathname), src = v.currentSrc || v.src || "";
+    if (!code) return;
+    const m = reelMeta.get(code) || { code };
+    if (/^https:/.test(src) && !m.video) { m.video = src; m.kind = "reel"; }
+    if (!m.caption && rvCap.t) m.caption = rvCap.t.slice(0, 2200);
+    if (!m.cover && /^https:/.test(v.poster || "")) m.cover = v.poster;
+    if (!m.kind) m.kind = "reel";
+    reelMeta.set(code, m);
+    reelSend();
   };
   Object.defineProperty(window, Symbol.for("moo.insta.me"), { value: () => {
     const h = document.querySelector("[role=navigation] [role=button] h2, [role=navigation] button h2");
@@ -838,6 +944,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       tidy(k);
       vSync();
       rvSync();
+      reelGrid();
     }, 200);
   }
   let fastF = 0;

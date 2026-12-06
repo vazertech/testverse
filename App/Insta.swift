@@ -13,6 +13,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     @Published private(set) var atList = true
     @Published private(set) var saved = false
     private var hopping = false
+    private var allowOnce = ""
     @Published private(set) var shared = false
     @Published var top: CGFloat = 0
     @Published var menu = false
@@ -152,8 +153,9 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             place(p, shared: false)
         case .other:
             lastPath = p
-        case .shared where was.hasPrefix("/direct/t/") || InstaPage.sharedPath(was) || InstaPage.savedPath(was):
+        case .shared where was.hasPrefix("/direct/t/") || InstaPage.sharedPath(was) || InstaPage.savedPath(was) || p == allowOnce:
             lastPath = p; lastSignIn = false
+            if p == allowOnce { allowOnce = "" }
             place(p, shared: true)
         case .saved:
             lastPath = p; lastSignIn = false
@@ -245,6 +247,13 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         }
     }
 
+    func openReel(_ code: String) {
+        guard code.range(of: "^[A-Za-z0-9_-]{5,40}$", options: .regularExpression) != nil,
+              let u = URL(string: "https://www.instagram.com/reel/\(code)/") else { return }
+        allowOnce = u.path
+        web?.load(Self.english(u))
+    }
+
     func newMessage() {
         web?.evaluateJavaScript("(() => { const a = document.querySelector('a[href=\"/direct/new/\"]'); if (a) a.click(); else location.assign('/direct/new/'); })()")
     }
@@ -280,7 +289,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             decisionHandler(.allow)
         case .shared:
             let from = w.url?.path ?? ""
-            decisionHandler(from.hasPrefix("/direct/t/") || InstaPage.savedPath(from) || InstaPage.sharedPath(from) ? .allow : .cancel)
+            decisionHandler(from.hasPrefix("/direct/t/") || InstaPage.savedPath(from) || InstaPage.sharedPath(from) || url.path == allowOnce ? .allow : .cancel)
         case .saved:
             decisionHandler(.allow)
         case .home:
@@ -357,6 +366,8 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             TabState.shared.web?.evaluateJavaScript("window.iosChipStep && window.iosChipStep(\(n.intValue > 0 ? 1 : -1))", completionHandler: nil)
         }
         if d["back"] != nil { back() }
+        if let r = d["reels"] as? [String: Any] { ReelStore.shared.took(r) }
+        if let g = d["reelGone"] as? String { ReelStore.shared.gone(g) }
         if let h = d["hop"] as? Bool {
             hopping = h
             if h { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.hopping = false } }

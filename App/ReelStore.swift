@@ -1,0 +1,271 @@
+import Foundation
+import SwiftUI
+import UIKit
+
+struct SavedReel: Codable, Identifiable, Equatable {
+    var id: String { code }
+    let code: String
+    var kind = ""
+    var video = ""
+    var cover = ""
+    var caption = ""
+    var user = ""
+    var w = 0.0
+    var h = 0.0
+
+    init(code: String) { self.code = code }
+}
+
+@MainActor
+final class ReelStore: ObservableObject {
+    static let shared = ReelStore()
+    static let cap = 50
+
+    @Published private(set) var order: [String] = []
+    @Published private(set) var items: [String: SavedReel] = [:]
+    @Published private(set) var copying = 0
+    @Published var cellular = UserDefaults.standard.bool(forKey: "reels.cellular") {
+        didSet { UserDefaults.standard.set(cellular, forKey: "reels.cellular"); wake() }
+    }
+    private var skip: Set<String> = []
+    private var busy: Set<String> = []
+    private var failed: [String: Date] = [:]
+    private let dir: URL
+    private let pics = NSCache<NSString, UIImage>()
+    private var saveTask: Task<Void, Never>?
+
+    private struct Index: Codable {
+        var order: [String]
+        var items: [String: SavedReel]
+        var skip: [String]
+    }
+
+    private init() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        var d = base.appendingPathComponent("SavedReels", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        var v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        try? d.setResourceValues(v)
+        dir = d
+        if let data = try? Data(contentsOf: d.appendingPathComponent("index.json")),
+           let i = try? JSONDecoder().decode(Index.self, from: data) {
+            order = i.order
+            items = i.items
+            skip = Set(i.skip)
+        }
+    }
+
+    var shown: [SavedReel] {
+        Array(order.compactMap { items[$0] }.filter { $0.kind != "post" && !skip.contains($0.code) }.prefix(Self.cap))
+    }
+
+    func videoFile(_ code: String) -> URL { dir.appendingPathComponent(code + ".mp4") }
+    func coverFile(_ code: String) -> URL { dir.appendingPathComponent(code + ".jpg") }
+    func hasVideo(_ code: String) -> Bool { FileManager.default.fileExists(atPath: videoFile(code).path) }
+    func hasCover(_ code: String) -> Bool { FileManager.default.fileExists(atPath: coverFile(code).path) }
+
+    func picture(_ code: String) -> UIImage? {
+        if let i = pics.object(forKey: code as NSString) { return i }
+        guard let i = UIImage(contentsOfFile: coverFile(code).path) else { return nil }
+        pics.setObject(i, forKey: code as NSString)
+        return i
+    }
+
+    func size() -> Int64 {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        return names.filter { $0.hasSuffix(".mp4") || $0.hasSuffix(".jpg") }.reduce(Int64(0)) { sum, n in
+            let a = try? FileManager.default.attributesOfItem(atPath: dir.appendingPathComponent(n).path)
+            return sum + ((a?[.size] as? NSNumber)?.int64Value ?? 0)
+        }
+    }
+
+    func took(_ d: [String: Any]) {
+        if let list = d["order"] as? [[String: Any]], (d["all"] as? Bool) == true {
+            merge(list, top: (d["top"] as? Bool) == true)
+        }
+        if let list = d["items"] as? [[String: Any]] { fill(list, saved: (d["saved"] as? Bool) == true) }
+        tidy()
+        saveSoon()
+        pump()
+    }
+
+    func gone(_ code: String) {
+        guard let c = Self.code(code) else { return }
+        drop(c)
+        saveSoon()
+        pump()
+    }
+
+    func remove(_ code: String) {
+        skip.insert(code)
+        deleteFiles(code)
+        objectWillChange.send()
+        saveSoon()
+        pump()
+    }
+
+    func wake() {
+        failed.removeAll()
+        pump()
+    }
+
+    private func merge(_ list: [[String: Any]], top: Bool) {
+        var codes: [String] = []
+        for o in list {
+            guard let c = Self.code(o["code"]), !codes.contains(c) else { continue }
+            codes.append(c)
+            var r = items[c] ?? SavedReel(code: c)
+            if let k = o["kind"] as? String, !k.isEmpty, r.kind.isEmpty { r.kind = k }
+            if let u = Self.address(o["cover"]), r.cover.isEmpty, !hasCover(c) { r.cover = u }
+            items[c] = r
+        }
+        guard let last = codes.last else { return }
+        if top {
+            let rest: [String]
+            if let i = order.firstIndex(of: last) { rest = order[(i + 1)...].filter { !codes.contains($0) } }
+            else { rest = order.filter { !codes.contains($0) } }
+            let left = order.filter { !codes.contains($0) && !rest.contains($0) }
+            order = codes + rest
+            left.forEach { drop($0) }
+        } else {
+            var prev: String?
+            for c in codes {
+                if order.contains(c) { prev = c; continue }
+                let at = prev.flatMap { p in order.firstIndex(of: p).map { $0 + 1 } } ?? 0
+                order.insert(c, at: min(at, order.count))
+                prev = c
+            }
+        }
+    }
+
+    private func fill(_ list: [[String: Any]], saved: Bool) {
+        for o in list {
+            guard let c = Self.code(o["code"]) else { continue }
+            var r = items[c] ?? SavedReel(code: c)
+            if let k = o["kind"] as? String, !k.isEmpty { r.kind = k }
+            if let u = Self.address(o["video"]), !hasVideo(c) { r.video = u; failed[c + ".mp4"] = nil }
+            if let u = Self.address(o["cover"]), !hasCover(c) { r.cover = u; failed[c + ".jpg"] = nil }
+            if let s = o["caption"] as? String, !s.isEmpty { r.caption = String(s.prefix(2200)) }
+            if let s = o["user"] as? String, !s.isEmpty { r.user = String(s.prefix(60)) }
+            if let n = o["w"] as? NSNumber, n.doubleValue > 0 { r.w = n.doubleValue }
+            if let n = o["h"] as? NSNumber, n.doubleValue > 0 { r.h = n.doubleValue }
+            items[c] = r
+            if saved {
+                skip.remove(c)
+                order.removeAll { $0 == c }
+                order.insert(c, at: 0)
+            }
+        }
+    }
+
+    private func drop(_ code: String) {
+        order.removeAll { $0 == code }
+        items[code] = nil
+        deleteFiles(code)
+    }
+
+    private func deleteFiles(_ code: String) {
+        try? FileManager.default.removeItem(at: videoFile(code))
+        try? FileManager.default.removeItem(at: coverFile(code))
+        pics.removeObject(forKey: code as NSString)
+    }
+
+    private func tidy() {
+        if order.count > 300 { order = Array(order.prefix(300)) }
+        let keep = Set(shown.map(\.code))
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        for n in names where n.hasSuffix(".mp4") || n.hasSuffix(".jpg") {
+            let c = String(n.dropLast(4))
+            if !keep.contains(c) && !busy.contains(n) { deleteFiles(c) }
+        }
+        if items.count > 400 {
+            let inOrder = Set(order)
+            items = items.filter { inOrder.contains($0.key) }
+        }
+        if skip.count > 300 { skip = skip.intersection(Set(order)) }
+    }
+
+    private func saveSoon() {
+        saveTask?.cancel()
+        saveTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            let i = Index(order: order, items: items.filter { order.contains($0.key) }, skip: Array(skip))
+            if let data = try? JSONEncoder().encode(i) {
+                try? data.write(to: dir.appendingPathComponent("index.json"), options: .atomic)
+            }
+        }
+    }
+
+    private func pump() {
+        let list = shown
+        for r in list where busy.count < 2 {
+            if !r.cover.isEmpty, !hasCover(r.code) { start(r.code, r.cover, video: false) }
+            if busy.count < 2, !r.video.isEmpty, !hasVideo(r.code) { start(r.code, r.video, video: true) }
+        }
+        copying = list.filter { !$0.video.isEmpty && !hasVideo($0.code) }.count
+    }
+
+    private func start(_ code: String, _ address: String, video: Bool) {
+        let key = code + (video ? ".mp4" : ".jpg")
+        if busy.contains(key) { return }
+        if let f = failed[key], Date.now.timeIntervalSince(f) < 600 { return }
+        guard let url = URL(string: address) else { return }
+        busy.insert(key)
+        let to = video ? videoFile(code) : coverFile(code), cell = cellular
+        Task.detached(priority: .utility) {
+            let status = await ReelStore.fetch(url, to: to, cellular: cell)
+            await ReelStore.shared.done(key, video: video, result: status)
+        }
+    }
+
+    private func done(_ key: String, video: Bool, result: Int) {
+        busy.remove(key)
+        let code = String(key.dropLast(4))
+        if result == 0 {
+            failed[key] = nil
+            if !video { pics.removeObject(forKey: code as NSString) }
+            if !shown.contains(where: { $0.code == code }) { deleteFiles(code) }
+        } else {
+            failed[key] = .now
+            if [403, 404, 410].contains(result), var r = items[code] {
+                if video { r.video = "" } else { r.cover = "" }
+                items[code] = r
+                saveSoon()
+            }
+        }
+        objectWillChange.send()
+        pump()
+    }
+
+    nonisolated static func fetch(_ url: URL, to: URL, cellular: Bool) async -> Int {
+        var q = URLRequest(url: url, timeoutInterval: 120)
+        q.allowsCellularAccess = cellular
+        q.allowsConstrainedNetworkAccess = false
+        do {
+            let (tmp, resp) = try await URLSession.shared.download(for: q)
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else {
+                try? FileManager.default.removeItem(at: tmp)
+                return status == 0 ? -1 : status
+            }
+            try? FileManager.default.removeItem(at: to)
+            try FileManager.default.moveItem(at: tmp, to: to)
+            return 0
+        } catch {
+            return -1
+        }
+    }
+
+    nonisolated static func code(_ v: Any?) -> String? {
+        guard let s = v as? String, s.range(of: "^[A-Za-z0-9_-]{5,40}$", options: .regularExpression) != nil else { return nil }
+        return s
+    }
+
+    nonisolated static func address(_ v: Any?) -> String? {
+        guard let s = v as? String, s.count < 4000, let u = URL(string: s), u.scheme == "https",
+              let h = u.host?.lowercased(), h.hasSuffix(".cdninstagram.com") || h.hasSuffix(".fbcdn.net") else { return nil }
+        return s
+    }
+}

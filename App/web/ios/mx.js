@@ -955,7 +955,7 @@
     put($('[data-mx="ypc"]', page), "afterend", "ytools",
       `<div class="v2-group" data-mx="ytools"><button type="button" class="v2-item" data-mxtool="">${IC.tools}<span><b>Tools</b><small>Timers, converters, compass, scanner, weather: they work without her PC</small></span>${IC.chev}</button>`
       + `<button type="button" class="v2-item" data-mxopen="widgets">${IC.grid}<span><b>Widgets</b><small>Moo stats, Pulse to-do and Moo gym, here and on your Home Screen</small></span>${IC.chev}</button>`
-      + `<button type="button" class="v2-item" data-mxopen="instasaved">${IC.saved}<span><b>Saved reels</b><small>Your saved reels and posts on Instagram</small></span>${IC.chev}</button></div>`);
+      + `<button type="button" class="v2-item" data-mxopen="reels">${IC.saved}<span><b>Saved reels</b><small>Kept on this phone: quick to open, offline too</small></span>${IC.chev}</button></div>`);
   }
   function journalPage(life) {
     if (!$(".v2-dayh", life) || $(".v2-gin, .v2-work, .v2-sum", life)) return;
