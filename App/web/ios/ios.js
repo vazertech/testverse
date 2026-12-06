@@ -129,7 +129,7 @@
     if (list.classList.contains("ios-q") !== q) list.classList.toggle("ios-q", q);
     const L = s => list.querySelectorAll(s + ":not(.ios-arch)").length;
     const rows = L("li.v2-row"), mine = L('li.v2-row[data-id^="c"]'), slack = L("li.sk-row");
-    const n = { unread: L("li.v2-row.unread"), pinned: L("li.v2-row.pinned"), momo: mine, slack, updates: rows - mine - slack,
+    const n = { unread: L("li.v2-row.unread"), pinned: L("li.v2-row.pinned"), momo: mine, slack: L("li.sk-row.unread"), updates: rows - mine - slack,
                 archived: list.querySelectorAll("li.v2-row.ios-arch").length, insta: +window.__mooInsta || 0 };
     c.querySelectorAll("button").forEach(b => {
       const on = b.dataset.f === filter, k = b.dataset.f, t = k === "all" || !n[k] ? "" : n[k] > 99 ? "99+" : String(n[k]);

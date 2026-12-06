@@ -161,52 +161,6 @@ struct PulseTopRow: View {
     }
 }
 
-struct PulseSegment: View {
-    @Binding var selection: Int
-    var unread: Int
-    @Namespace private var ns
-
-    var body: some View {
-        HStack(spacing: 0) {
-            part(0, "Chats", "bubble.left.and.bubble.right", badge: unread)
-            part(1, "Work items", "checklist", badge: 0)
-        }
-        .padding(3)
-        .background(Capsule().fill(FilterLook.off))
-    }
-
-    private func part(_ i: Int, _ title: String, _ icon: String, badge: Int) -> some View {
-        Button {
-            guard selection != i else { return }
-            UISelectionFeedbackGenerator().selectionChanged()
-            withAnimation(.snappy(duration: 0.22)) { selection = i }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: icon).font(.footnote.weight(.medium))
-                Text(title).font(FilterLook.font).lineLimit(1)
-                if badge > 0 {
-                    Text(badge > 99 ? "99+" : "\(badge)").font(.caption2.weight(.semibold)).monospacedDigit()
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Capsule().fill(Look.shared.accent.color))
-                }
-            }
-            .foregroundStyle(selection == i ? Color(.systemBackground) : Color.primary)
-            .frame(maxWidth: .infinity)
-            .frame(height: FilterLook.height)
-            .background {
-                if selection == i {
-                    Capsule().fill(Color.primary)
-                        .matchedGeometryEffect(id: "pill", in: ns)
-                }
-            }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selection == i ? .isSelected : [])
-    }
-}
-
 enum PulseFilter: String, CaseIterable, Identifiable {
     case mentioned, assigned, review, created, due, all
     var id: String { rawValue }
@@ -273,13 +227,11 @@ struct PulseView: View {
         VStack(spacing: 0) {
             header
             VStack(spacing: 0) {
-                sheetTop
                 if !store.hasKey {
                     noKey
-                } else if segment == 0 {
-                    mentionsList
                 } else {
-                    itemsList
+                    sheetTop
+                    if segment == 0 { chatsList } else { itemsList }
                 }
             }
             .onSheet()
@@ -340,11 +292,8 @@ struct PulseView: View {
 
     private var sheetTop: some View {
         VStack(alignment: .leading, spacing: 12) {
-            PulseSegment(selection: $segment, unread: inbox.unread)
-            if segment == 1 && store.hasKey {
-                search
-                chips
-            }
+            search
+            badges
         }
         .padding(.horizontal, 16)
         .padding(.top, 16)
@@ -354,7 +303,7 @@ struct PulseView: View {
     private var search: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Search keys, titles, people", text: $query)
+            TextField("Search chats, work items, people", text: $query)
                 .focused($searching)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
@@ -366,37 +315,55 @@ struct PulseView: View {
         }
         .font(.subheadline)
         .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(Capsule().fill(Color(uiColor: .tertiarySystemFill)))
+        .frame(height: 38)
+        .background(Capsule().fill(FilterLook.off))
     }
 
-    private var chips: some View {
-        let on = (groupRaw == "state" ? 0 : 1) + (project.isEmpty ? 0 : 1) + (hotOnly ? 1 : 0)
+    private var badges: some View {
+        let chatCount = chatList.count
+        let itemCount = shown.count
         return FilterRow {
-            FilterOptions(count: on) {
-                Section("Group by") {
-                    ForEach(0..<Self.groupings.count, id: \.self) { i in
-                        FilterTick(title: Self.groupings[i].1, on: groupRaw == Self.groupings[i].0) { groupRaw = Self.groupings[i].0 }
-                    }
-                }
-                Section("Project") {
-                    FilterTick(title: "All projects", on: project.isEmpty) { project = "" }
-                    ForEach(projects, id: \.self) { p in FilterTick(title: p, on: project == p) { project = p } }
-                }
-                Section {
-                    Toggle("Urgent and high only", isOn: $hotOnly)
-                    if on > 0 {
-                        Button("Reset options") {
-                            groupRaw = "state"
-                            project = ""
-                            hotOnly = false
+            PulseBadge(title: "Chats", count: chatCount, dot: inbox.unread > 0, on: segment == 0) { pick(0) }
+            PulseBadge(title: "Work items", count: itemCount, on: segment == 1) { pick(1) }
+            if segment == 1 {
+                Rectangle().fill(Paper.line).frame(width: 1, height: 18).padding(.horizontal, 2)
+                FilterMenu(title: filter.title) {
+                    ForEach(PulseFilter.allCases) { f in
+                        FilterTick(title: "\(f.title)  \(narrow(items(f)).count)", on: f == filter) {
+                            withAnimation(.snappy(duration: 0.2)) { filterRaw = f.rawValue }
                         }
                     }
                 }
+                options
             }
-            ForEach(PulseFilter.allCases) { f in
-                FilterPill(title: f.title, count: narrow(items(f)).count, on: f == filter) {
-                    withAnimation(.snappy(duration: 0.2)) { filterRaw = f.rawValue }
+        }
+    }
+
+    private func pick(_ i: Int) {
+        guard segment != i else { return }
+        withAnimation(.snappy(duration: 0.22)) { segment = i }
+    }
+
+    private var options: some View {
+        let on = (groupRaw == "state" ? 0 : 1) + (project.isEmpty ? 0 : 1) + (hotOnly ? 1 : 0)
+        return FilterOptions(count: on) {
+            Section("Group by") {
+                ForEach(0..<Self.groupings.count, id: \.self) { i in
+                    FilterTick(title: Self.groupings[i].1, on: groupRaw == Self.groupings[i].0) { groupRaw = Self.groupings[i].0 }
+                }
+            }
+            Section("Project") {
+                FilterTick(title: "All projects", on: project.isEmpty) { project = "" }
+                ForEach(projects, id: \.self) { p in FilterTick(title: p, on: project == p) { project = p } }
+            }
+            Section {
+                Toggle("Urgent and high only", isOn: $hotOnly)
+                if on > 0 {
+                    Button("Reset options") {
+                        groupRaw = "state"
+                        project = ""
+                        hotOnly = false
+                    }
                 }
             }
         }
@@ -467,121 +434,72 @@ struct PulseView: View {
         }
     }
 
-    private struct MentionGroup: Identifiable {
-        var id: String
-        var title: String
-        var icon: String
-        var tint: Color = .secondary
-        var items: [PulseMention]
-
-        var lines: [MentionLine] {
-            var out: [MentionLine] = []
-            var prev: PulseMention?
-            for m in items {
-                let first = prev.map { $0.who != m.who || abs($0.at.timeIntervalSince(m.at)) > 1800 } ?? true
-                let showKey = first || prev?.key != m.key
-                out.append(MentionLine(m: m, first: first, showKey: showKey))
-                prev = m
-            }
-            return out
-        }
+    private var chatList: [PulseChat] {
+        let all = inbox.chats()
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty ? all : all.filter { $0.matches(q) }
     }
 
-    private struct MentionLine: Identifiable {
-        var m: PulseMention
-        var first: Bool
-        var showKey: Bool
-        var id: String { m.id }
-    }
-
-    private var groups: [MentionGroup] {
-        let cal = Calendar.current
-        var unread: [PulseMention] = []
-        var today: [PulseMention] = []
-        var yesterday: [PulseMention] = []
-        var week: [PulseMention] = []
-        var older: [PulseMention] = []
-        let weekAgo = Date().addingTimeInterval(-7 * 86400)
-        for m in inbox.mentions {
-            if !inbox.read.contains(m.id) { unread.append(m) }
-            else if cal.isDateInToday(m.at) { today.append(m) }
-            else if cal.isDateInYesterday(m.at) { yesterday.append(m) }
-            else if m.at > weekAgo { week.append(m) }
-            else { older.append(m) }
-        }
-        var out: [MentionGroup] = []
-        if !unread.isEmpty { out.append(MentionGroup(id: "new", title: "New", icon: "circle.fill", tint: look.accent.color, items: unread)) }
-        if !today.isEmpty { out.append(MentionGroup(id: "today", title: "Today", icon: "sun.max", items: today)) }
-        if !yesterday.isEmpty { out.append(MentionGroup(id: "yday", title: "Yesterday", icon: "clock.arrow.circlepath", items: yesterday)) }
-        if !week.isEmpty { out.append(MentionGroup(id: "week", title: "This week", icon: "calendar", items: week)) }
-        if !older.isEmpty { out.append(MentionGroup(id: "older", title: "Earlier", icon: "archivebox", items: older)) }
-        return out
-    }
-
-    private var mentionsList: some View {
-        ScrollView {
+    private var chatsList: some View {
+        let list = chatList
+        let waiting = list.filter { !$0.replied }
+        let done = list.filter { $0.replied }
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if inbox.mentions.isEmpty {
                     empty(inbox.busy ? "Looking for your mentions…" : inbox.handle.isEmpty ? "Your mentions show here" : "No mentions yet",
                           inbox.problem.isEmpty ? "Comments and ticket notes with @\(inbox.handle.isEmpty ? "you" : inbox.handle) in them, newest first." : inbox.problem,
                           icon: "at")
+                } else if list.isEmpty {
+                    empty("No match", "No chat matches \u{201C}\(query)\u{201D}.", icon: "magnifyingglass")
                 }
-                ForEach(groups) { g in
-                    dayChip(g)
-                    ForEach(g.lines) { line in mentionRow(line) }
+                ForEach(waiting) { c in chatRow(c, last: c.id == waiting.last?.id) }
+                if !done.isEmpty {
+                    PulseSectionHeader(title: "Replied", icon: "arrowshape.turn.up.left", count: done.count)
+                        .padding(.horizontal, 16)
+                        .padding(.top, waiting.isEmpty ? 0 : 10)
+                    ForEach(done) { c in chatRow(c, last: c.id == done.last?.id) }
                 }
                 if !inbox.mentions.isEmpty { footer(inbox.problem, at: inbox.at) }
             }
+            .padding(.top, 2)
             .padding(.bottom, 8)
         }
         .scrollDismissesKeyboard(.immediately)
         .refreshable { await inbox.refresh(force: true) }
     }
 
-    private func dayChip(_ g: MentionGroup) -> some View {
-        HStack(spacing: 5) {
-            if g.id == "new" { Circle().fill(g.tint).frame(width: 6, height: 6) }
-            Text(g.title)
-            if g.id == "new" { Text("\(g.items.count)").foregroundStyle(.secondary).monospacedDigit() }
-        }
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 11)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(Color(uiColor: .tertiarySystemFill)))
-        .frame(maxWidth: .infinity)
-        .padding(.top, 16)
-        .padding(.bottom, 2)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    private func mentionRow(_ line: MentionLine) -> some View {
-        let m = line.m
-        let unread = !inbox.read.contains(m.id)
+    private func chatRow(_ c: PulseChat, last: Bool) -> some View {
+        let unread = c.unread > 0
         let readName: String = unread ? "Mark as read" : "Mark as unread"
+        let ids = c.mentions.map(\.id)
+        let newest = c.last
         let openIt = { () -> Void in
-            inbox.markRead(m.id)
-            open = PulseOpen(key: m.key, ticket: m.ticket, focus: m.id)
+            inbox.markRead(all: ids)
+            open = PulseOpen(key: newest.key, ticket: newest.ticket, focus: newest.id)
         }
-        return MentionBubble(m: m, unread: unread, replied: inbox.replied.contains(m.id), me: inbox.handle,
-                             first: line.first, showKey: line.showKey)
-            .padding(.horizontal, 16)
-            .padding(.top, line.first ? 12 : 3)
-            .contentShape(Rectangle())
-            .onTapGesture(perform: openIt)
-            .contextMenu {
-                Button { quickReply(m) } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
-                Button(action: openIt) { Label("Open the thread", systemImage: "text.bubble") }
-                Button { inbox.toggleRead(m.id) } label: {
-                    Label(readName, systemImage: unread ? "envelope.open" : "envelope.badge")
+        let flip = { () -> Void in
+            if unread { inbox.markRead(all: ids) } else { inbox.toggleRead(newest.id) }
+        }
+        return VStack(spacing: 0) {
+            PulseChatRow(chat: c, me: inbox.handle)
+                .padding(.horizontal, 16)
+                .background(Paper.page)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: openIt)
+                .contextMenu {
+                    Button { quickReply(newest) } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+                    Button(action: openIt) { Label("Open the thread", systemImage: "text.bubble") }
+                    Button(action: flip) { Label(readName, systemImage: unread ? "envelope.open" : "envelope.badge") }
+                    Button { UIPasteboard.general.string = c.key } label: { Label("Copy \(c.key)", systemImage: "doc.on.doc") }
+                    if !c.ticket, let u = PulseLook.web(c.key) { Link(destination: u) { Label("Open in Pulse", systemImage: "safari") } }
                 }
-                Button { UIPasteboard.general.string = m.key } label: { Label("Copy \(m.key)", systemImage: "doc.on.doc") }
-            }
-            .modifier(PulseDrag(right: { quickReply(m) }, left: { inbox.toggleRead(m.id) },
-                                leftIcon: unread ? "envelope.open.fill" : "envelope.badge.fill"))
-            .accessibilityAction(named: Text("Reply")) { quickReply(m) }
-            .accessibilityAction(named: Text(readName)) { inbox.toggleRead(m.id) }
+                .modifier(PulseDrag(right: { quickReply(newest) }, left: flip,
+                                    leftIcon: unread ? "envelope.open.fill" : "envelope.badge.fill"))
+                .accessibilityAction(named: Text("Reply")) { quickReply(newest) }
+                .accessibilityAction(named: Text(readName)) { flip() }
+            if !last { Divider().padding(.leading, 16 + PulseChatRow.avatar + 12) }
+        }
     }
 
     private func quickReply(_ m: PulseMention) {
@@ -742,11 +660,11 @@ struct PulseView: View {
     }
 
     private func itemRow(_ it: PulseItem, mentioned: Bool) -> some View {
-        ItemCard(item: it, mentioned: mentioned,
-                 onState: { s in
-                     if s == "done" { store.markDoneOnPulse(it.key) } else { ask = PulseStateAsk(key: it.key, state: s) }
-                 },
-                 onComment: { open = PulseOpen(key: it.key, ticket: false, focus: nil, reply: true) })
+        PulseItemRow(item: it, mentioned: mentioned, me: inbox.name,
+                     onState: { s in
+                         if s == "done" { store.markDoneOnPulse(it.key) } else { ask = PulseStateAsk(key: it.key, state: s) }
+                     },
+                     onComment: { open = PulseOpen(key: it.key, ticket: false, focus: nil, reply: true) })
             .contentShape(Rectangle())
             .onTapGesture { open = PulseOpen(key: it.key, ticket: false, focus: nil) }
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
@@ -761,7 +679,7 @@ struct PulseView: View {
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button { open = PulseOpen(key: it.key, ticket: false, focus: nil, reply: true) } label: {
-                    Label("Reply", systemImage: "arrowshape.turn.up.left.fill")
+                    Label("Comment", systemImage: "arrowshape.turn.up.left.fill")
                 }
                 .tint(look.accent.color)
             }
@@ -787,7 +705,7 @@ struct PulseView: View {
                 Button { UIPasteboard.general.string = it.key } label: { Label("Copy \(it.key)", systemImage: "doc.on.doc") }
                 if let u = PulseLook.web(it.key) { Link(destination: u) { Label("Open in Pulse", systemImage: "safari") } }
             }
-            .modifier(CardRow())
+            .modifier(LineRow())
     }
 
     private func empty(_ title: String, _ line: String, icon: String) -> some View {
@@ -820,12 +738,13 @@ struct PulseView: View {
     }
 }
 
-private struct CardRow: ViewModifier {
+private struct LineRow: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+            .listRowBackground(Paper.page)
+            .listRowSeparator(.visible)
+            .listRowSeparatorTint(Paper.line)
     }
 }
 
@@ -833,178 +752,6 @@ private struct ChipEdge: ViewModifier {
     var on: Bool
     @ViewBuilder func body(content: Content) -> some View {
         if on { content } else { content.paperChip() }
-    }
-}
-
-struct MentionBubble: View {
-    let m: PulseMention
-    let unread: Bool
-    let replied: Bool
-    let me: String
-    let first: Bool
-    let showKey: Bool
-    @ObservedObject private var look = Look.shared
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 9) {
-            if first { PulseAvatar(name: m.who, size: 30) } else { Color.clear.frame(width: 30, height: 1) }
-            VStack(alignment: .leading, spacing: 4) {
-                if first {
-                    HStack(spacing: 6) {
-                        Text(m.who).font(.caption.weight(.semibold)).foregroundStyle(PulseLook.color(m.who)).lineLimit(1)
-                        Text(PulseInboxText.ago(m.at)).font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-                VStack(alignment: .leading, spacing: 5) {
-                    if showKey {
-                        HStack(spacing: 6) {
-                            PulseKeyChip(key: m.key, ticket: m.ticket)
-                            Text(m.title.isEmpty ? (m.ticket ? "Ticket" : "Work item") : m.title)
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                    let words = PulseInboxText.snippet(m.text, photo: false)
-                    if !words.isEmpty {
-                        Text(PulseInboxText.styled(words, me: me, accent: look.accent.color))
-                            .font(.subheadline)
-                            .foregroundStyle(.primary)
-                            .lineLimit(8)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    let pics = PulseInboxText.pictures(m.text)
-                    if !pics.isEmpty { PulsePictureStack(ids: pics, width: 210) }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(unread ? look.accent.color.opacity(0.11) : Color(uiColor: .secondarySystemBackground)))
-                .overlay(alignment: .topTrailing) {
-                    if unread {
-                        Circle().fill(look.accent.color).frame(width: 8, height: 8).offset(x: 3, y: -3)
-                    }
-                }
-                if replied || m.ticket {
-                    HStack(spacing: 10) {
-                        if replied { Label("Replied", systemImage: "arrowshape.turn.up.left.fill") }
-                        if m.ticket { Label("Internal note", systemImage: "lock.fill") }
-                    }
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 4)
-                }
-            }
-            Spacer(minLength: 40)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(m.who), \(m.key): \(PulseInboxText.snippet(m.text))\(unread ? ", unread" : "")\(replied ? ", replied" : "")")
-    }
-}
-
-struct ItemCard: View {
-    let item: PulseItem
-    let mentioned: Bool
-    var onState: ((String) -> Void)?
-    var onComment: (() -> Void)?
-    @ObservedObject private var look = Look.shared
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 11) {
-            Image(systemName: PulseLook.stateIcon(item.state))
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(PulseLook.stateColor(item.state))
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(PulseLook.stateColor(item.state).opacity(0.12)))
-                .accessibilityLabel(PulseLook.stateName(item.state))
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    PulseKeyChip(key: item.key)
-                    if mentioned {
-                        Image(systemName: "at").font(.caption2.weight(.semibold)).foregroundStyle(look.accent.color)
-                            .accessibilityLabel("You're mentioned")
-                    }
-                    Spacer(minLength: 4)
-                    if !item.priority.isEmpty && item.priority != "none" {
-                        PulseLook.prioIcon(item.priority)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(PulseLook.prioColor(item.priority))
-                            .accessibilityLabel(PulseLook.prioName(item.priority))
-                    }
-                }
-                Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
-                    if !item.due.isEmpty { due }
-                    if !item.who.isEmpty {
-                        Label(item.who, systemImage: "person").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    if item.state.isEmpty {
-                        Text("Not in the open list").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                if onState != nil || onComment != nil { actions }
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .paperCard(18)
-        .accessibilityElement(children: onState == nil && onComment == nil ? .combine : .contain)
-    }
-
-    private var actions: some View {
-        HStack(spacing: 8) {
-            if let onState, !item.state.isEmpty {
-                Menu {
-                    ForEach(["in_progress", "in_review"], id: \.self) { s in
-                        Button { onState(s) } label: {
-                            if s == item.state {
-                                Label(PulseLook.stateName(s), systemImage: "checkmark")
-                            } else {
-                                Label(PulseLook.stateName(s), systemImage: PulseLook.stateIcon(s))
-                            }
-                        }
-                        .disabled(s == item.state)
-                    }
-                    if PulseStore.canMarkDoneOnPulse(item.key, state: item.state) {
-                        Divider()
-                        Button { onState("done") } label: { Label("Mark as done on Pulse", systemImage: "checkmark.circle") }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: PulseLook.stateIcon(item.state))
-                        Text(PulseLook.stateName(item.state))
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-                    }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(PulseLook.stateColor(item.state))
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(Capsule().fill(PulseLook.stateColor(item.state).opacity(0.12)))
-                }
-                .accessibilityLabel("Status: \(PulseLook.stateName(item.state)). Change")
-            }
-            if let onComment {
-                Button(action: onComment) {
-                    Label("Comment", systemImage: "bubble.left")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Capsule().fill(Color(uiColor: .tertiarySystemFill)))
-                }
-                .buttonStyle(.borderless)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.top, 4)
-    }
-
-    private var due: some View {
-        let today = Board.dayF.string(from: Date())
-        let late = item.due < today
-        let now = item.due == today
-        let tint = late ? PulseLook.prioColor("urgent") : now ? PulseLook.prioColor("high") : Color.secondary
-        let day = Board.dayF.date(from: item.due).map { $0.formatted(.dateTime.day().month(.abbreviated)) } ?? item.due
-        return Label(late ? "Overdue · \(day)" : now ? "Due today" : "Due \(day)", systemImage: late ? "exclamationmark.circle" : "calendar")
-            .font(.caption.weight(late || now ? .semibold : .regular))
-            .foregroundStyle(tint)
     }
 }
 

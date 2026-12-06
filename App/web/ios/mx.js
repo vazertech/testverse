@@ -11,6 +11,23 @@
     post({ vibrate: 8 });
     post({ open: b.dataset.act === "gym" ? "gym" : "gymstart" });
   }, true);
+  const CARD_CHATS = new Map([["pulse", "pulsechat"], ["gmail", "gmailchat"]]);
+  const cardChat = e => {
+    if (!inApp() || e.defaultPrevented || !e.target.closest || e.target.closest(".ios-swact, .ios-swpin")) return "";
+    const li = e.target.closest("#chatList li.chat-li[data-id]");
+    return (li && CARD_CHATS.get(li.dataset.id)) || "";
+  };
+  const openCardChat = (e, to) => {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    post({ vibrate: 8 });
+    post({ open: to });
+  };
+  document.addEventListener("click", e => { const to = cardChat(e); if (to) openCardChat(e, to); }, true);
+  document.addEventListener("keydown", e => {
+    const to = (e.key === "Enter" || e.key === " ") && cardChat(e);
+    if (to) openCardChat(e, to);
+  }, true);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const get = u => fetch(u, { credentials: "same-origin" }).then(r => (r.ok ? r.json() : Promise.reject(r.status)));

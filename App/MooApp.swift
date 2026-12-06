@@ -244,6 +244,8 @@ struct Root: View {
         .sheet(isPresented: cover("deadlines")) { DeadlinesView().presentationDragIndicator(.visible) }
         .fullScreenCover(isPresented: cover("video")) { VideoCall() }
         .fullScreenCover(isPresented: covers(["gymstart", "gymlive"])) { GymCover() }
+        .fullScreenCover(isPresented: cover("pulsechat")) { PulseChatView() }
+        .fullScreenCover(isPresented: cover("gmailchat")) { GmailChatView() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
         .onChange(of: phase) { _, p in
@@ -376,6 +378,9 @@ enum MooRoute {
             link.tab = "deadlines"
         case "here":
             link.tab = "here"
+        case "pulsechat", "gmailchat":
+            guard key == "pulsechat" || link.paired else { return }
+            link.tab = key
         case "body", "goal":
             guard link.paired else { return }
             link.tab = key
