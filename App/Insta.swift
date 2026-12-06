@@ -15,6 +15,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     private var hopping = false
     private var allowOnce = ""
     private var storyOf = ""
+    private var storyFromList = false
     @Published private(set) var shared = false
     @Published var top: CGFloat = 0
     @Published var menu = false
@@ -155,9 +156,13 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             place(p, shared: false)
         case .other:
             lastPath = p
-        case .shared where was.hasPrefix("/direct/t/") || InstaPage.sharedPath(was) || InstaPage.savedPath(was) || letIn(p):
+        case .shared where was.hasPrefix("/direct/t/") || InstaPage.sharedPath(was) || InstaPage.savedPath(was) || letIn(p) || (InstaPage.storyPath(p) && InstaPage.isList(was)):
             lastPath = p; lastSignIn = false
             if p == allowOnce { allowOnce = "" }
+            if InstaPage.storyPath(p), storyOf.isEmpty, InstaPage.isList(was) {
+                storyOf = InstaPage.storyUser(p)
+                storyFromList = true
+            }
             place(p, shared: true)
         case .saved:
             lastPath = p; lastSignIn = false
@@ -198,11 +203,12 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     private func endStory() {
         storyOf = ""
+        storyFromList = false
         if allowOnce.hasPrefix("/stories/") { allowOnce = "" }
     }
 
     private func lastChat(_ w: WKWebView) -> WKBackForwardListItem? {
-        w.backForwardList.backList.last { InstaPage.kind($0.url) == .chats }
+        w.backForwardList.backList.last { InstaPage.kind($0.url) == .chats && (!storyFromList || InstaPage.top($0.url.path)) }
     }
 
     private func place(_ p: String, shared s: Bool) {
@@ -287,11 +293,12 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         web?.load(Self.english(u))
     }
 
-    func openStory(_ user: String) {
+    func openStory(_ user: String, fromList: Bool = false) {
         let name = user.lowercased()
         guard name.range(of: "^[a-z0-9._]{1,30}$", options: .regularExpression) != nil,
               let u = URL(string: "https://www.instagram.com/stories/\(name)/") else { return }
         storyOf = name
+        storyFromList = fromList
         allowOnce = u.path
         web?.load(Self.english(u))
     }
@@ -331,7 +338,8 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             decisionHandler(.allow)
         case .shared:
             let from = w.url?.path ?? ""
-            decisionHandler(from.hasPrefix("/direct/t/") || InstaPage.savedPath(from) || InstaPage.sharedPath(from) || letIn(url.path) ? .allow : .cancel)
+            decisionHandler(from.hasPrefix("/direct/t/") || InstaPage.savedPath(from) || InstaPage.sharedPath(from) || letIn(url.path)
+                            || (InstaPage.storyPath(url.path) && InstaPage.isList(from)) ? .allow : .cancel)
         case .saved:
             decisionHandler(.allow)
         case .home:
@@ -413,7 +421,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             TabState.shared.web?.evaluateJavaScript("window.iosChipStep && window.iosChipStep(\(n.intValue > 0 ? 1 : -1))", completionHandler: nil)
         }
         if d["back"] != nil { back() }
-        if let s = d["story"] as? String { openStory(s) }
+        if let s = d["story"] as? String { openStory(s, fromList: d["list"] != nil) }
         if let r = d["reels"] as? [String: Any] { ReelStore.shared.took(r) }
         if let g = d["reelGone"] as? String { ReelStore.shared.gone(g) }
         if let h = d["hop"] as? Bool {
@@ -479,6 +487,13 @@ enum InstaPage {
     }
 
     static func storyPath(_ path: String) -> Bool { path.hasPrefix("/stories/") }
+
+    static func storyUser(_ path: String) -> String {
+        let seg = path.split(separator: "/").map(String.init)
+        return seg.count >= 2 && seg[0] == "stories" ? seg[1].lowercased() : ""
+    }
+
+    static func isList(_ path: String) -> Bool { path == "/direct" || path == "/direct/" || path.hasPrefix("/direct/inbox") }
 
     static func sharedPath(_ path: String) -> Bool {
         let seg = path.split(separator: "/").map(String.init)

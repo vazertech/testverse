@@ -50,6 +50,12 @@ html[data-moo-page="chat"] [data-moo-acts]:not([data-moo-acts-on]) { opacity: 0 
 html[data-moo-page="chat"] [data-moo-acts-on] { opacity: 1 !important; }
 html[data-moo-page="chat"] body { -webkit-touch-callout: none; }
 html[data-moo-page="chat"] body :not(input, textarea, [contenteditable], [contenteditable] *) { -webkit-user-select: none; user-select: none; }
+html[data-moo-page="list"], html[data-moo-page="list"] .__fb-light-mode { --ig-highlight-background: 255, 255, 255 !important;
+  --hover-overlay: transparent !important; --press-overlay: transparent !important; }
+html[data-moo-page="list"] body { -webkit-touch-callout: none; }
+html[data-moo-page="list"] body :not(input, textarea, [contenteditable], [contenteditable] *) { -webkit-user-select: none; user-select: none; }
+html[data-moo-page="list"] [role=navigation] :is([role=button], a[href^="/direct/t/"]):is(:hover, :active, :focus, :focus-visible) {
+  background-color: transparent !important; outline: none !important; }
 html[data-moo-quiet] [role=dialog] { opacity: 0 !important; }
 .moo-heart { position: fixed; z-index: 2147483647; pointer-events: none; font-size: 54px; line-height: 1; translate: -50% -50%;
   animation: moo-heart 420ms cubic-bezier(.2, .9, .3, 1.2) forwards; }
@@ -123,7 +129,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       try {
         const x = new URL(u, location.href);
         if (!ig(x.hostname)) return 0;
-        if (/\/seen\/?$/i.test(x.pathname)) return 1;
+        if (/\/seen\/?$/i.test(x.pathname)) return /\/(stories|reels?|media|feed\/reels_media)\//i.test(x.pathname) ? 3 : 1;
         return /^\/(api\/graphql|graphql\/query)\/?$/.test(x.pathname) ? 2 : 0;
       } catch (e) { return 0; }
     };
@@ -136,7 +142,13 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       } catch (e) { /* none */ }
       return "";
     };
-    const seen = (k, body, name) => onStory() && (k === 1 || (k === 2 && (SEEN.test(text(body)) || /seen/i.test(name || ""))));
+    const STORY = /viewSeenAt|reel_?seen|fb_api_req_friendly_name=[^&]*(stor|reel)[^&]*seen[^&]*mutation/i;
+    const STORYNAME = /(stor|reel)\w*seen\w*mutation|seen\w*(stor|reel)\w*mutation/i;
+    const seen = (k, body, name) => {
+      if (k === 3) return true;
+      if (k === 2 && (STORY.test(text(body)) || STORYNAME.test(name || ""))) return true;
+      return onStory() && (k === 1 || (k === 2 && (SEEN.test(text(body)) || /seen/i.test(name || ""))));
+    };
     const fake = (x, u) => {
       const def = (n, v) => { try { Object.defineProperty(x, n, { configurable: true, get: () => v }); } catch (e) { /* kept */ } };
       let url = ""; try { url = new URL(u, location.href).href; } catch (e) { /* none */ }
@@ -180,6 +192,97 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       return beacon.apply(this, arguments);
     };
   }
+
+  const NOT_PEOPLE = new Set(["direct", "explore", "reels", "reel", "p", "tv", "stories", "accounts", "about", "legal",
+    "developer", "web", "emails", "challenge", "privacy", "your_activity", "settings", "notifications", "session", "oauth",
+    "api", "graphql", "ajax", "static", "directory", "topics", "locations", "music", "audio", "create", "lite", "help", "terms"]);
+  const personOf = a => {
+    let u;
+    try { u = new URL(a.getAttribute("href"), location.href); } catch (e) { return ""; }
+    if (!/(^|\.)instagram\.com$/.test(u.hostname)) return "";
+    const m = /^\/([A-Za-z0-9._]{1,30})\/?$/.exec(u.pathname);
+    return m && !NOT_PEOPLE.has(m[1].toLowerCase()) ? m[1] : "";
+  };
+  const WK = "moo.insta.who";
+  let whoMap = null, whoSave = 0, learnedAt = 0;
+  const picKey = s => { try { return (new URL(s, location.href).pathname.split("/").pop() || "").toLowerCase(); } catch (e) { return ""; } };
+  const whoAll = () => {
+    if (!whoMap) { try { whoMap = JSON.parse(localStorage.getItem(WK) || "{}") || {}; } catch (e) { whoMap = {}; } }
+    return whoMap;
+  };
+  const learn = (src, who) => {
+    const k = picKey(src);
+    if (k.length < 8 || !/^[A-Za-z0-9._]{1,30}$/.test(who || "")) return;
+    const m = whoAll();
+    if (m[k] === who) return;
+    delete m[k];
+    m[k] = who;
+    const ks = Object.keys(m);
+    for (let i = 0; i < ks.length - 800; i++) delete m[ks[i]];
+    clearTimeout(whoSave);
+    whoSave = setTimeout(() => { try { localStorage.setItem(WK, JSON.stringify(m)); } catch (e) { /* full */ } }, 800);
+  };
+  const whoOf = src => whoAll()[picKey(src)] || "";
+  const learnTop = () => {
+    if (Date.now() - learnedAt < 1500) return;
+    learnedAt = Date.now();
+    for (const a of document.querySelectorAll("a[href]")) {
+      const r = a.getBoundingClientRect();
+      if (r.width === 0 || r.top > 160 || r.bottom < 0) continue;
+      const who = personOf(a), i = who && a.querySelector("img");
+      if (i && (i.currentSrc || i.src)) learn(i.currentSrc || i.src, who);
+    }
+  };
+  const walk = (o, d) => {
+    if (!o || typeof o !== "object" || d > 30) return;
+    if (Array.isArray(o)) { for (const x of o) walk(x, d + 1); return; }
+    const p = o.profile_pic_url || o.profile_pic_url_hd || o.profilePicUrl || o.profile_picture_url;
+    if (typeof o.username === "string" && typeof p === "string") learn(p, o.username);
+    for (const k in o) { const v = o[k]; if (v && typeof v === "object") walk(v, d + 1); }
+  };
+  const takeIn = s => {
+    if (typeof s !== "string" || s.length > 4e6 || s.indexOf('"username"') < 0) return;
+    s = s.replace(/^for \(;;\);/, "");
+    try { walk(JSON.parse(s), 0); return; } catch (e) { /* line by line */ }
+    for (const l of s.split("\n")) if (l.indexOf('"username"') >= 0) { try { walk(JSON.parse(l), 0); } catch (e) { /* not JSON */ } }
+  };
+  if (!quiet()) {
+    const ours = u => {
+      try {
+        const x = new URL(u, location.href);
+        return /(^|\.)instagram\.com$/.test(x.hostname) && /^\/(api\/graphql|graphql\/query|api\/v1\/)/.test(x.pathname);
+      } catch (e) { return false; }
+    };
+    const X = XMLHttpRequest.prototype, open = X.open;
+    X.open = function (m, u) {
+      if (chats(location.pathname) && ours(u)) this.addEventListener("load", function () {
+        try {
+          if (this.responseType === "" || this.responseType === "text") takeIn(this.responseText);
+          else if (this.responseType === "json") walk(this.response, 0);
+        } catch (e) { /* as it was */ }
+      });
+      return open.apply(this, arguments);
+    };
+    const f = window.fetch;
+    if (f) window.fetch = function (input) {
+      const p = f.apply(this, arguments);
+      try {
+        const u = typeof input === "string" ? input : input && (input.url || input.href);
+        if (u && chats(location.pathname) && ours(u)) p.then(r => { if (r && r.ok) r.clone().text().then(takeIn, () => {}); }, () => {});
+      } catch (e) { /* as it was */ }
+      return p;
+    };
+  }
+  const listWho = (t, e) => {
+    const row = t.closest("[role=navigation] [role=button], [role=navigation] a[href^='/direct/t/']");
+    if (!row) return "";
+    const pics = [...row.querySelectorAll("img")].filter(i => { const r = i.getBoundingClientRect(); return r.width >= 24 && r.left < 110; });
+    if (pics.length !== 1) return "";
+    const r = pics[0].getBoundingClientRect();
+    if (e.clientX < r.left - 6 || e.clientX > r.right + 6 || e.clientY < r.top - 6 || e.clientY > r.bottom + 6) return "";
+    const m = /^([A-Za-z0-9._]{1,30})'s profile picture$/.exec(pics[0].alt || "");
+    return m ? m[1] : whoOf(pics[0].currentSrc || pics[0].src);
+  };
 
   const told = new Set();
   const tell = s => {
@@ -689,6 +792,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     }
     if (k === "chat") {
       document.querySelectorAll("[role=group]").forEach(g => { if (!g.hasAttribute("data-moo-acts") && isActs(g)) g.setAttribute("data-moo-acts", ""); });
+      learnTop();
     }
     if (k === "one") {
       const b = [...document.querySelectorAll('svg[aria-label="Back"]')].find(x => { const r = x.getBoundingClientRect(); return r.width > 0 && r.top < 80; });
@@ -717,16 +821,6 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     return { k: "no", p: u.pathname };
   };
   const stop = e => { e.preventDefault(); e.stopImmediatePropagation(); };
-  const NOT_PEOPLE = new Set(["direct", "explore", "reels", "reel", "p", "tv", "stories", "accounts", "about", "legal",
-    "developer", "web", "emails", "challenge", "privacy", "your_activity", "settings", "notifications", "session", "oauth",
-    "api", "graphql", "ajax", "static", "directory", "topics", "locations", "music", "audio", "create", "lite", "help", "terms"]);
-  const personOf = a => {
-    let u;
-    try { u = new URL(a.getAttribute("href"), location.href); } catch (e) { return ""; }
-    if (!/(^|\.)instagram\.com$/.test(u.hostname)) return "";
-    const m = /^\/([A-Za-z0-9._]{1,30})\/?$/.exec(u.pathname);
-    return m && !NOT_PEOPLE.has(m[1].toLowerCase()) ? m[1] : "";
-  };
   const onPicture = (a, e) => [...a.querySelectorAll("img")].some(i => {
     const r = i.getBoundingClientRect();
     return r.width > 0 && e.clientX >= r.left - 6 && e.clientX <= r.right + 6 && e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6;
@@ -737,6 +831,10 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     noted();
     const t = e.target;
     const a = t && t.closest ? t.closest("a[href]") : null;
+    if (document.documentElement.dataset.mooPage === "list" && t && t.closest) {
+      const who = listWho(t, e);
+      if (who) { stop(e); post({ story: who, list: true }); return; }
+    }
     if (!a) return;
     const who = inChat() ? personOf(a) : "";
     if (who && (onPicture(a, e) || a.getBoundingClientRect().top >= 100)) { stop(e); post({ story: who }); return; }
