@@ -102,7 +102,7 @@ struct PulseChatRow: View {
         out.foregroundColor = PulseProjectAvatar.tint(chat.key, ticket: chat.ticket)
         out.font = Font.footnote.weight(.semibold)
         out += AttributedString("  ")
-        var who = AttributedString(PulseChatRow.first(chat.last.who) + ": ")
+        var who = AttributedString((chat.last.reply == true ? "\u{21B3} " : "") + PulseChatRow.first(chat.last.who) + ": ")
         who.foregroundColor = Color.primary
         out += who
         let words = PulseInboxText.snippet(chat.last.text).replacingOccurrences(of: "\n", with: " ")
@@ -129,7 +129,7 @@ struct PulseChatRow: View {
         let n: String = chat.count == 1 ? "1 mention" : "\(chat.count) mentions"
         let words: String = PulseInboxText.snippet(chat.last.text)
         let when: String = PulseInboxText.ago(chat.last.at)
-        var s = "\(name), \(chat.key). \(chat.last.who): \(words). \(n), \(when)"
+        var s = "\(name), \(chat.key). \(chat.last.who)\(chat.last.reply == true ? " replied" : ""): \(words). \(n), \(when)"
         if chat.unread > 0 { s += ", unread" }
         if chat.replied { s += ", replied" }
         return s

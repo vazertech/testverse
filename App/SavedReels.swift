@@ -1,3 +1,4 @@
+import Combine
 import AVFoundation
 import SwiftUI
 import UIKit
@@ -54,7 +55,7 @@ struct SavedReelsView: View {
                 ForEach(store.shown) { r in tile(r) }
             }
             if store.shown.contains(where: { !store.hasVideo($0.code) }) {
-                Text("A reel comes onto the phone once you've watched it in Saved on Instagram.")
+                Text("Tap a reel to play it from Instagram. Download keeps it on this phone, offline too.")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -185,15 +186,19 @@ struct ReelPage: View {
     @State private var looper: AVPlayerLooper?
     @State private var paused = false
     @State private var open = false
+    @State private var live = false
+    @State private var gone = false
+    @State private var watcher: AnyCancellable?
 
     var body: some View {
         let have = store.hasVideo(reel.code)
         ZStack(alignment: .bottomLeading) {
             Color.black
+            if let i = store.picture(reel.code) {
+                Image(uiImage: i).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
             if let p = player {
                 ReelVideoLayer(player: p)
-            } else if let i = store.picture(reel.code) {
-                Image(uiImage: i).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             words
         }
@@ -204,18 +209,30 @@ struct ReelPage: View {
                     .foregroundStyle(.white.opacity(0.85))
                     .shadow(color: .black.opacity(0.4), radius: 6)
                     .allowsHitTesting(false)
-            } else if !have && reel.kind != "post" {
-                Text(reel.video.isEmpty ? "Not on this phone yet: open Saved on Instagram to copy it" : "Copying to this phone…")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(Capsule().fill(Color.black.opacity(0.6)))
-                    .padding(.horizontal, 40)
-                    .allowsHitTesting(false)
+            } else if !have && reel.kind != "post" && (gone || reel.video.isEmpty) {
+                VStack(spacing: 10) {
+                    Text("Not on this phone yet")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Button { SavedReelsView.leave(then: "instareel/" + reel.code) } label: {
+                        Text("Play on Instagram")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 16).padding(.vertical, 9)
+                            .background(Capsule().fill(Color.white))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 18).padding(.vertical, 14)
+                .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.black.opacity(0.6)))
             }
         }
-        .overlay(alignment: .bottomTrailing) { more }
+        .overlay(alignment: .bottomTrailing) {
+            VStack(spacing: 4) {
+                download
+                more
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture { toggle() }
         .onAppear { sync() }
@@ -243,6 +260,31 @@ struct ReelPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    @ViewBuilder private var download: some View {
+        if !store.hasVideo(reel.code) && reel.kind != "post" && !reel.video.isEmpty && !gone {
+            if store.queued(reel.code) {
+                ProgressView()
+                    .tint(.white)
+                    .frame(width: 44, height: 44)
+                    .padding(.trailing, 8)
+                    .accessibilityLabel("Downloading")
+            } else {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    store.keep(reel.code)
+                } label: {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.55), radius: 3)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Download to this phone")
+                .padding(.trailing, 8)
+            }
+        }
+    }
+
     private var more: some View {
         Menu {
             Button { SavedReelsView.leave(then: "instareel/" + reel.code) } label: {
@@ -264,22 +306,47 @@ struct ReelPage: View {
     }
 
     private func sync() {
-        guard active, store.hasVideo(reel.code) else { return stop() }
+        guard active else { return stop() }
+        if live && store.hasVideo(reel.code) { stop() }
         if player == nil {
+            let item: AVPlayerItem
+            if store.hasVideo(reel.code) {
+                item = AVPlayerItem(url: store.videoFile(reel.code))
+                live = false
+            } else if !gone, reel.kind != "post", let u = store.stream(reel.code) {
+                item = AVPlayerItem(asset: AVURLAsset(url: u, options: ["AVURLAssetHTTPHeaderFieldsKey": ReelStore.headers]))
+                live = true
+            } else {
+                return
+            }
             let q = AVQueuePlayer()
-            looper = AVPlayerLooper(player: q, templateItem: AVPlayerItem(url: store.videoFile(reel.code)))
+            let l = AVPlayerLooper(player: q, templateItem: item)
+            looper = l
             q.isMuted = !sound
             player = q
+            if live {
+                let code = reel.code
+                watcher = l.publisher(for: \.status).receive(on: DispatchQueue.main).sink { s in
+                    guard s == .failed else { return }
+                    Task { @MainActor in
+                        gone = true
+                        stop()
+                        store.expired(code)
+                    }
+                }
+            }
         }
         paused = false
         player?.play()
     }
 
     private func stop() {
+        watcher = nil
         player?.pause()
         looper = nil
         player = nil
         paused = false
+        live = false
     }
 
     private func toggle() {
@@ -298,7 +365,7 @@ struct ReelVideoLayer: UIViewRepresentable {
 
     func makeUIView(context: Context) -> Box {
         let v = Box()
-        v.backgroundColor = .black
+        v.backgroundColor = .clear
         v.video.videoGravity = .resizeAspectFill
         v.video.player = player
         return v

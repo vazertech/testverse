@@ -382,7 +382,9 @@ enum MooRoute {
             guard link.paired else { return }
             GymStart.openGymPage()
         case "deadlines":
-            Deadlines.shared.startNew = parts.count > 1 && parts[1] == "new"
+            let sub = parts.count > 1 ? parts[1] : ""
+            Deadlines.shared.startNew = sub == "new"
+            if !sub.isEmpty && sub != "new" { Deadlines.shared.openId = sub }
             link.tab = "deadlines"
         case "here":
             link.tab = "here"

@@ -603,7 +603,9 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       const vs = Array.isArray(j.video_versions) && j.video_versions.length ? j.video_versions : null;
       const is = (j.image_versions2 && j.image_versions2.candidates) || (kids[0] && kids[0].image_versions2 && kids[0].image_versions2.candidates);
       const v = vs ? pickW(vs, 720) : null, c = pickW(is, 480), m = reelMeta.get(j.code) || { code: j.code };
-      if (vs) m.kind = "reel"; else if (!m.kind) m.kind = "post";
+      const mt = j.media_type;
+      if (vs || mt === 2 || j.product_type === "clips" || j.is_video === true) m.kind = "reel";
+      else if (!m.kind && (mt === 1 || mt === 8 || kids.length)) m.kind = "post";
       if (v) { m.video = v.url; m.w = v.width || 0; m.h = v.height || 0; }
       if (c) m.cover = c.url;
       const cap = j.caption && typeof j.caption.text === "string" ? j.caption.text : "";

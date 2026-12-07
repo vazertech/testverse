@@ -113,7 +113,8 @@ enum SlackAPI {
 
     private static let reads: Set<String> = ["auth.test", "users.list", "users.conversations", "conversations.info",
                                              "conversations.history", "conversations.replies",
-                                             "users.info", "conversations.members", "chat.getPermalink"]
+                                             "users.info", "conversations.members", "chat.getPermalink",
+                                             "search.messages"]
     private static let writes: Set<String> = ["chat.postMessage", "reactions.add", "reactions.remove",
                                               "conversations.mark", "auth.revoke", "apps.connections.open",
                                               "chat.update", "chat.delete", "conversations.open",

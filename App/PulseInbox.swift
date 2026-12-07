@@ -16,6 +16,7 @@ final class PulseInbox: ObservableObject {
     @Published private(set) var problem = ""
     @Published private(set) var at: Date?
     @Published private(set) var lastMine: [String: Date] = [:]
+    private var checked: Set<String> = []
 
     private var since: [String: Date] = [:]
     private var titles: [String: String] = [:]
@@ -60,7 +61,8 @@ final class PulseInbox: ObservableObject {
         let keys = Set(keep.map { $0.key.uppercased() })
         let k = Kept(mentions: keep, read: read.filter { ids.contains($0) }.sorted(), replied: replied.filter { ids.contains($0) }.sorted(),
                      handle: handle, name: name, created: created, since: since, titles: titles, ticketTurn: ticketTurn,
-                     lastMine: lastMine.filter { keys.contains($0.key) })
+                     lastMine: lastMine.filter { keys.contains($0.key) }.merging(
+                        lastMine.sorted { $0.value > $1.value }.prefix(200).map { ($0.key, $0.value) }, uniquingKeysWith: { a, _ in a }))
         UserDefaults.standard.set(try? JSONEncoder().encode(k), forKey: "pulse.inbox")
         TabState.shared.tellPulse()
         let newest = mentions.first { !read.contains($0.id) }
@@ -153,6 +155,7 @@ final class PulseInbox: ObservableObject {
             let was = answeredIds()
             var fresh: [PulseMention] = []
             var spoke: [(key: String, at: Date)] = []
+            var others: [(key: String, who: String, at: Date)] = []
             var failed = 0
             for (p, text) in got {
                 guard let text else {
@@ -171,8 +174,12 @@ final class PulseInbox: ObservableObject {
                         spoke.append((key: e.key, at: e.at))
                         continue
                     }
-                    guard e.kind.contains("comment"), !e.kind.hasPrefix("pr."), e.who != name,
-                          PulseInboxText.names(e.body, handle) else { continue }
+                    guard e.kind.contains("comment"), !e.kind.hasPrefix("pr."), e.who != name else { continue }
+                    guard PulseInboxText.names(e.body, handle) else {
+                        let id = PulseInboxText.mid(e.key, e.at, e.who)
+                        if !checked.contains(id) { others.append((key: e.key, who: e.who, at: e.at)) }
+                        continue
+                    }
                     fresh.append(PulseMention(id: PulseInboxText.mid(e.key, e.at, e.who), key: e.key, title: titles[e.key] ?? "",
                                               who: e.who, text: e.body, at: e.at))
                 }
@@ -187,10 +194,27 @@ final class PulseInbox: ObservableObject {
                 }
             }.map { $0.key }
             settle(was)
+            let firstLook = UserDefaults.standard.object(forKey: "moo.pulse.told") == nil
             tell(fresh)
             await scanTickets()
-            await fillThreads(fresh.map(\.key) + unsure)
+            let maybe = others.filter { lastMine[$0.key.uppercased()] != nil }
+            for o in others { checked.insert(PulseInboxText.mid(o.key, o.at, o.who)) }
+            if checked.count > 400 { checked.removeAll() }
+            await fillThreads(fresh.map(\.key) + unsure + maybe.map(\.key))
             settle(was)
+            if !firstLook {
+                let backs = maybe.compactMap { o in
+                    mentions.first { $0.reply == true && $0.key.uppercased() == o.key.uppercased() && $0.who == o.who
+                        && PulseInbox.minute($0.at) == PulseInbox.minute(o.at) }
+                }
+                tell(backs)
+            }
+            if !UserDefaults.standard.bool(forKey: "pulse.replies072") {
+                UserDefaults.standard.set(true, forKey: "pulse.replies072")
+                let recent = lastMine.filter { !$0.key.hasPrefix("TK-") && Date().timeIntervalSince($0.value) < 14 * 86400 }
+                    .sorted { $0.value > $1.value }.prefix(8).map(\.key)
+                for k in recent { _ = try? await thread(k, ticket: false, force: true) }
+            }
             at = Date()
             problem = failed > 0 && failed == keys.count ? "Couldn't read Pulse just now" : ""
         } catch {
@@ -210,7 +234,7 @@ final class PulseInbox: ObservableObject {
         guard !first, !new.isEmpty else { return }
         let c = UNMutableNotificationContent()
         if new.count == 1, let m = new.first {
-            c.title = m.who + " · " + m.key
+            c.title = m.who + (m.reply == true ? " replied" : "") + " · " + m.key
             c.body = PulseInboxText.snippet(m.text)
         } else {
             c.title = "Pulse"
@@ -250,6 +274,7 @@ final class PulseInbox: ObservableObject {
             if var old = byId[m.id] {
                 if m.text.count > old.text.count { old.text = m.text }
                 if !m.title.isEmpty { old.title = m.title }
+                if m.reply == true { old.reply = true }
                 byId[m.id] = old
             } else {
                 byId[m.id] = m
@@ -298,16 +323,24 @@ final class PulseInbox: ObservableObject {
         threads[t.key] = t
         if !t.title.isEmpty { titles[t.key] = t.title }
         if name.isEmpty, let mine = t.notes.first(where: \.mine) { name = mine.who }
+        let me = name
+        func isMine(_ n: PulseNote) -> Bool { n.mine || (!me.isEmpty && n.who == me) }
+        func answersMe(_ i: Int) -> Bool {
+            let n = t.notes[i]
+            guard n.reply, !isMine(n), let j = t.notes[..<i].lastIndex(where: { $0.who != n.who }) else { return false }
+            return isMine(t.notes[j])
+        }
+        func forMe(_ i: Int) -> Bool { PulseInboxText.names(t.notes[i].text, handle) || answersMe(i) }
         var found: [PulseMention] = []
-        for n in t.notes where !n.mine && n.who != name && PulseInboxText.names(n.text, handle) {
-            found.append(PulseMention(id: n.mid, key: t.key, title: t.title, who: n.who, text: n.text, at: n.at ?? Date(), ticket: t.ticket))
+        for (i, n) in t.notes.enumerated() where !isMine(n) && forMe(i) {
+            let back = !PulseInboxText.names(n.text, handle)
+            found.append(PulseMention(id: n.mid, key: t.key, title: t.title, who: n.who, text: n.text, at: n.at ?? Date(), ticket: t.ticket,
+                                      reply: back ? true : nil))
         }
         merge(found)
         if seen { for m in found where !known.contains(m.id) { read.insert(m.id) } }
-        let me = name
-        func isMine(_ n: PulseNote) -> Bool { n.mine || (!me.isEmpty && n.who == me) }
         if let lastWord = t.notes.lastIndex(where: isMine) {
-            for n in t.notes[..<lastWord] where !isMine(n) && PulseInboxText.names(n.text, handle) { replied.insert(n.mid) }
+            for i in 0..<lastWord where !isMine(t.notes[i]) && forMe(i) { replied.insert(t.notes[i].mid) }
         }
         for n in t.notes where isMine(n) {
             if let a = n.at { noteMine(t.key, a) }

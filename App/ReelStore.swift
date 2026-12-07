@@ -29,6 +29,7 @@ final class ReelStore: ObservableObject {
     }
     private var skip: Set<String> = []
     private var watched: Set<String> = []
+    private var asked: Set<String> = []
     private var busy: Set<String> = []
     private var failed: [String: Date] = [:]
     private let dir: URL
@@ -56,6 +57,10 @@ final class ReelStore: ObservableObject {
             items = i.items
             skip = Set(i.skip)
             watched = Set(i.watched ?? [])
+            if !UserDefaults.standard.bool(forKey: "reels.kinds072") {
+                UserDefaults.standard.set(true, forKey: "reels.kinds072")
+                for (c, r) in items where r.kind == "post" { items[c]?.kind = "" }
+            }
         }
     }
 
@@ -67,6 +72,18 @@ final class ReelStore: ObservableObject {
     func coverFile(_ code: String) -> URL { dir.appendingPathComponent(code + ".jpg") }
     func hasVideo(_ code: String) -> Bool { FileManager.default.fileExists(atPath: videoFile(code).path) }
     func hasCover(_ code: String) -> Bool { FileManager.default.fileExists(atPath: coverFile(code).path) }
+
+    func stream(_ code: String) -> URL? {
+        guard let s = items[code]?.video, !s.isEmpty else { return nil }
+        return URL(string: s)
+    }
+
+    nonisolated static var headers: [String: String] { ["User-Agent": browser, "Referer": "https://www.instagram.com/"] }
+
+    func queued(_ code: String) -> Bool {
+        guard !hasVideo(code), !(items[code]?.video ?? "").isEmpty else { return false }
+        return busy.contains(code + ".mp4") || (asked.contains(code) && failed[code + ".mp4"] == nil)
+    }
 
     func picture(_ code: String) -> UIImage? {
         if let i = pics.object(forKey: code as NSString) { return i }
@@ -116,6 +133,25 @@ final class ReelStore: ObservableObject {
         pump()
     }
 
+    func keep(_ code: String) {
+        guard let c = Self.code(code) else { return }
+        skip.remove(c)
+        watched.insert(c)
+        asked.insert(c)
+        failed[c + ".mp4"] = nil
+        failed[c + ".jpg"] = nil
+        objectWillChange.send()
+        saveSoon()
+        pump()
+    }
+
+    func expired(_ code: String) {
+        guard var r = items[code], !r.video.isEmpty else { return }
+        r.video = ""
+        items[code] = r
+        saveSoon()
+    }
+
     func wake() {
         failed.removeAll()
         pump()
@@ -127,7 +163,7 @@ final class ReelStore: ObservableObject {
             guard let c = Self.code(o["code"]), !codes.contains(c) else { continue }
             codes.append(c)
             var r = items[c] ?? SavedReel(code: c)
-            if let k = o["kind"] as? String, !k.isEmpty, r.kind.isEmpty { r.kind = k }
+            if let k = o["kind"] as? String, !k.isEmpty, r.kind.isEmpty || k == "reel" { r.kind = k }
             if let u = Self.address(o["cover"]), r.cover.isEmpty, !hasCover(c) { r.cover = u }
             items[c] = r
         }
@@ -154,7 +190,7 @@ final class ReelStore: ObservableObject {
         for o in list {
             guard let c = Self.code(o["code"]) else { continue }
             var r = items[c] ?? SavedReel(code: c)
-            if let k = o["kind"] as? String, !k.isEmpty { r.kind = k }
+            if let k = o["kind"] as? String, !k.isEmpty, r.kind != "reel" || k == "reel" { r.kind = k }
             if let u = Self.address(o["video"]), !hasVideo(c) { r.video = u; failed[c + ".mp4"] = nil }
             if let u = Self.address(o["cover"]), !hasCover(c) { r.cover = u; failed[c + ".jpg"] = nil }
             if let s = o["caption"] as? String, !s.isEmpty { r.caption = String(s.prefix(2200)) }
@@ -211,11 +247,13 @@ final class ReelStore: ObservableObject {
     }
 
     private func pump() {
-        let list = shown.filter { watched.contains($0.code) }
+        let all = shown
+        let list = all.filter { watched.contains($0.code) }
         for r in list where busy.isEmpty {
             if !r.cover.isEmpty, !hasCover(r.code) { start(r.code, r.cover, video: false) }
             else if !r.video.isEmpty, !hasVideo(r.code) { start(r.code, r.video, video: true) }
         }
+        for r in all where busy.isEmpty && !r.cover.isEmpty && !hasCover(r.code) { start(r.code, r.cover, video: false) }
         copying = list.filter { !$0.video.isEmpty && !hasVideo($0.code) }.count
     }
 
@@ -225,7 +263,7 @@ final class ReelStore: ObservableObject {
         if let f = failed[key], Date.now.timeIntervalSince(f) < 600 { return }
         guard let url = URL(string: address) else { return }
         busy.insert(key)
-        let to = video ? videoFile(code) : coverFile(code), cell = cellular
+        let to = video ? videoFile(code) : coverFile(code), cell = cellular || asked.contains(code)
         Task.detached(priority: .utility) {
             let status = await ReelStore.fetch(url, to: to, cellular: cell)
             await ReelStore.shared.done(key, video: video, result: status)

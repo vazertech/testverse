@@ -530,8 +530,11 @@
       const n = daysTo(x.day), past = n < 0, [y, m, d] = String(x.day).split("-").map(Number);
       const unit = n === 0 ? "today" : past ? (n === -1 ? "day past" : "days past") : n === 1 ? "day" : "days";
       const when = new Date(y, m - 1, d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: y === new Date().getFullYear() ? undefined : "numeric" });
-      return `<button type="button" class="mx-dl${past ? " past" : n <= 7 ? " near" : ""}" data-mxopen="deadlines"><span class="mx-dln"><b>${Math.abs(n)}</b><small>${unit}</small></span>`
-        + `<span class="mx-dlt"><b>${esc(x.title)}</b><small>${esc(when)}${x.note ? " · " + esc(x.note) : ""}</small></span>${IC.chev}</button>`;
+      const id = /^[A-Za-z0-9-]{1,64}$/.test(String(x.id || "")) ? "/" + x.id : "";
+      const sn = Number(x.sn) || 0, sd = Math.min(Number(x.sd) || 0, sn);
+      const steps = sn ? `<span class="mx-dlp"><i style="width:${Math.round(sd / sn * 100)}%"></i></span><em>${sd}/${sn} done</em>` : "";
+      return `<button type="button" class="mx-dl${past ? " past" : n <= 7 ? " near" : ""}" data-mxopen="deadlines${id}"><span class="mx-dln"><b>${Math.abs(n)}</b><small>${unit}</small></span>`
+        + `<span class="mx-dlt"><b>${esc(x.title)}</b><small>${esc(when)}${x.note ? " · " + esc(x.note) : ""}</small>${steps ? `<span class="mx-dls2">${steps}</span>` : ""}</span>${IC.chev}</button>`;
     }).join("");
     return `<section class="mx-dls" data-mx="deadlines"><div class="mx-dlh"><h2 class="v2-sec">Deadlines</h2>`
       + `<button type="button" class="mx-dladd" data-mxopen="deadlines/new" aria-label="New deadline">${IC.plus}</button></div>`

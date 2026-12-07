@@ -303,6 +303,11 @@ html.v2.ios-app .mx-dlt { display: flex; flex-direction: column; gap: 3px; min-w
 html.v2.ios-app .mx-dlt b { font: 600 16px/1.25 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html.v2.ios-app .mx-dlt small { font: 400 13.5px/1.3 var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html.v2.ios-app .mx-dl > svg { width: 16px; height: 16px; color: var(--muted); }
+
+html.v2.ios-app .mx-dls2 { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+html.v2.ios-app .mx-dlp { flex: 1; max-width: 120px; height: 5px; border-radius: 3px; background: rgba(0,0,0,.08); overflow: hidden; }
+html.v2.ios-app .mx-dlp i { display: block; height: 100%; border-radius: 3px; background: var(--mx-acc); }
+html.v2.ios-app .mx-dls2 em { font: 500 12.5px/1.2 var(--sans); font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
 html.v2.ios-app .mx-dlmore { grid-template-columns: 1fr; font: 500 15px/1.2 var(--sans); color: var(--mx-acc); }
 
 html.v2.ios-app .mx-goal { display: flex; flex-direction: column; gap: 12px; cursor: pointer; }

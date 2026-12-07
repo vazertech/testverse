@@ -9,6 +9,7 @@ struct PulseMention: Codable, Identifiable, Hashable {
     var text: String
     var at: Date
     var ticket = false
+    var reply: Bool? = nil
 }
 
 struct PulseNote: Identifiable, Hashable {

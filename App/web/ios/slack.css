@@ -65,6 +65,14 @@ html.v2.ios-app #chatList.sk-has > li.empty-list { display: none; }
   transition: transform .14s ease; }
 .sk-b::after { content: ""; display: block; clear: both; }
 .sk-m.mine .sk-b { background: var(--his); color: var(--his-ink); }
+
+.sk-tq { display: block; width: 100%; min-width: 150px; margin: 2px 0 5px; padding: 5px 9px 6px; border: 0; border-radius: 12px;
+  background: rgba(0, 0, 0, .06); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sk-m.mine .sk-tq { background: rgba(255, 255, 255, .2); }
+.sk-tq small { display: flex; align-items: center; gap: 4px; font: 600 12px/1.3 var(--sans); opacity: .75; }
+.sk-tq small svg { width: 13px; height: 13px; flex: none; }
+.sk-tqx { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font: 400 13px/1.3 var(--sans); opacity: .7; margin-top: 1px; }
 .sk-m.theirs.last .sk-b { border-bottom-left-radius: 6px; }
 .sk-m.mine.last .sk-b { border-bottom-right-radius: 6px; }
 .sk-b.pressing { transform: scale(.97); }

@@ -752,6 +752,12 @@
     h += '<div class="sk-col">';
     h += `<div class="sk-b${big ? " big" : ""}${(m.files || []).some(f => f.img && picOk(f.src)) ? " pic" : ""}${cards ? " cards" : ""}">`;
     if (o.group && !o.mine && o.first) h += `<b class="sk-n" style="color:${color}"${u}>${esc(nameOf(m, o.ppl))}</b>`;
+    if (!o.inThread && tsOk(m.tp)) {
+      const to = String(m.tqn || "").slice(0, 60);
+      h += `<button type="button" class="sk-tq" data-th="${esc(m.tp)}" aria-label="In a thread${to ? " on " + esc(to) + "'s message" : ""}. Opens the thread">`
+        + `<small>${I.reply}<span>${to ? "Thread · " + esc(to) : "Thread"}</span></small>`
+        + (m.tq ? `<span class="sk-tqx">${esc(String(m.tq).slice(0, 140))}</span>` : "") + "</button>";
+    }
     h += filesHtml(m, cap);
     const words = String(m.text || "").trim() ? m.text : "";
     if (words) h += `<div class="sk-tx">${big ? fmt(words).replace(/\s+/g, "") : fmt(words)}</div>`;
@@ -1126,7 +1132,7 @@
       if (m && V) { say({ act: "react", id: V.id, ts: m.dataset.ts, name: rx.dataset.rx }); post({ vibrate: 8 }); }
       return;
     }
-    const rc = t.closest(".sk-rc[data-th]");
+    const rc = t.closest(".sk-rc[data-th], .sk-tq[data-th]");
     if (rc) { openThread(rc.dataset.th); return; }
     const img = t.closest(".sk-img[data-src]");
     if (img) { viewFrom(img); return; }
@@ -1228,6 +1234,8 @@
   }
   function replyTo(ts, inThread) {
     if (inThread) { pane("thread").querySelector("textarea").focus(); return; }
+    const lm = findMsg(ts, false);
+    if (lm && tsOk(lm.tp)) ts = lm.tp;
     const px = view && view.querySelector(".sk-proxy");
     if (px) { try { px.focus({ preventScroll: true }); } catch (_) { px.focus(); } }
     openThread(ts);
