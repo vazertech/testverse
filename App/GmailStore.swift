@@ -465,7 +465,7 @@ struct GmailSetupSection: View {
                 if !g.setupLine.isEmpty { Text(g.setupLine).font(.footnote).foregroundStyle(.secondary) }
             }
         } header: { Text("Gmail") } footer: {
-            Text("Your important mail in Chats, with reply drafts. The client ID: Google Cloud Console › Gmail API on › an OAuth client of type iOS with bundle ID app.moo.phone (add yourself as a test user). The app reads mail and saves drafts only; it never sends, moves or deletes. The sign-in stays in this phone's Keychain and only goes to Google.")
+            Text("Your important mail in Chats, with reply drafts. The client ID: Google Cloud Console › Gmail API on › an OAuth client of type iOS with bundle ID app.moo.phone (add yourself as a test user). The app reads mail and saves drafts, and sends a reply only when you tap Send and say yes; it never moves or deletes. The sign-in stays in this phone's Keychain and only goes to Google.")
         }
     }
 }

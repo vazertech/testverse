@@ -461,6 +461,11 @@ enum GmailAPI {
         }
         return nid
     }
+
+    static func sendDraft(id: String) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["id": id])
+        _ = try await call("POST", "/drafts/send", body: body)
+    }
 }
 
 enum GmailParse {

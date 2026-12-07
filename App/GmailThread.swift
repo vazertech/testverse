@@ -21,6 +21,8 @@ final class GmailThreadModel: ObservableObject {
     @Published private(set) var saving = false
     @Published private(set) var savedText: NSAttributedString?
     @Published private(set) var saveNote = ""
+    @Published private(set) var sending = false
+    @Published private(set) var sent = false
     private var preparing: Set<String> = []
     private var thumbing: Set<String> = []
     private var bytes: [String: Data] = [:]
@@ -212,31 +214,41 @@ final class GmailThreadModel: ObservableObject {
         undo = nil
     }
 
-    func save() async {
+    private func reply() -> (raw: String, snap: NSAttributedString)? {
         let text = rich.text.string.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !saving else { return }
+        guard !text.isEmpty else { return nil }
         guard GmailKey.canDraft else {
             saveNote = GmailError.line(GmailError.scope)
-            return
+            return nil
         }
         guard let to = GmailParse.replyTarget(mails) else {
             saveNote = "There's no one to reply to in this thread"
-            return
+            return nil
         }
-        saving = true
-        saveNote = ""
-        defer { saving = false }
         let snap = NSAttributedString(attributedString: rich.text)
         let raw = GmailParse.draftRaw(to: to.to, subject: GmailParse.reSubject(to.subject.isEmpty ? subject : to.subject),
                                       inReplyTo: to.messageID, references: to.references, body: text,
                                       html: RichText.html(snap))
+        return (raw, snap)
+    }
+
+    private func keep(_ raw: String, _ snap: NSAttributedString) async throws -> String {
+        let id = try await GmailAPI.saveDraft(id: Self.drafts[row.id], threadID: row.id, raw: raw)
+        Self.drafts[row.id] = id
+        Self.draftText[row.id] = snap
+        Self.unsent[row.id] = nil
+        savedText = snap
+        undo = nil
+        return id
+    }
+
+    func save() async {
+        guard !saving, !sending, let r = reply() else { return }
+        saving = true
+        saveNote = ""
+        defer { saving = false }
         do {
-            let id = try await GmailAPI.saveDraft(id: Self.drafts[row.id], threadID: row.id, raw: raw)
-            Self.drafts[row.id] = id
-            Self.draftText[row.id] = snap
-            Self.unsent[row.id] = nil
-            savedText = snap
-            undo = nil
+            _ = try await keep(r.raw, r.snap)
             Haptic.done()
         } catch GmailError.signedOut {
             GmailStore.shared.endSignIn()
@@ -245,6 +257,35 @@ final class GmailThreadModel: ObservableObject {
             saveNote = GmailError.line(GmailError.scope)
         } catch {
             saveNote = "Not saved: " + GmailError.line(error)
+        }
+    }
+
+    func send() async {
+        guard !saving, !sending, working == nil, let r = reply() else { return }
+        sending = true
+        saveNote = ""
+        defer { sending = false }
+        var kept = false
+        do {
+            let id = try await keep(r.raw, r.snap)
+            kept = true
+            try await GmailAPI.sendDraft(id: id)
+            Self.drafts[row.id] = nil
+            Self.draftText[row.id] = nil
+            savedText = nil
+            rich.set(NSAttributedString())
+            sent = true
+            writing = false
+            Haptic.done()
+            await load()
+            Task { await GmailStore.shared.refresh() }
+        } catch GmailError.signedOut {
+            GmailStore.shared.endSignIn()
+            saveNote = "Not sent: your Gmail sign-in ended, sign in again in Setup"
+        } catch GmailError.scope {
+            saveNote = GmailError.line(GmailError.scope)
+        } catch {
+            saveNote = (kept ? "Not sent (it's in your drafts): " : "Not sent: ") + GmailError.line(error)
         }
     }
 }
@@ -487,7 +528,8 @@ struct ReplyButton: View {
             Haptic.tap()
             m.writing = true
         } label: {
-            Label(rich.isEmpty ? "Reply" : m.saved ? "Reply · saved to drafts" : "Edit reply", systemImage: "arrowshape.turn.up.left")
+            Label(rich.isEmpty ? (m.sent ? "Reply · sent" : "Reply") : m.saved ? "Reply · saved to drafts" : "Edit reply",
+                  systemImage: "arrowshape.turn.up.left")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
@@ -507,6 +549,7 @@ struct ReplyComposer: View {
     @ObservedObject var rich: RichText
     let to: String
     @ObservedObject private var g = GmailStore.shared
+    @State private var asking = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -551,18 +594,21 @@ struct ReplyComposer: View {
                 }
                 claude
             }
-            Button {
-                rich.view?.resignFirstResponder()
-                Task { await m.save() }
-            } label: {
-                Text(saveTitle).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(Capsule().fill(Color.black))
+            HStack(spacing: 8) {
+                Button {
+                    rich.view?.resignFirstResponder()
+                    Task { await m.save() }
+                } label: {
+                    Text(saveTitle).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(Capsule().fill(Color.black))
+                }
+                .buttonStyle(.plain)
+                .disabled(saveOff)
+                .opacity(saveOff && !m.saved ? 0.35 : 1)
+                send
             }
-            .buttonStyle(.plain)
-            .disabled(saveOff)
-            .opacity(saveOff && !m.saved ? 0.35 : 1)
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
@@ -572,7 +618,37 @@ struct ReplyComposer: View {
 
     private var saveTitle: String { m.saving ? "Saving…" : m.saved ? "Saved to drafts" : "Save as draft" }
 
-    private var saveOff: Bool { m.saving || m.saved || !g.canDraft || m.working != nil || rich.isEmpty }
+    private var saveOff: Bool { m.saving || m.sending || m.saved || !g.canDraft || m.working != nil || rich.isEmpty }
+
+    private var sendOff: Bool { m.saving || m.sending || !g.canDraft || m.working != nil || rich.isEmpty }
+
+    private var send: some View {
+        Button {
+            rich.view?.resignFirstResponder()
+            Haptic.tap()
+            asking = true
+        } label: {
+            Group {
+                if m.sending {
+                    ProgressView().controlSize(.small).tint(.white)
+                } else {
+                    Image(systemName: "paperplane.fill").font(.system(size: 17, weight: .semibold))
+                }
+            }
+            .foregroundStyle(.white)
+            .frame(width: 48, height: 48)
+            .background(Circle().fill(Color.black))
+        }
+        .buttonStyle(.plain)
+        .disabled(sendOff)
+        .opacity(sendOff && !m.sending ? 0.35 : 1)
+        .accessibilityLabel(to.isEmpty ? "Send" : "Send to " + to)
+        .confirmationDialog(to.isEmpty ? "Send this reply?" : "Send this reply to " + to + "?", isPresented: $asking,
+                            titleVisibility: .visible) {
+            Button("Send") { Task { await m.send() } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
 
     private func mark(_ icon: String, _ k: RichText.Mark, _ label: String, _ act: @escaping () -> Void) -> some View {
         let on = rich.on.contains(k)
@@ -590,7 +666,7 @@ struct ReplyComposer: View {
 
     private var claude: some View {
         let busy = m.working != nil
-        let title = m.working == .suggest ? "Writing…" : m.working == .structure ? "Tidying…" : rich.isEmpty ? "Suggest" : "Structure"
+        let title = m.working == .suggest ? "Writing…" : m.working == .structure ? "Rewriting…" : rich.isEmpty ? "Suggest" : "Structure"
         return Button {
             Task {
                 if rich.isEmpty { await m.suggest() } else { await m.structure() }

@@ -295,6 +295,123 @@ struct PulseItemRow: View {
     }
 }
 
+struct PulseTicketRow: View {
+    let ticket: PulseTicketLine
+
+    var body: some View {
+        let tint = PulseTicketLook.color(ticket.status)
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: PulseTicketLook.icon(ticket.status))
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: PulseItemRow.icon, height: PulseItemRow.icon)
+                .background(Circle().fill(tint.opacity(0.12)))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(ticket.subject.isEmpty ? ticket.key : ticket.subject)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !ticket.priority.isEmpty && ticket.priority != "none" {
+                        PulseLook.prioIcon(ticket.priority)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(PulseLook.prioColor(ticket.priority))
+                    }
+                }
+                HStack(alignment: .center, spacing: 8) {
+                    facts
+                    Spacer(minLength: 4)
+                    Text(PulseTicketLook.age(ticket.filed))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .layoutPriority(3)
+                }
+            }
+            .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] }
+        }
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+
+    private var dot: some View {
+        Text("·").font(.caption.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+    }
+
+    private var facts: some View {
+        HStack(spacing: 5) {
+            Text(ticket.key)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(PulseProjectAvatar.tint(ticket.key, ticket: true))
+                .monospacedDigit()
+                .lineLimit(1)
+                .layoutPriority(3)
+            dot
+            kind.layoutPriority(2)
+            if !ticket.brand.isEmpty {
+                dot
+                Text(ticket.brand)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            dot
+            HStack(spacing: 3) {
+                Image(systemName: "person.fill").font(.system(size: 9, weight: .semibold))
+                Text(who).lineLimit(1)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .layoutPriority(1)
+        }
+    }
+
+    @ViewBuilder private var kind: some View {
+        if ticket.source == "chatbot" {
+            HStack(spacing: 3) {
+                Image(systemName: "bubble.left.fill").font(.system(size: 9, weight: .semibold))
+                Text("Chatbot").lineLimit(1)
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(PulseProjectAvatar.tint(ticket.key, ticket: true))
+        } else {
+            Text(filer.isEmpty ? "Manual" : "by " + filer)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private var filer: String {
+        let n = ticket.filedBy.trimmingCharacters(in: .whitespaces)
+        return n.split(separator: " ").first.map(String.init) ?? n
+    }
+
+    private var who: String {
+        let name = ticket.assignee.trimmingCharacters(in: .whitespaces)
+        if name.isEmpty { return "Unassigned" }
+        return name.split(separator: " ").first.map(String.init) ?? name
+    }
+
+    private var spoken: String {
+        let title: String = ticket.subject.isEmpty ? ticket.key : ticket.subject
+        var s = "\(title), \(ticket.key)"
+        if !ticket.status.isEmpty { s += ". " + ticket.status }
+        if ticket.source == "chatbot" { s += ", from the chatbot" } else if !ticket.filedBy.isEmpty { s += ", filed by " + ticket.filedBy }
+        if !ticket.priority.isEmpty && ticket.priority != "none" { s += ", " + PulseLook.prioName(ticket.priority) + " priority" }
+        if !ticket.brand.isEmpty { s += ", " + ticket.brand }
+        if ticket.assignee.isEmpty { s += ", unassigned" } else { s += ", assigned to " + ticket.assignee }
+        let when: String = PulseTicketLook.spokenAge(ticket.filed)
+        if !when.isEmpty { s += ", filed " + when }
+        return s
+    }
+}
+
 struct PulseBadge: View {
     let title: String
     var count: Int

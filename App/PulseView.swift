@@ -206,8 +206,11 @@ struct PulseView: View {
     @ObservedObject private var inbox = PulseInbox.shared
     @ObservedObject private var store = PulseStore.shared
     @ObservedObject private var look = Look.shared
+    @ObservedObject private var tickets = PulseTickets.shared
     @AppStorage("pulse.segment") private var segment = 0
     @AppStorage("pulse.filter") private var filterRaw = PulseFilter.assigned.rawValue
+    @AppStorage("pulse.ticketKind") private var ticketKindRaw = PulseTicketKind.all.rawValue
+    @AppStorage("pulse.ticketStage") private var ticketStageRaw = PulseTicketStage.open.rawValue
     @AppStorage("pulse.group") private var groupRaw = "state"
     @AppStorage("pulse.project") private var project = ""
     @AppStorage("pulse.hot") private var hotOnly = false
@@ -222,6 +225,9 @@ struct PulseView: View {
     @FocusState private var searching: Bool
 
     private var filter: PulseFilter { PulseFilter(rawValue: filterRaw) ?? .assigned }
+    private var ticketFilter: PulseTicketPick {
+        PulseTicketPick(kind: PulseTicketKind(rawValue: ticketKindRaw) ?? .all, stage: PulseTicketStage(rawValue: ticketStageRaw) ?? .open)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -231,7 +237,7 @@ struct PulseView: View {
                     noKey
                 } else {
                     sheetTop
-                    if segment == 0 { chatsList } else { itemsList }
+                    if segment == 0 { chatsList } else if segment == 2 { ticketsList } else { itemsList }
                 }
             }
             .onSheet()
@@ -271,7 +277,9 @@ struct PulseView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
             PulseTopRow(onChats: close)
-            if inbox.busy { ProgressView().controlSize(.small).tint(TopBar.ink) }
+            if inbox.busy || (segment == 2 && tickets.loading.contains(ticketFilter)) {
+                ProgressView().controlSize(.small).tint(TopBar.ink)
+            }
             Spacer(minLength: 0)
             if segment == 0 && inbox.unread > 0 {
                 TopButton(icon: "envelope.open", label: "Mark all read") { inbox.markAllRead() }
@@ -294,6 +302,7 @@ struct PulseView: View {
         VStack(alignment: .leading, spacing: 12) {
             search
             badges
+            listFilters
         }
         .padding(.horizontal, 16)
         .padding(.top, 16)
@@ -322,11 +331,17 @@ struct PulseView: View {
     private var badges: some View {
         let chatCount = chatList.reduce(0) { $0 + $1.unread }
         let itemCount = shown.count
+        let ticketCount = tickets.unresolved ?? 0
         return FilterRow {
             PulseBadge(title: "Chats", count: chatCount, dot: inbox.unread > 0, on: segment == 0) { pick(0) }
             PulseBadge(title: "Work items", count: itemCount, on: segment == 1) { pick(1) }
-            if segment == 1 {
-                Rectangle().fill(Paper.line).frame(width: 1, height: 18).padding(.horizontal, 2)
+            PulseBadge(title: "Tickets", count: ticketCount, on: segment == 2) { pick(2) }
+        }
+    }
+
+    @ViewBuilder private var listFilters: some View {
+        if segment == 1 {
+            FilterRow {
                 FilterMenu(title: filter.title) {
                     ForEach(PulseFilter.allCases) { f in
                         FilterTick(title: "\(f.title)  \(narrow(items(f)).count)", on: f == filter) {
@@ -336,7 +351,33 @@ struct PulseView: View {
                 }
                 options
             }
+        } else if segment == 2 {
+            let now = ticketFilter
+            FilterRow {
+                FilterMenu(title: now.kind.title, on: now.kind != .all) {
+                    ForEach(PulseTicketKind.allCases) { k in
+                        FilterTick(title: k.title, on: k == now.kind) {
+                            pickTickets(PulseTicketPick(kind: k, stage: now.stage))
+                        }
+                    }
+                }
+                Rectangle().fill(Paper.line).frame(width: 1, height: 18).padding(.horizontal, 2)
+                ForEach(PulseTicketStage.allCases) { s in
+                    FilterPill(title: s.title, count: tickets.totals[PulseTicketPick(kind: now.kind, stage: s)], on: s == now.stage) {
+                        pickTickets(PulseTicketPick(kind: now.kind, stage: s))
+                    }
+                }
+            }
         }
+    }
+
+    private func pickTickets(_ p: PulseTicketPick) {
+        guard p != ticketFilter else { return }
+        withAnimation(.snappy(duration: 0.2)) {
+            ticketKindRaw = p.kind.rawValue
+            ticketStageRaw = p.stage.rawValue
+        }
+        Task { await tickets.load(p) }
     }
 
     private func pick(_ i: Int) {
@@ -704,6 +745,62 @@ struct PulseView: View {
                 Divider()
                 Button { UIPasteboard.general.string = it.key } label: { Label("Copy \(it.key)", systemImage: "doc.on.doc") }
                 if let u = PulseLook.web(it.key) { Link(destination: u) { Label("Open in Pulse", systemImage: "safari") } }
+            }
+            .modifier(LineRow())
+    }
+
+    private var ticketList: [PulseTicketLine] {
+        let all = tickets.lists[ticketFilter] ?? []
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty ? all : all.filter { $0.matches(q) }
+    }
+
+    private var ticketsList: some View {
+        let f = ticketFilter
+        let list = ticketList
+        let had = tickets.lists[f] != nil
+        let problem = tickets.problems[f] ?? ""
+        return List {
+            if !had {
+                if problem.isEmpty { empty("Reading Pulse…", "", icon: "arrow.triangle.2.circlepath") }
+            } else if list.isEmpty {
+                if query.isEmpty {
+                    empty("No tickets here", f.emptyLine, icon: "ticket")
+                } else {
+                    empty("No match", "No ticket matches \u{201C}\(query)\u{201D}.", icon: "magnifyingglass")
+                }
+            }
+            ForEach(list) { t in ticketRow(t) }
+            if had || !problem.isEmpty { footer(problem, at: tickets.at[f]) }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.immediately)
+        .environment(\.defaultMinListHeaderHeight, 0)
+        .refreshable { await tickets.load(f, force: true) }
+        .onAppear { Task { await tickets.load(ticketFilter) } }
+    }
+
+    private func ticketRow(_ t: PulseTicketLine) -> some View {
+        PulseTicketRow(ticket: t)
+            .contentShape(Rectangle())
+            .onTapGesture { open = PulseOpen(key: t.key, ticket: true, focus: nil) }
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button { open = PulseOpen(key: t.key, ticket: true, focus: nil, reply: true) } label: {
+                    Label("Note", systemImage: "lock.fill")
+                }
+                .tint(look.accent.color)
+            }
+            .contextMenu {
+                Button { open = PulseOpen(key: t.key, ticket: true, focus: nil) } label: { Label("Open", systemImage: "text.bubble") }
+                Button { open = PulseOpen(key: t.key, ticket: true, focus: nil, reply: true) } label: {
+                    Label("Add an internal note", systemImage: "lock")
+                }
+                Divider()
+                Button { UIPasteboard.general.string = t.key } label: { Label("Copy \(t.key)", systemImage: "doc.on.doc") }
+                if let u = URL(string: t.link), u.scheme == "https" {
+                    Link(destination: u) { Label("Open in Pulse", systemImage: "safari") }
+                }
             }
             .modifier(LineRow())
     }

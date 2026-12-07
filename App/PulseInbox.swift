@@ -270,6 +270,7 @@ final class PulseInbox: ObservableObject {
         lastTickets = Date()
         let c = PulseClient.shared
         guard let list = try? await c.call("pulse_list_tickets", ["limit": 60]) else { return }
+        PulseTickets.shared.take(list)
         let all = PulseInboxText.tickets(list)
         for t in all where !t.subject.isEmpty { titles[t.key] = t.subject }
         var pick = all.prefix(4).map { $0.key }
@@ -398,6 +399,7 @@ final class PulseInbox: ObservableObject {
         name = ""
         people = [:]
         projects = []
+        PulseTickets.shared.forget()
         save()
     }
 
@@ -415,6 +417,7 @@ final class PulseInbox: ObservableObject {
         threads = [:]
         lastMine = [:]
         at = nil
+        PulseTickets.shared.forget()
         UserDefaults.standard.removeObject(forKey: "pulse.inbox")
     }
 }

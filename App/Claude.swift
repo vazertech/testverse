@@ -50,12 +50,17 @@ enum Claude {
     """
 
     static let tidy = """
-    You tidy the reply the person reading this thread wrote, before he sends it. Keep his meaning, facts, tone, language \
-    (including Hinglish or any mix) and about his length; keep his greeting and sign-off. Fix grammar, spelling and \
-    punctuation, put it in short paragraphs, and where he lists several things, make a list with "- " at the start of \
-    each line. Don't add facts, promises, dates or names he didn't write, and don't answer anything he left out. Write \
-    only the reply's body as plain text, **bold** only for a word that really needs it. No subject line, no notes about \
-    what you changed.
+    The person reading this thread wrote a draft of his reply: it may be rough notes, half sentences or Hinglish. Write \
+    the whole reply he would send, built around his draft. His draft is the brief: every point, answer, decision, fact \
+    and request in it goes in, with what he meant and his stance (yes, no, a counter-offer, a question back). Use the \
+    thread to make it a complete, natural email: a greeting to whoever he is answering, a clear order that answers the \
+    last mail where his draft does, the connecting sentences a good reply needs, and the sign-off he uses in his own \
+    earlier mails (from "Me") if there are any, otherwise a simple one without a name. Write in the language and \
+    register of the thread (an English thread gets English, even when his notes are Hinglish), as long as the points \
+    need and no longer. Never add facts, numbers, dates, names, promises or commitments that are not in his draft or \
+    the thread, and don't answer something the last mail asked that his draft leaves out. Write only the reply's body \
+    as plain text: short paragraphs, "- " at the start of a line only when listing several things, **bold** rarely. No \
+    subject line, no notes about what you changed.
     """
 
     private static let session: URLSession = {
@@ -90,7 +95,8 @@ enum Claude {
     }
 
     static func structure(subject: String, mails: [GmailMail], draft: String) async -> ClaudeAnswer {
-        let ask = "My reply to the last mail, as I wrote it:\n<<<\n" + String(draft.prefix(20000)) + "\n>>>\nTidy it."
+        let ask = "My draft of the reply to the last mail:\n<<<\n" + String(draft.prefix(20000))
+            + "\n>>>\nWrite the whole reply around it."
         return await Self.ask(system: tidy, user: prompt(subject: subject, mails: mails, ask: ask))
     }
 

@@ -45,6 +45,21 @@ struct PulseSection: Hashable {
     var lines: [String]
 }
 
+struct PulseTicketLine: Identifiable, Equatable {
+    var key: String
+    var subject = ""
+    var status = ""
+    var priority = ""
+    var brand = ""
+    var assignee = ""
+    var filed = ""
+    var link = ""
+    var source = ""
+    var filedBy = ""
+
+    var id: String { key }
+}
+
 struct PulseReplyTo: Identifiable, Equatable {
     var key: String
     var ticket: Bool
@@ -86,6 +101,7 @@ enum PulseInboxText {
     static let noteRe = PulseText.re(#"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) IST (.+?):\s*(.*)$"#)
     static let fieldRe = PulseText.re(#"^- \*\*([A-Za-z ]+):\*\*\s*(.*)$"#)
     static let ticketRe = PulseText.re(#"^- \*\*(TK-\d+)\*\* · (.*)$"#)
+    static let ticketTotalRe = PulseText.re(#"^\s*(\d+) (?:tickets? )?match"#)
     static let personRe = PulseText.re(#"^- @(\S+) — (.+?) · "#)
     static let byRe = PulseText.re(#"<user-content[^>]* by ([^>]+)>"#)
     static let actRe = PulseText.re(#"You act as ([^;.\n]+)"#)
@@ -313,6 +329,57 @@ enum PulseInboxText {
             i += 1
         }
         return out
+    }
+
+    static func ticketLines(_ text: String) -> (total: Int?, rows: [PulseTicketLine]) {
+        let lines = text.components(separatedBy: "\n")
+        var out: [PulseTicketLine] = []
+        var i = 0
+        while i < lines.count {
+            guard let g = PulseText.groups(ticketRe, lines[i]) else {
+                i += 1
+                continue
+            }
+            var t = PulseTicketLine(key: g[1])
+            ticketFacts(&t, g[2])
+            if i + 1 < lines.count, lines[i + 1].contains("<user-content"), let b = block(lines, i + 1) {
+                t.subject = b.text
+                i = b.next
+            } else {
+                i += 1
+            }
+            out.append(t)
+        }
+        let head = lines.first(where: { !trim($0).isEmpty }) ?? ""
+        var total: Int?
+        if let n = PulseText.first(ticketTotalRe, head) { total = Int(n) } else if trim(head).hasPrefix("No ") { total = 0 }
+        return (total, out)
+    }
+
+    private static func ticketFacts(_ t: inout PulseTicketLine, _ rest: String) {
+        let parts = rest.components(separatedBy: " · ").map { PulseText.decode(trim($0)) }
+        for (n, p) in parts.enumerated() {
+            let low = p.lowercased()
+            if n == 0 {
+                t.status = p
+            } else if low.hasPrefix("https://") || low.hasPrefix("http://") {
+                t.link = p
+            } else if low == "unassigned" {
+                t.assignee = ""
+            } else if low.hasPrefix("assigned ") {
+                t.assignee = trim(String(p.dropFirst("assigned ".count)))
+            } else if low.hasPrefix("brand ") {
+                t.brand = trim(String(p.dropFirst("brand ".count)))
+            } else if low.hasPrefix("filed by ") {
+                t.filedBy = trim(String(p.dropFirst("filed by ".count)))
+            } else if low == "manual" || low == "chatbot" {
+                t.source = low
+            } else if low.hasPrefix("filed ") {
+                t.filed = String(trim(String(p.dropFirst("filed ".count))).prefix(10))
+            } else if ["urgent", "high", "medium", "low"].contains(low) {
+                t.priority = low
+            }
+        }
     }
 
     static func pictures(_ s: String) -> [String] {
