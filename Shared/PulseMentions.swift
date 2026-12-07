@@ -112,6 +112,8 @@ enum PulseInboxText {
         #"!\[[^\]]*\]\((?:https?://[^/\s)]+)?/api/files/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"#)
     private static let linkRe = PulseText.re(#"\[([^\]]+)\]\((?:https?://|/)[^)]*\)"#)
     private static let gapRe = PulseText.re(#"\n{3,}"#)
+    private static let capRe = PulseText.re(#"https?://cap\.yourtoken\.io/s/([A-Za-z0-9]+)[^\s)\]>]*"#)
+    private static let capCutRe = PulseText.re(#"https?://cap\.yourtoken\.io/s/[A-Za-z0-9]+[^\s)\]>]*[ \t]*(?:[.,;:](?=\s|$))?[ \t]*"#)
 
     struct Block {
         var text: String
@@ -392,6 +394,22 @@ enum PulseInboxText {
         return out
     }
 
+    static func caps(_ s: String) -> [String] {
+        let ns = s as NSString
+        var out: [String] = []
+        for m in capRe.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            let id = ns.substring(with: m.range(at: 1))
+            if !out.contains(id) { out.append(id) }
+        }
+        return out
+    }
+
+    static func uncap(_ s: String) -> String {
+        let ns = s as NSString
+        let out = capCutRe.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: ns.length), withTemplate: "")
+        return trim(out)
+    }
+
     static func clean(_ s: String) -> String {
         var out = s
         var ns = out as NSString
@@ -408,7 +426,7 @@ enum PulseInboxText {
     static func split(_ s: String) -> (quote: String, main: String) {
         var q: [String] = []
         var m: [String] = []
-        for line in clean(s).components(separatedBy: "\n") {
+        for line in uncap(clean(s)).components(separatedBy: "\n") {
             if line.hasPrefix(">") { q.append(trim(String(line.dropFirst()))) } else { m.append(line) }
         }
         let main = trim(m.joined(separator: "\n"))
@@ -420,7 +438,11 @@ enum PulseInboxText {
         let words = p.main.isEmpty ? p.quote : p.main
         guard words.isEmpty, photo else { return words }
         let n = pictures(s).count
-        return n == 0 ? "" : n == 1 ? "Photo" : "\(n) photos"
+        if n == 0 {
+            let v = caps(s).count
+            return v == 0 ? "" : v == 1 ? "Recording" : "\(v) recordings"
+        }
+        return n == 1 ? "Photo" : "\(n) photos"
     }
 
     static func styled(_ s: String, me: String, accent: Color) -> AttributedString {

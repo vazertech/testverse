@@ -2,36 +2,23 @@ import Foundation
 import SwiftUI
 
 enum PulseTicketKind: String, CaseIterable, Identifiable {
-    case all, manual, chatbot, created, assigned
+    case manual, chatbot
     var id: String { rawValue }
 
-    var title: String {
-        switch self {
-        case .all: return "All tickets"
-        case .manual: return "Manual"
-        case .chatbot: return "Chatbot"
-        case .created: return "Created by me"
-        case .assigned: return "Assigned to me"
-        }
-    }
+    var title: String { self == .manual ? "Tickets" : "Chatbot" }
 
-    var args: [String: Any] {
-        switch self {
-        case .all: return [:]
-        case .manual: return ["source": "manual"]
-        case .chatbot: return ["source": "crisp"]
-        case .created: return ["created_by": "me"]
-        case .assigned: return ["assignee": "me"]
-        }
-    }
+    var source: String { self == .manual ? "manual" : "crisp" }
+
+    var line: String { self == .manual ? "manual" : "chatbot" }
 }
 
 enum PulseTicketStage: String, CaseIterable, Identifiable {
-    case open, progress, hold, resolved
+    case all, open, progress, hold, resolved
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .all: return "All"
         case .open: return "Open"
         case .progress: return "In progress"
         case .hold: return "On hold"
@@ -41,12 +28,15 @@ enum PulseTicketStage: String, CaseIterable, Identifiable {
 
     var status: String {
         switch self {
+        case .all: return "all"
         case .open: return "open"
         case .progress: return "in_progress"
         case .hold: return "on_hold"
         case .resolved: return "resolved"
         }
     }
+
+    static let unresolved: [PulseTicketStage] = [.open, .progress, .hold]
 }
 
 struct PulseTicketPick: Hashable {
@@ -54,19 +44,17 @@ struct PulseTicketPick: Hashable {
     var stage: PulseTicketStage
 
     func args(limit: Int) -> [String: Any] {
-        var a = kind.args
-        a["status"] = stage.status
-        a["limit"] = limit
-        return a
+        ["source": kind.source, "status": stage.status, "limit": limit]
     }
 
     var emptyLine: String {
-        let who = kind == .all ? "" : " (" + kind.title + ")"
+        let what = kind == .manual ? "tickets" : "chatbot tickets"
         switch stage {
-        case .open: return "No open tickets" + who + "."
-        case .progress: return "Nothing in progress" + who + "."
-        case .hold: return "Nothing on hold" + who + "."
-        case .resolved: return "No resolved tickets" + who + "."
+        case .all: return "No " + what + " yet."
+        case .open: return "No open " + what + "."
+        case .progress: return "No " + what + " in progress."
+        case .hold: return "No " + what + " on hold."
+        case .resolved: return "No resolved " + what + "."
         }
     }
 }
@@ -80,8 +68,9 @@ final class PulseTickets: ObservableObject {
     @Published private(set) var problems: [PulseTicketPick: String] = [:]
     @Published private(set) var at: [PulseTicketPick: Date] = [:]
     @Published private(set) var loading: Set<PulseTicketPick> = []
-    @Published private(set) var unresolved: Int?
+    @Published private(set) var unresolved: [PulseTicketKind: Int] = [:]
     private var counted: [PulseTicketKind: Date] = [:]
+    private var badged: Date?
 
     private init() {}
 
@@ -109,7 +98,7 @@ final class PulseTickets: ObservableObject {
 
     private func count(_ k: PulseTicketKind, but skip: PulseTicketStage, force: Bool) async {
         if !force, let a = counted[k], Date().timeIntervalSince(a) < 60 {
-            sumBadge()
+            sumBadge(k)
             return
         }
         counted[k] = Date()
@@ -119,17 +108,29 @@ final class PulseTickets: ObservableObject {
                   let n = PulseInboxText.ticketLines(text).total else { continue }
             totals[p] = n
         }
-        sumBadge()
+        sumBadge(k)
     }
 
-    private func sumBadge() {
-        let n = [PulseTicketStage.open, .progress, .hold].map { totals[PulseTicketPick(kind: .all, stage: $0)] }
-        if n.allSatisfy({ $0 != nil }) { unresolved = n.compactMap { $0 }.reduce(0, +) }
+    private func sumBadge(_ k: PulseTicketKind) {
+        let n = PulseTicketStage.unresolved.map { totals[PulseTicketPick(kind: k, stage: $0)] }
+        if n.allSatisfy({ $0 != nil }) { unresolved[k] = n.compactMap { $0 }.reduce(0, +) }
+    }
+
+    func badges() async {
+        guard PulseKey.ready else { return }
+        if let b = badged, Date().timeIntervalSince(b) < 60 { return }
+        badged = Date()
+        for k in PulseTicketKind.allCases {
+            guard let text = try? await PulseClient.shared.call("pulse_list_tickets", ["source": k.source, "limit": 1]),
+                  let n = PulseInboxText.ticketLines(text).total else { continue }
+            unresolved[k] = n
+        }
     }
 
     func take(_ text: String) {
         let got = PulseInboxText.ticketLines(text)
-        unresolved = got.total ?? got.rows.count
+        guard (got.total ?? got.rows.count) <= got.rows.count else { return }
+        for k in PulseTicketKind.allCases { unresolved[k] = got.rows.filter { $0.source == k.line }.count }
     }
 
     func forget() {
@@ -138,7 +139,8 @@ final class PulseTickets: ObservableObject {
         problems = [:]
         at = [:]
         counted = [:]
-        unresolved = nil
+        badged = nil
+        unresolved = [:]
     }
 }
 

@@ -209,8 +209,8 @@ struct PulseView: View {
     @ObservedObject private var tickets = PulseTickets.shared
     @AppStorage("pulse.segment") private var segment = 0
     @AppStorage("pulse.filter") private var filterRaw = PulseFilter.assigned.rawValue
-    @AppStorage("pulse.ticketKind") private var ticketKindRaw = PulseTicketKind.all.rawValue
     @AppStorage("pulse.ticketStage") private var ticketStageRaw = PulseTicketStage.open.rawValue
+    @AppStorage("pulse.botStage") private var botStageRaw = PulseTicketStage.open.rawValue
     @AppStorage("pulse.group") private var groupRaw = "state"
     @AppStorage("pulse.project") private var project = ""
     @AppStorage("pulse.hot") private var hotOnly = false
@@ -226,7 +226,9 @@ struct PulseView: View {
 
     private var filter: PulseFilter { PulseFilter(rawValue: filterRaw) ?? .assigned }
     private var ticketFilter: PulseTicketPick {
-        PulseTicketPick(kind: PulseTicketKind(rawValue: ticketKindRaw) ?? .all, stage: PulseTicketStage(rawValue: ticketStageRaw) ?? .open)
+        let bot = segment == 3
+        return PulseTicketPick(kind: bot ? .chatbot : .manual,
+                               stage: PulseTicketStage(rawValue: bot ? botStageRaw : ticketStageRaw) ?? .open)
     }
 
     var body: some View {
@@ -237,7 +239,7 @@ struct PulseView: View {
                     noKey
                 } else {
                     sheetTop
-                    if segment == 0 { chatsList } else if segment == 2 { ticketsList } else { itemsList }
+                    if segment == 0 { chatsList } else if segment >= 2 { ticketsList } else { itemsList }
                 }
             }
             .onSheet()
@@ -251,6 +253,7 @@ struct PulseView: View {
         .onAppear {
             inbox.start()
             if store.stats == nil { Task { await store.look(numbers: true) } }
+            if store.hasKey { Task { await tickets.badges() } }
         }
         .onDisappear { inbox.stop() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
@@ -277,7 +280,7 @@ struct PulseView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
             PulseTopRow(onChats: close)
-            if inbox.busy || (segment == 2 && tickets.loading.contains(ticketFilter)) {
+            if inbox.busy || (segment >= 2 && tickets.loading.contains(ticketFilter)) {
                 ProgressView().controlSize(.small).tint(TopBar.ink)
             }
             Spacer(minLength: 0)
@@ -331,51 +334,54 @@ struct PulseView: View {
     private var badges: some View {
         let chatCount = chatList.reduce(0) { $0 + $1.unread }
         let itemCount = shown.count
-        let ticketCount = tickets.unresolved ?? 0
         return FilterRow {
             PulseBadge(title: "Chats", count: chatCount, dot: inbox.unread > 0, on: segment == 0) { pick(0) }
             PulseBadge(title: "Work items", count: itemCount, on: segment == 1) { pick(1) }
-            PulseBadge(title: "Tickets", count: ticketCount, on: segment == 2) { pick(2) }
+            PulseBadge(title: "Tickets", count: tickets.unresolved[.manual] ?? 0, on: segment == 2) { pick(2) }
+            PulseBadge(title: "Chatbot", count: tickets.unresolved[.chatbot] ?? 0, on: segment == 3) { pick(3) }
         }
     }
 
     @ViewBuilder private var listFilters: some View {
         if segment == 1 {
-            FilterRow {
-                FilterMenu(title: filter.title) {
+            HStack(spacing: 8) {
+                Menu {
                     ForEach(PulseFilter.allCases) { f in
                         FilterTick(title: "\(f.title)  \(narrow(items(f)).count)", on: f == filter) {
                             withAnimation(.snappy(duration: 0.2)) { filterRaw = f.rawValue }
                         }
                     }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(filter.title).font(.title3.weight(.semibold)).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                    }
+                    .foregroundStyle(Color.primary)
+                    .frame(height: FilterLook.height)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("List: " + filter.title)
+                Spacer(minLength: 0)
                 options
             }
-        } else if segment == 2 {
+        } else if segment >= 2 {
             let now = ticketFilter
             FilterRow {
-                FilterMenu(title: now.kind.title, on: now.kind != .all) {
-                    ForEach(PulseTicketKind.allCases) { k in
-                        FilterTick(title: k.title, on: k == now.kind) {
-                            pickTickets(PulseTicketPick(kind: k, stage: now.stage))
-                        }
-                    }
-                }
-                Rectangle().fill(Paper.line).frame(width: 1, height: 18).padding(.horizontal, 2)
                 ForEach(PulseTicketStage.allCases) { s in
                     FilterPill(title: s.title, count: tickets.totals[PulseTicketPick(kind: now.kind, stage: s)], on: s == now.stage) {
-                        pickTickets(PulseTicketPick(kind: now.kind, stage: s))
+                        pickTickets(s)
                     }
                 }
             }
         }
     }
 
-    private func pickTickets(_ p: PulseTicketPick) {
+    private func pickTickets(_ s: PulseTicketStage) {
+        let p = PulseTicketPick(kind: ticketFilter.kind, stage: s)
         guard p != ticketFilter else { return }
         withAnimation(.snappy(duration: 0.2)) {
-            ticketKindRaw = p.kind.rawValue
-            ticketStageRaw = p.stage.rawValue
+            if p.kind == .chatbot { botStageRaw = s.rawValue } else { ticketStageRaw = s.rawValue }
         }
         Task { await tickets.load(p) }
     }
@@ -387,7 +393,7 @@ struct PulseView: View {
 
     private var options: some View {
         let on = (groupRaw == "state" ? 0 : 1) + (project.isEmpty ? 0 : 1) + (hotOnly ? 1 : 0)
-        return FilterOptions(count: on) {
+        return Menu {
             Section("Group by") {
                 ForEach(0..<Self.groupings.count, id: \.self) { i in
                     FilterTick(title: Self.groupings[i].1, on: groupRaw == Self.groupings[i].0) { groupRaw = Self.groupings[i].0 }
@@ -407,7 +413,17 @@ struct PulseView: View {
                     }
                 }
             }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "line.3.horizontal.decrease").font(.system(size: 18, weight: .medium))
+                if on > 0 { Text("\(on)").font(.system(size: 13, weight: .semibold)).monospacedDigit() }
+            }
+            .foregroundStyle(on > 0 ? look.accent.color : Color.primary)
+            .frame(minWidth: 40, minHeight: FilterLook.height, alignment: .trailing)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(on > 0 ? "Options, \(on) on" : "Options")
     }
 
     private static let groupings = [("state", "Status"), ("due", "Due date"), ("priority", "Priority"), ("project", "Project")]
@@ -778,7 +794,7 @@ struct PulseView: View {
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListHeaderHeight, 0)
         .refreshable { await tickets.load(f, force: true) }
-        .onAppear { Task { await tickets.load(ticketFilter) } }
+        .task(id: ticketFilter) { await tickets.load(ticketFilter) }
     }
 
     private func ticketRow(_ t: PulseTicketLine) -> some View {
@@ -1370,17 +1386,22 @@ struct PulseThreadSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             PulseSectionHeader(title: t.ticket ? "Details" : "Description", icon: "doc.text", count: nil)
                 .padding(.top, -14)
-            Text(PulseInboxText.styled(PulseInboxText.clean(t.body), me: inbox.handle, accent: look.accent.color))
-                .font(.subheadline)
-                .lineLimit(more ? nil : 6)
-                .fixedSize(horizontal: false, vertical: true)
-            if PulseInboxText.clean(t.body).count > 280 {
+            let words = PulseInboxText.uncap(PulseInboxText.clean(t.body))
+            if !words.isEmpty {
+                Text(PulseInboxText.styled(words, me: inbox.handle, accent: look.accent.color))
+                    .font(.subheadline)
+                    .lineLimit(more ? nil : 6)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if words.count > 280 {
                 Button(more ? "Show less" : "Show more") { withAnimation(.snappy) { more.toggle() } }
                     .font(.caption.weight(.semibold))
                     .buttonStyle(.borderless)
             }
             let pics = PulseInboxText.pictures(t.body)
             if !pics.isEmpty { PulsePictureStack(ids: pics, width: 250) }
+            let caps = PulseInboxText.caps(t.body)
+            if !caps.isEmpty { PulseCapStack(ids: caps) }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1475,6 +1496,8 @@ struct PulseThreadSheet: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if !pics.isEmpty { PulsePictureStack(ids: pics, width: 210) }
+                    let caps = PulseInboxText.caps(n.text)
+                    if !caps.isEmpty { PulseCapStack(ids: caps, width: 230) }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
