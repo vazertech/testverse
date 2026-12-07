@@ -70,6 +70,16 @@ export const TOUCH = {
 };
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ADJ = { bright: 1, edge: 1, colour: 1, v: 0 };
+export function setLightAdjust(o = {}) {
+  for (const k of ["bright", "edge", "colour"]) if (o[k] != null && Number.isFinite(+o[k])) ADJ[k] = clamp(+o[k], 0, 2);
+  ADJ.v++;
+}
+export const lightAdjust = () => ({ bright: ADJ.bright, edge: ADJ.edge, colour: ADJ.colour });
+export function filterNums(name) {
+  const [g, b, v] = FILTERS[name];
+  return [g.map((c) => 1 + (c - 1) * ADJ.colour), Math.min(1.25, b * ADJ.bright), clamp(v * ADJ.edge, 0, 0.95)];
+}
 const rand = (a, b) => a + Math.random() * (b - a);
 const ease = (k) => k * k * (3 - 2 * k);
 const loadImg = (src) => new Promise((ok, bad) => {
@@ -937,10 +947,10 @@ export class Puppet {
   spinLit(S, i, lit) {
     const im = S.im[i];
     if (!lit) return im;
-    const key = i + ":" + lit, C = (S.lit ||= new Map());
+    const key = i + ":" + lit + ":" + ADJ.v, C = (S.lit ||= new Map());
     if (C.has(key)) { const v = C.get(key); C.delete(key); C.set(key, v); return v; }
     const cv = document.createElement("canvas"); cv.width = im.width; cv.height = im.height;
-    const g = cv.getContext("2d"), [tint, b] = FILTERS[lit];
+    const g = cv.getContext("2d"), [tint, b] = filterNums(lit);
     g.drawImage(im, 0, 0); g.globalCompositeOperation = "multiply";
     g.fillStyle = `rgb(${tint.map((v) => Math.round(Math.min(1, v * b) * 255)).join(",")})`; g.fillRect(0, 0, cv.width, cv.height);
     g.globalCompositeOperation = "destination-in"; g.drawImage(im, 0, 0);
@@ -968,7 +978,7 @@ export class Puppet {
     const im = hi ? Lp.plateHi : Lp.plate, key = hi ? "litHi" : "lit", lit = flt && FILTERS[flt] ? flt : null;
     const vig = this.vignetteOn();
     if (!hi && !lit) return im;
-    if (Lp[key] && Lp[key].flt === lit && Lp[key].vig === vig) return Lp[key].cv;
+    if (Lp[key] && Lp[key].flt === lit && Lp[key].vig === vig && Lp[key].adj === ADJ.v) return Lp[key].cv;
     const P = Lp.meta.plate, R = hi ? P.hi.rect : P.rect, W = im.width, H = im.height, k = W / R[2], [w, h] = Lp.meta.size;
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const g = cv.getContext("2d");
@@ -987,7 +997,7 @@ export class Puppet {
       g.globalCompositeOperation = "destination-out"; g.fillStyle = gr; g.fillRect(0, y0, W, H - y0);
     }
     g.globalCompositeOperation = "source-over";
-    Lp[key] = { flt: lit, vig, cv };
+    Lp[key] = { flt: lit, vig, adj: ADJ.v, cv };
     return cv;
   }
 
@@ -1059,7 +1069,7 @@ export class Puppet {
 
   bodyLit(Lx, flt) {
     if (!flt || !FILTERS[flt]) return Lx.body;
-    if (Lx.blit?.flt === flt) return Lx.blit.cv;
+    if (Lx.blit?.flt === flt && Lx.blit.adj === ADJ.v) return Lx.blit.cv;
     const im = Lx.body, B = Lx.meta.body, [cw, ch] = B.cell, k = cw / B.rect[2], [w, h] = Lx.meta.size;
     const cv = document.createElement("canvas"); cv.width = im.width; cv.height = im.height;
     const g = cv.getContext("2d");
@@ -1074,7 +1084,7 @@ export class Puppet {
       g.restore();
     }
     g.globalCompositeOperation = "destination-in"; g.drawImage(im, 0, 0); g.globalCompositeOperation = "source-over";
-    Lx.blit = { flt, cv };
+    Lx.blit = { flt, adj: ADJ.v, cv };
     return cv;
   }
 
@@ -1226,7 +1236,7 @@ function lerpRect(a, b, k) {
 }
 
 export function applyFilter(ctx, w, h, name, reach = 1, vignette = true) {
-  const [g, b, v] = FILTERS[name], q = reach;
+  const [g, b, v] = filterNums(name), q = reach;
   ctx.save();
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = "multiply";
   ctx.fillStyle = `rgb(${g.map((c) => Math.round(Math.min(1, c * b) * 255)).join(",")})`;

@@ -1,4 +1,4 @@
-import { Puppet } from "./puppet.js?v=34";
+import { Puppet, setLightAdjust, lightAdjust } from "./puppet.js?v=35";
 
 export const FACE = {
   soft: "F23", love: "F41", happy: "F10", giggle: "F24", excited: "F39", celebrate: "F11", pouty: "F22", sad: "F22",
@@ -262,3 +262,36 @@ class PhotoRig {
 }
 
 window.MooPhotoRig = PhotoRig;
+
+const LIGHT_KEY = "moo.desk.light";
+const LIGHT_NAMES = { "warm-lamp": "warm lamp", candle: "candlelight", "phone-glow": "phone glow", "morning-sun": "morning sun", "golden-hour": "golden hour" };
+try { setLightAdjust(JSON.parse(localStorage.getItem(LIGHT_KEY) || "{}")); } catch { /* none kept */ }
+const light = {
+  get: lightAdjust,
+  set(o) { setLightAdjust(o); try { localStorage.setItem(LIGHT_KEY, JSON.stringify(lightAdjust())); } catch { /* private mode */ } },
+  reset() { light.set({ bright: 1, edge: 1, colour: 1 }); },
+  now() {
+    const p = mouth.rig?.p;
+    if (!p?.look) return null;
+    const f = p.filterFor(p.look, p.filterOverride === undefined ? p.slotFilter : p.filterOverride);
+    return { id: f || null, name: f ? LIGHT_NAMES[f] || f : null };
+  },
+};
+window.MooDeskLight = light;
+{
+  const $ = (id) => document.getElementById(id), ids = { bright: "light-bright", edge: "light-edge", colour: "light-colour" };
+  const show = () => {
+    const a = light.get(), n = light.now(), photo = document.getElementById("face")?.dataset.style === "photo";
+    $("light-block").hidden = !photo;
+    for (const k in ids) $(ids[k]).value = a[k];
+    $("light-now").textContent = !n ? "The time of day picks it; you set the rest."
+      : n.id ? "The time of day picks it: " + n.name + " now. You set the rest." : "This look has its own light now.";
+  };
+  if ($("light-block")) {
+    for (const k in ids) $(ids[k]).addEventListener("input", (e) => light.set({ [k]: e.target.value }));
+    $("light-reset").addEventListener("click", () => { light.reset(); show(); });
+    $("settings-button")?.addEventListener("click", show);
+    $("style-select")?.addEventListener("change", () => setTimeout(show, 0));
+    show();
+  }
+}

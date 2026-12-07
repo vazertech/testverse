@@ -18,8 +18,8 @@
   <script src="/static/desk-display.js?v=21" defer></script>
   <script src="/static/desk-side.js?v=3" defer></script>
   <script src="/static/desk-deck.js?v=5" defer></script>
-  <script type="module" src="/static/desk-photo.js?v=33"></script>
-  <script src="/static/desk.js?v=41" defer></script>
+  <script type="module" src="/static/desk-photo.js?v=34"></script>
+  <script src="/static/desk.js?v=42" defer></script>
 </head>
 <body>
 <button id="wake-screen" aria-label="Wake Moo"></button>
@@ -218,6 +218,12 @@
   <label class="setting">Reply voice<select id="voice-provider"><option value="elevenlabs">My ElevenLabs voice</option><option value="local">Local · voice1</option></select></label>
   <label class="setting">Keep screen active all the time<input type="checkbox" id="always-active"></label>
   <label class="setting">Framing<select id="framing-select"><option value="closeup">Face and shoulders</option><option value="full">Full character</option></select></label>
+  <div id="light-block">
+    <div class="setting"><span>Light <small id="light-now">The time of day picks it; you set the rest.</small></span><button id="light-reset" type="button">Reset</button></div>
+    <label class="setting range">Brightness<input type="range" id="light-bright" min="0.5" max="1.8" step="0.05"></label>
+    <label class="setting range">Dark edges<input type="range" id="light-edge" min="0" max="2" step="0.05"></label>
+    <label class="setting range">Colour<input type="range" id="light-colour" min="0" max="2" step="0.05"></label>
+  </div>
   <p class="footnote">Pull a cheek gently, rub her chin, pat or stroke her head, or boop her nose. Three gentle head pats are praise.</p>
   <label class="setting">Quieter movements<input type="checkbox" id="motion-toggle"></label>
   <label class="setting" id="presence-setting"><span>Stay awake while I’m here <small id="presence-status">Use the front camera on this phone. Nothing is saved or uploaded.</small></span><input type="checkbox" id="presence-toggle"></label>

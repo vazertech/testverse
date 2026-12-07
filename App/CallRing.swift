@@ -25,6 +25,8 @@ final class CallRing: NSObject, CXProviderDelegate {
     private var current: (uuid: UUID, ring: MooRing)?
     private var done = Set<String>()
     private var later: (chat: String, at: Date)?
+    private var alerted: String?
+    nonisolated static let ringNow = "moo.ringnow"
 
     override init() {
         let c = CXProviderConfiguration()
@@ -55,6 +57,10 @@ final class CallRing: NSObject, CXProviderDelegate {
     func check() async {
         guard let got = await MooLink.shared.getJSON("/api/ring") else { return }
         let ring = MooRing(got["ring"] as? [String: Any])
+        if let a = alerted, ring?.id != a {
+            alerted = nil
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.ringNow])
+        }
         if let r = ring, current == nil, !done.contains(r.id) {
             show(r)
         } else if let c = current, ring?.id != c.ring.id {
@@ -75,9 +81,28 @@ final class CallRing: NSObject, CXProviderDelegate {
         u.supportsUngrouping = false
         u.supportsDTMF = false
         provider.reportNewIncomingCall(with: id, update: u) { [weak self] error in
-            guard error != nil else { return }
-            Task { @MainActor in if self?.current?.uuid == id { self?.current = nil } }
+            guard let error else { return }
+            let code = (error as NSError).code
+            Task { @MainActor in
+                guard let self, self.current?.uuid == id else { return }
+                self.current = nil
+                self.alert(r, code: code)
+            }
         }
+    }
+
+    private func alert(_ r: MooRing, code: Int) {
+        done.insert(r.id)
+        alerted = r.id
+        let n = UNMutableNotificationContent()
+        n.title = "Moo"
+        n.body = r.title == "Moo" ? "Calling you" : "Calling you · " + r.title
+        n.sound = UNNotificationSound(named: UNNotificationSoundName(Self.sound))
+        n.interruptionLevel = .timeSensitive
+        n.categoryIdentifier = PlannedCalls.category
+        n.userInfo = ["call": r.chat]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.ringNow, content: n, trigger: nil))
+        Task { _ = await MooLink.shared.getJSON("/api/ring?err=callkit-\(code)") }
     }
 
     func answerFromAlert(chat: String) async {

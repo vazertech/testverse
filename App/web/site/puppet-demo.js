@@ -1,4 +1,4 @@
-import { Puppet, AmpDriver, SimDriver, MOOD_FACE, FILTERS, TOUCH } from "./puppet.js?v=34";
+import { Puppet, AmpDriver, SimDriver, MOOD_FACE, FILTERS, TOUCH } from "./puppet.js?v=35";
 import { FACE, FRONT_FACE } from "./desk-photo.js?v=32";
 
 const $ = (id) => document.getElementById(id);

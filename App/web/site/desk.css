@@ -116,7 +116,7 @@ dialog p { color:#b5b0ab; font-size:13px; line-height:1.65; }
 .setting { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:17px 0; border-bottom:1px solid #ffffff0c; font-size:13px; }
 .setting small { display:block; color:var(--muted); font-size:11px; line-height:1.5; margin-top:4px; max-width:220px; }
 .setting select,.setting button { max-width:200px; font-size:11px; border:1px solid #ffffff1a; background:#222127; color:var(--text); border-radius:9px; padding:8px; }
-.setting button { white-space:nowrap; } input[type="checkbox"] { accent-color:var(--accent); width:18px; height:18px; }
+.setting button { white-space:nowrap; } .setting.range input { width:min(190px,48vw); accent-color:var(--accent); } input[type="checkbox"] { accent-color:var(--accent); width:18px; height:18px; }
 .text-button { padding:14px 0 0; background:none; color:#aa9b94; font-size:11px; border:none; text-decoration:underline; text-underline-offset:4px; }
 dialog .footnote { color:#8f8986; font-size:11px; margin-bottom:0; }
 .primary { border:0; border-radius:12px; padding:13px 18px; background:#e8c9ae; color:#34261f; font-size:13px; font-weight:650; width:100%; }

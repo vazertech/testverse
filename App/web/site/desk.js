@@ -7,7 +7,7 @@
   const SLEEP_DELAY=5*60*1000, VOICE="/api/desk/voice";
   const S = { session:null, voiceReady:false, online:false, connected:false, busy:false, state:"idle", turn:0, holding:false,
     rec:null, reaction:null, reactionUntil:0, story:0, storyTimers:[], lastTouch:Date.now(), following:false,
-    mood:{name:"soft",pose:C.EX.soft}, pendingEvent:null, preview:false, auditing:false };
+    mood:{name:"soft",pose:C.EX.soft}, pendingEvent:null, preview:false, auditing:false, drive:false };
   const phone = typeof window.MooDesk?.getItem === "function" ? window.MooDesk : null;
   const read = key => {
     try { const v=phone?.getItem(key); if(v!=null) return v; } catch (_) {}
@@ -274,7 +274,16 @@
     if(S.turnCue&&!S.reaction){S.reaction=S.turnCue;S.reactionUntil=Date.now()+1500;setTimeout(()=>{if(turn===S.turn&&!S.busy)settle();},1530);}
     S.turnCue=null; S.busy=false; S.holding=false; S.rec=null; activity(); state("idle"); rig.gazeTo(0,0); releaseCaption(); if(resumeWake)wake?.resume(0);
     if(S.pendingEvent) { const ev=S.pendingEvent; S.pendingEvent=null; avatarEvent(ev); }
+    driveOn();
   }
+  function drive(on){
+    S.drive=!!on; document.body.dataset.drive=S.drive?"on":"";
+    if(S.drive)driveOn(); else if(S.rec&&S.rec.mode==="followup")stopTalk(false);
+  }
+  function driveOn(){
+    setTimeout(()=>{if(S.drive&&!S.busy&&!S.rec&&!document.hidden&&!dialogsOpen())startTalk("followup",Date.now()+DRIVE_WINDOW);},400);
+  }
+  window.MooDeskDrive={set:drive,get:()=>S.drive};
   async function cancelTurn(message="") {
     S.retryTurn=null;
     ++S.turn; turnAbort?.abort(); S.holding=false; clearTimeout(recordTimer); await recorder.stop(); S.rec=null;
@@ -386,7 +395,7 @@
     side.refresh();
     if(failed||P.failed){S.reaction="confused";S.reactionUntil=Date.now()+2200;}
     else clearCaption(true);
-    const follow=conversation&&!failed&&!P.failed&&P.completedTurn===turn&&(S.asked||!wake?.enabled);
+    const follow=conversation&&!failed&&!P.failed&&P.completedTurn===turn&&(S.drive||S.asked||!wake?.enabled);
     if(conversation&&(failed||P.failed)){await retryWithVoice(turn,P.failed?"audio":retryKind,$("#her").textContent);return;}
     await finishTurn(turn,!follow||document.hidden||dialogsOpen());
     if(follow&&turn===S.turn&&!document.hidden&&!dialogsOpen())await startTalk("followup");
@@ -405,7 +414,7 @@
     }catch(_){}
     if(turn===S.turn)await finishTurn(turn);
   }
-  const HEAR_MIN=.005, START=.12, END_PAUSE=1.3, MIN_VOICE=.3, BUMP=2.5, PRE_ROLL=6400, FOLLOW_WINDOW=10000;
+  const HEAR_MIN=.005, START=.12, END_PAUSE=1.3, MIN_VOICE=.3, BUMP=2.5, PRE_ROLL=6400, FOLLOW_WINDOW=10000, DRIVE_WINDOW=60000;
   let warmedAt=0;
   function warmUp(){
     if(Date.now()-warmedAt<30000)return;
@@ -429,7 +438,7 @@
     const keyword=matcher?new window.MooWakeCore.Keyword(wake.model):null;
     function armDeadline(renew=false){
       clearTimeout(recordTimer);
-      if(renew||!record.until)record.until=Date.now()+(followup?FOLLOW_WINDOW:mode==="wake"?8000:25000);
+      if(renew||!record.until)record.until=Date.now()+(followup?(S.drive?DRIVE_WINDOW:FOLLOW_WINDOW):mode==="wake"?8000:25000);
       recordTimer=setTimeout(()=>{
         if(S.rec!==record)return;
         if(handsFree&&record.heard)recordTimer=setTimeout(()=>{if(S.rec===record)stopTalk(true);},17000);
@@ -492,6 +501,7 @@
     function handleOpenError(e){
       if(S.rec!==record||turn!==S.turn)return;
       S.rec=null;clearTimeout(recordTimer);
+      if(S.drive)drive(false);
       recorder.stop().then(()=>{
         if(turn===S.turn)return retryWithVoice(turn,"mic",window.MooMicrophone.errorText(e),
           !followup&&e.name!=="NotAllowedError"&&e.name!=="SecurityError");
@@ -537,7 +547,7 @@
       }
       if(!acceptedSpeech(transcript)){if(r.mode==="followup"){await listenOn(r);return;}await retryWithVoice(r.turn,"language","Hindi or English, please. I didn’t catch that clearly.");return;}
       const closing=closer(text);
-      if(closing){S.asked=false;side.close();deck?.home();await retryWithVoice(r.turn,closing,(closing==="night"?"Good night. ":"Okay. ")+(wake?.enabled?"Say “Momo” when you need me.":"Tap the mic when you need me."),false);return;}
+      if(closing){S.asked=false;drive(false);side.close();deck?.home();await retryWithVoice(r.turn,closing,(closing==="night"?"Good night. ":"Okay. ")+(wake?.enabled?"Say “Momo” when you need me.":"Tap the mic when you need me."),false);return;}
       const deckFirst=deck?.away?deck.ask(text):null;
       const view=deckFirst?null:window.MooDeskSide.ask(text,side.isOpen);
       if(view){
@@ -596,7 +606,8 @@
   }});
   async function teach() {activity();$("#preferences").close();await wake.enroll();$("#teach").showModal();}
   $("#wake-button").addEventListener("click",()=>{unlock();if(!wake.model)teach();else if(wake.enabled)wake.stop();else wake.start();});
-  $("#settings-button").addEventListener("click",()=>{if(S.busy)return;activity();wake.suspend();$("#preferences").showModal();});
+  $("#settings-button").addEventListener("click",()=>{if(S.busy&&!(S.drive&&S.rec?.mode==="followup"))return;if(S.rec)stopTalk(false);activity();wake.suspend();$("#preferences").showModal();});
+  $("#preferences").addEventListener("close",()=>driveOn());
   $("#preferences").addEventListener("close",()=>{if(!$("#teach").open)wake.resume();});
   $("#style-select").addEventListener("change",e=>{face.dataset.style=e.target.value;save("moo.face.style",e.target.value);});
   $("#motion-toggle").addEventListener("change",e=>{rig.reduced=e.target.checked;document.body.classList.toggle("quiet",rig.reduced);save("moo.face.quiet",String(rig.reduced));});
@@ -652,7 +663,7 @@
       wake.suspend();gestures.cancel();talkPointer=null;rig.releaseTouch?.();
       if(S.rec||S.holding)cancelTurn();
       else if(P.playing){P.audio.pause();P.suspended=true;clearTimeout(P.watchdog);}
-    }else{poll();if(P.playing&&P.suspended)playCurrent();else if(P.q.length)nextAudio();if(!S.busy)wake.resume();}
+    }else{poll();if(P.playing&&P.suspended)playCurrent();else if(P.q.length)nextAudio();if(!S.busy)wake.resume();driveOn();}
   });
   function idle() {
     if(!S.auditing&&!PIN&&!S.busy&&!S.reaction&&!S.following&&!dialogsOpen()&&!document.hidden&&S.online&&!face.classList.contains("dim")) {

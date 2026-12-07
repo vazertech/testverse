@@ -25,6 +25,10 @@ final class NoticeTaps: NSObject, UNUserNotificationCenterDelegate {
                                 withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
         let chat = n.request.content.userInfo["chat"] is String
         let tool = n.request.identifier.hasPrefix("tools.")
+        if n.request.identifier == CallRing.ringNow {
+            done([.banner, .list, .sound])
+            return
+        }
         if n.request.content.userInfo["call"] is String {
             Task { @MainActor in
                 await CallRing.shared.check()
@@ -644,37 +648,44 @@ struct VideoCall: View {
                     top("waveform", desk.hearing == "listening" ? "Listening" : desk.hearing == "ready" ? "Waiting for Momo" : "Momo",
                         dot: desk.hearing == "listening" ? Color.blue : desk.hearing == "ready" ? Color.green : nil) { desk.tap("wake-button") }
                     Spacer()
-                    top("checklist", "Log and to-do list") { desk.tap("side-button") }
                     top("slider.horizontal.3", "Settings") { desk.settings() }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
                 Spacer()
-                Label(holding ? "Release to send" : "Hold to talk", systemImage: "mic.fill")
+                Label(desk.drive ? "Hands-free · just talk" : holding ? "Release to send" : "Hold to talk",
+                      systemImage: desk.drive ? "waveform" : "mic.fill")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 20).frame(height: 46)
-                    .glass(Capsule(), tint: holding ? Color.blue : nil, fallback: Color.white.opacity(holding ? 0.34 : 0.18))
+                    .glass(Capsule(), tint: holding || desk.drive ? Color.blue : nil,
+                           fallback: holding || desk.drive ? Color.blue.opacity(0.55) : Color.white.opacity(0.18))
                     .scaleEffect(holding ? 0.95 : 1)
                     .animation(.easeOut(duration: 0.12), value: holding)
                     .contentShape(Capsule())
                     .gesture(DragGesture(minimumDistance: 0)
                         .onChanged { _ in if !holding { holding = true; desk.talk("pointerdown") } }
                         .onEnded { _ in holding = false; desk.talk("pointerup") })
-                    .accessibilityLabel("Hold to talk")
+                    .accessibilityLabel(desk.drive ? "Hands-free, just talk" : "Hold to talk")
                     .padding(.bottom, 18)
                 HStack(spacing: 30) {
                     round("phone.fill", "Voice", Color.white.opacity(0.22)) { link.switchCall(drive: false) }
-                    round("car.fill", "Drive", Color.white.opacity(0.22)) { link.switchCall(drive: true) }
+                    round("car.fill", desk.drive ? "Drive on" : "Drive", desk.drive ? Color.blue : Color.white.opacity(0.22)) {
+                        desk.setDrive(!desk.drive)
+                    }
                     round("phone.down.fill", "End", Color.red) { link.tab = "moo" }
                 }
                 .padding(.bottom, 24)
             }
             .zIndex(1)
+            .opacity(desk.prefsOpen ? 0 : 1)
+            .allowsHitTesting(!desk.prefsOpen)
+            .animation(.easeOut(duration: 0.2), value: desk.prefsOpen)
         }
         .statusBarHidden()
         .onAppear { StatusBar.hide(true) }
         .onDisappear { StatusBar.hide(false) }
         .onDisappear { if holding { holding = false; desk.talk("pointercancel") } }
+        .onDisappear { desk.drive = false; desk.prefsOpen = false }
     }
 
     private func top(_ symbol: String, _ label: String, dot: Color? = nil, _ act: @escaping () -> Void) -> some View {
@@ -696,7 +707,7 @@ struct VideoCall: View {
             VStack(spacing: 6) {
                 Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
                     .frame(width: 62, height: 62)
-                    .glass(Circle(), tint: fill == Color.red ? Color.red : nil, fallback: fill)
+                    .glass(Circle(), tint: fill == Color.red || fill == Color.blue ? fill : nil, fallback: fill)
                 Text(label).font(.caption.weight(.medium)).foregroundStyle(.white)
             }
             .contentShape(Rectangle())
@@ -711,6 +722,13 @@ final class DeskPage: ObservableObject {
     static let shared = DeskPage()
     weak var web: WKWebView?
     @Published var hearing = ""
+    @Published var drive = false
+    @Published var prefsOpen = false
+
+    func setDrive(_ on: Bool) {
+        drive = on
+        run("window.MooDeskDrive?.set(\(on))")
+    }
 
     func tap(_ id: String) {
         run("document.getElementById('\(id)')?.click()")
@@ -912,6 +930,8 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         if let p = d["panel"] as? String, p == "pc" || p == "setup" { MooLink.shared.tab = p }
         if d["video"] != nil { MooLink.shared.tab = "video" }
         if let h = d["deskHear"] as? String { DeskPage.shared.hearing = h }
+        if let v = d["deskDrive"] as? NSNumber { DeskPage.shared.drive = v.boolValue }
+        if let v = d["deskPrefs"] as? NSNumber { DeskPage.shared.prefsOpen = v.boolValue }
         if d["tabs"] != nil || d["call"] != nil || d["me"] != nil { TabState.shared.take(d) }
         if let p = d["pulse"] as? [String: Any] { PulseStore.shared.handle(p) }
         if let s = d["slack"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" {
@@ -1181,7 +1201,17 @@ enum Bridge {
       const s = document.createElement("style");
       s.textContent = `
         html.ios-call #controls { display:none; }
-        @media (orientation: portrait) { html.ios-call [data-style="photo"] #photo { scale:.8; transform-origin:50% 100%; } }
+        @media (orientation: portrait) { html.ios-call [data-style="photo"] #photo { translate:0 9%; } }
+        html.ios-call #preferences { position:fixed; inset:auto 0 0 0; margin:0; width:100%; max-width:none;
+          max-height:78vh; border:none; border-radius:28px 28px 0 0; overflow:auto; overscroll-behavior:contain;
+          padding:30px 22px calc(env(safe-area-inset-bottom) + 18px); background:#17171cf5; box-shadow:0 -18px 60px #0009; }
+        html.ios-call #preferences[open] { animation:moo-sheet .3s cubic-bezier(.2,.8,.2,1); }
+        html.ios-call #preferences::before { content:""; position:absolute; top:9px; left:50%; width:38px; height:5px;
+          margin-left:-19px; border-radius:3px; background:#ffffff38; }
+        html.ios-call #preferences::backdrop { background:#0007; backdrop-filter:none; }
+        html.ios-call #preferences .eyebrow { display:none; }
+        html.ios-call #preferences h1 { font-size:20px; margin:0 0 6px; }
+        @keyframes moo-sheet { from { transform:translateY(100%); } to { transform:none; } }
         html.ios-call #cap { top:calc(max(12px, env(safe-area-inset-top)) + 60px); }
         html.ios-call #dot { top:calc(env(safe-area-inset-top) + 66px); right:22px; }
         html.ios-call #listen-label { bottom:calc(${low} + 190px); }
@@ -1193,6 +1223,32 @@ enum Bridge {
       const hear = () => { const h = document.body.dataset.hearing || ""; if (h !== heard) { heard = h; post({ deskHear: h }); } };
       new MutationObserver(hear).observe(document.body, { attributes: true, attributeFilter: ["data-hearing"] });
       hear();
+
+      let drove = null;
+      const drv = () => { const v = document.body.dataset.drive === "on"; if (v !== drove) { drove = v; post({ deskDrive: v }); } };
+      new MutationObserver(drv).observe(document.body, { attributes: true, attributeFilter: ["data-drive"] });
+      drv();
+      const prefs = document.getElementById("preferences");
+      if (prefs) {
+        const tell = () => post({ deskPrefs: prefs.open });
+        new MutationObserver(tell).observe(prefs, { attributes: true, attributeFilter: ["open"] });
+        prefs.addEventListener("click", e => {
+          if (e.target !== prefs) return;
+          const r = prefs.getBoundingClientRect();
+          if (e.clientY < r.top) prefs.close();
+        });
+        let y0 = null, dy = 0;
+        prefs.addEventListener("touchstart", e => { y0 = prefs.scrollTop <= 0 ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+        prefs.addEventListener("touchmove", e => {
+          if (y0 === null) return;
+          dy = Math.max(0, e.touches[0].clientY - y0);
+          prefs.style.transform = dy ? "translateY(" + dy + "px)" : "";
+        }, { passive: true });
+        prefs.addEventListener("touchend", () => {
+          if (y0 !== null && dy > 90) prefs.close();
+          y0 = null; dy = 0; prefs.style.transform = "";
+        });
+      }
 
       const talk = document.getElementById("talk-button");
       if (talk) { talk.setPointerCapture = () => {}; talk.releasePointerCapture = () => {}; talk.hasPointerCapture = () => false; }
