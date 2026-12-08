@@ -127,6 +127,7 @@ struct PulseSectionHeader: View {
     var icon: String
     var count: Int?
     var tint: Color = .secondary
+    var top: CGFloat = 14
 
     var body: some View {
         HStack(spacing: 7) {
@@ -136,7 +137,7 @@ struct PulseSectionHeader: View {
             Spacer()
         }
         .textCase(nil)
-        .padding(.top, 14)
+        .padding(.top, top)
         .padding(.bottom, 2)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
@@ -209,8 +210,8 @@ struct PulseView: View {
     @ObservedObject private var tickets = PulseTickets.shared
     @AppStorage("pulse.segment") private var segment = 0
     @AppStorage("pulse.filter") private var filterRaw = PulseFilter.assigned.rawValue
-    @AppStorage("pulse.ticketStage") private var ticketStageRaw = PulseTicketStage.open.rawValue
-    @AppStorage("pulse.botStage") private var botStageRaw = PulseTicketStage.open.rawValue
+    @State private var ticketStageRaw = PulseTicketStage.all.rawValue
+    @State private var botStageRaw = PulseTicketStage.all.rawValue
     @AppStorage("pulse.group") private var groupRaw = "state"
     @AppStorage("pulse.project") private var project = ""
     @AppStorage("pulse.hot") private var hotOnly = false
@@ -228,7 +229,7 @@ struct PulseView: View {
     private var ticketFilter: PulseTicketPick {
         let bot = segment == 3
         return PulseTicketPick(kind: bot ? .chatbot : .manual,
-                               stage: PulseTicketStage(rawValue: bot ? botStageRaw : ticketStageRaw) ?? .open)
+                               stage: PulseTicketStage(rawValue: bot ? botStageRaw : ticketStageRaw) ?? .all)
     }
 
     var body: some View {
@@ -309,7 +310,7 @@ struct PulseView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 16)
-        .padding(.bottom, 6)
+        .padding(.bottom, segment == 1 ? 0 : 6)
     }
 
     private var search: some View {
@@ -688,7 +689,8 @@ struct PulseView: View {
                 Section {
                     ForEach(g.items, id: \.key) { it in itemRow(it, mentioned: mentioned.contains(it.key)) }
                 } header: {
-                    PulseSectionHeader(title: g.title, icon: g.icon, count: g.items.count, tint: g.tint)
+                    PulseSectionHeader(title: g.title, icon: g.icon, count: g.items.count, tint: g.tint,
+                                       top: g.id == groups.first?.id ? 2 : 14)
                 }
                 .listSectionSeparator(.hidden)
             }
@@ -698,6 +700,7 @@ struct PulseView: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListHeaderHeight, 0)
+        .contentMargins(.top, 0, for: .scrollContent)
         .refreshable {
             await store.look(numbers: true, force: true)
             await inbox.refresh(force: true)

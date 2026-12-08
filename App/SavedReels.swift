@@ -137,6 +137,8 @@ struct ReelPager: View {
     let close: () -> Void
     @State private var current: String?
     @AppStorage("reels.sound") private var sound = false
+    @AppStorage("reels.auto") private var auto = false
+    @State private var note = ""
 
     init(start: String, close: @escaping () -> Void) {
         self.start = start
@@ -150,7 +152,7 @@ struct ReelPager: View {
                 ScrollView(.vertical) {
                     LazyVStack(spacing: 0) {
                         ForEach(store.shown) { r in
-                            ReelPage(reel: r, active: current == r.code, sound: sound)
+                            ReelPage(reel: r, active: current == r.code, sound: sound, next: { next(after: r.code) })
                                 .containerRelativeFrame([.horizontal, .vertical])
                                 .id(r.code)
                         }
@@ -166,10 +168,20 @@ struct ReelPager: View {
             HStack {
                 round("xmark", "Close") { close() }
                 Spacer()
+                round("arrow.up.arrow.down", auto ? "Auto-scroll off" : "Auto-scroll on", on: auto) { flipAuto() }
                 round(sound ? "speaker.wave.2.fill" : "speaker.slash.fill", sound ? "Sound off" : "Sound on") { sound.toggle() }
             }
             .padding(.horizontal, 12)
             .padding(.top, 8)
+            if !note.isEmpty {
+                Text(note)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Capsule().fill(Color.black.opacity(0.6)))
+                    .padding(.top, 60)
+                    .allowsHitTesting(false)
+            }
         }
         .background(Color.black.ignoresSafeArea())
         .onAppear { ReelAudio.on() }
@@ -177,15 +189,33 @@ struct ReelPager: View {
         .onChange(of: store.shown.isEmpty) { _, none in if none { close() } }
     }
 
-    private func round(_ icon: String, _ label: String, _ act: @escaping () -> Void) -> some View {
+    private func round(_ icon: String, _ label: String, on: Bool = false, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(on ? .black : .white)
                 .frame(width: 36, height: 36)
-                .background(Circle().fill(Color.black.opacity(0.5)))
+                .background(Circle().fill(on ? Color.white : Color.black.opacity(0.5)))
         }
         .accessibilityLabel(label)
+    }
+
+    private func flipAuto() {
+        auto.toggle()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        let say = auto ? "Auto-scroll on" : "Auto-scroll off"
+        note = say
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            if note == say { note = "" }
+        }
+    }
+
+    private func next(after code: String) {
+        guard auto, current == code else { return }
+        let list = store.shown
+        guard let i = list.firstIndex(where: { $0.code == code }), i + 1 < list.count else { return }
+        withAnimation(.easeOut(duration: 0.28)) { current = list[i + 1].code }
     }
 }
 
@@ -194,6 +224,7 @@ struct ReelPage: View {
     let reel: SavedReel
     let active: Bool
     let sound: Bool
+    var next: () -> Void = {}
     @State private var player: AVQueuePlayer?
     @State private var looper: AVPlayerLooper?
     @State private var paused = false
@@ -202,6 +233,7 @@ struct ReelPage: View {
     @State private var retried = false
     @State private var removing = false
     @State private var watcher: AnyCancellable?
+    @State private var ender: AnyCancellable?
 
     var body: some View {
         let have = store.hasVideo(reel.code)
@@ -270,6 +302,13 @@ struct ReelPage: View {
         .onChange(of: active) { _, _ in sync() }
         .onChange(of: have) { _, _ in sync() }
         .onChange(of: reel.video) { _, _ in sync() }
+        .onChange(of: store.trouble[reel.code]) { _, t in
+            guard t != nil else { return }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                if store.trouble[reel.code] != nil, !store.hasVideo(reel.code) { next() }
+            }
+        }
         .onChange(of: sound) { _, s in player?.isMuted = !s }
     }
 
@@ -374,6 +413,11 @@ struct ReelPage: View {
             looper = l
             q.isMuted = !sound
             player = q
+            let done = next
+            ender = l.publisher(for: \.loopCount).receive(on: DispatchQueue.main).sink { n in
+                guard n > 0 else { return }
+                Task { @MainActor in done() }
+            }
             if live {
                 let code = reel.code
                 watcher = l.publisher(for: \.status).receive(on: DispatchQueue.main).sink { s in
@@ -398,6 +442,7 @@ struct ReelPage: View {
 
     private func stop() {
         watcher = nil
+        ender = nil
         player?.pause()
         looper = nil
         player = nil

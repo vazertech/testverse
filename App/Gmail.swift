@@ -307,6 +307,7 @@ struct GmailMail: Identifiable, Equatable, Sendable {
     let from: String
     let fromRaw: String
     let to: String
+    let cc: String
     let replyTo: String
     let subject: String
     let messageID: String
@@ -336,6 +337,7 @@ struct GmailFile: Identifiable, Equatable, Sendable {
 
 struct GmailReplyTo: Sendable {
     let to: String
+    let cc: String
     let subject: String
     let messageID: String
     let references: String
@@ -516,7 +518,8 @@ enum GmailParse {
             let c = content((m["payload"] as? [String: Any]) ?? [:], message: id)
             let body = clean(c.plain.isEmpty ? unhtml(c.html) : c.plain)
             return GmailMail(id: id, from: sender(h["from"] ?? ""), fromRaw: h["from"] ?? "",
-                             to: h["to"] ?? "", replyTo: h["reply-to"] ?? "", subject: spaces(h["subject"] ?? ""),
+                             to: h["to"] ?? "", cc: h["cc"] ?? "", replyTo: h["reply-to"] ?? "",
+                             subject: spaces(h["subject"] ?? ""),
                              messageID: (h["message-id"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
                              references: h["references"] ?? "", at: millis(m), mine: labels(m).contains("SENT"),
                              body: body.isEmpty ? spaces(unescape((m["snippet"] as? String) ?? "")) : body,
@@ -719,12 +722,48 @@ enum GmailParse {
         return named[n] ?? named[n.lowercased()]
     }
 
-    static func replyTarget(_ mails: [GmailMail]) -> GmailReplyTo? {
+    static func replyTarget(_ mails: [GmailMail], me: String = GmailKey.email) -> GmailReplyTo? {
         let theirs = mails.filter { !$0.mine }
         guard let m = theirs.last ?? mails.last else { return nil }
-        let to = theirs.isEmpty ? m.to : (m.replyTo.trimmingCharacters(in: .whitespaces).isEmpty ? m.fromRaw : m.replyTo)
-        guard !to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return GmailReplyTo(to: to, subject: m.subject, messageID: m.messageID, references: m.references)
+        var mine = Set(mails.filter(\.mine).map { address($0.fromRaw).addr.lowercased() })
+        mine.insert(me.trimmingCharacters(in: .whitespaces).lowercased())
+        mine.remove("")
+        var seen = Set<String>()
+        func pick(_ list: String) -> [String] {
+            entries(list).filter { e in
+                let a = address(e).addr.lowercased()
+                guard a.contains("@"), !mine.contains(a), !seen.contains(a) else { return false }
+                seen.insert(a)
+                return true
+            }
+        }
+        let first = theirs.isEmpty ? m.to : (m.replyTo.trimmingCharacters(in: .whitespaces).isEmpty ? m.fromRaw : m.replyTo)
+        var to = pick(first)
+        var cc = pick(theirs.isEmpty ? m.cc : m.to + ", " + m.cc)
+        if to.isEmpty, !cc.isEmpty { to = [cc.removeFirst()] }
+        guard !to.isEmpty else { return nil }
+        return GmailReplyTo(to: to.joined(separator: ", "), cc: cc.joined(separator: ", "), subject: m.subject,
+                            messageID: m.messageID, references: m.references)
+    }
+
+    static func entries(_ list: String) -> [String] {
+        var parts: [String] = []
+        var cur = ""
+        var quoted = false
+        var angle = false
+        for ch in list {
+            if ch == "\"" { quoted.toggle() }
+            if ch == "<" && !quoted { angle = true }
+            if ch == ">" && !quoted { angle = false }
+            if ch == "," && !quoted && !angle {
+                parts.append(cur)
+                cur = ""
+            } else {
+                cur.append(ch)
+            }
+        }
+        parts.append(cur)
+        return parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
 
     static func reSubject(_ s: String) -> String {
@@ -733,12 +772,14 @@ enum GmailParse {
         return ("Re: " + t).trimmingCharacters(in: .whitespaces)
     }
 
-    static func draftRaw(to: String, subject: String, inReplyTo: String, references: String, body: String,
+    static func draftRaw(to: String, cc: String = "", subject: String, inReplyTo: String, references: String, body: String,
                          html: String? = nil) -> String {
         func one(_ v: String) -> String {
             spaces(v.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " "))
         }
-        var lines = [fold("To: " + addresses(one(to))), fold("Subject: " + words(one(subject)))]
+        var lines = [fold("To: " + addresses(one(to)))]
+        if !one(cc).isEmpty { lines.append(fold("Cc: " + addresses(one(cc)))) }
+        lines.append(fold("Subject: " + words(one(subject))))
         let ref = one(inReplyTo)
         if !ref.isEmpty {
             lines.append(fold("In-Reply-To: " + ref))

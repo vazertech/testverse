@@ -226,7 +226,8 @@ final class GmailThreadModel: ObservableObject {
             return nil
         }
         let snap = NSAttributedString(attributedString: rich.text)
-        let raw = GmailParse.draftRaw(to: to.to, subject: GmailParse.reSubject(to.subject.isEmpty ? subject : to.subject),
+        let raw = GmailParse.draftRaw(to: to.to, cc: to.cc,
+                                      subject: GmailParse.reSubject(to.subject.isEmpty ? subject : to.subject),
                                       inReplyTo: to.messageID, references: to.references, body: text,
                                       html: RichText.html(snap))
         return (raw, snap)
@@ -505,31 +506,43 @@ struct GmailThreadView: View {
 
     @ViewBuilder
     private var bottom: some View {
+        let who = replyPeople
         if m.writing {
-            ReplyComposer(m: m, rich: m.rich, to: replyName)
+            ReplyComposer(m: m, rich: m.rich, to: Self.names(who), all: who.count > 1)
         } else {
-            ReplyButton(m: m, rich: m.rich)
+            ReplyButton(m: m, rich: m.rich, all: who.count > 1)
         }
     }
 
-    private var replyName: String {
-        guard let t = GmailParse.replyTarget(m.mails) else { return "" }
-        let p = GmailLook.people(t.to)
-        return p.first ?? ""
+    private var replyPeople: [String] {
+        guard let t = GmailParse.replyTarget(m.mails) else { return [] }
+        return GmailLook.people(t.to + ", " + t.cc)
+    }
+
+    static func names(_ p: [String]) -> String {
+        switch p.count {
+        case 0: return ""
+        case 1: return p[0]
+        case 2: return p[0] + " and " + p[1]
+        case 3: return p[0] + ", " + p[1] + " and " + p[2]
+        default: return p[0] + ", " + p[1] + " and \(p.count - 2) more"
+        }
     }
 }
 
 struct ReplyButton: View {
     @ObservedObject var m: GmailThreadModel
     @ObservedObject var rich: RichText
+    var all = false
 
     var body: some View {
         Button {
             Haptic.tap()
             m.writing = true
         } label: {
-            Label(rich.isEmpty ? (m.sent ? "Reply · sent" : "Reply") : m.saved ? "Reply · saved to drafts" : "Edit reply",
-                  systemImage: "arrowshape.turn.up.left")
+            Label(rich.isEmpty ? (m.sent ? "Reply · sent" : all ? "Reply all" : "Reply")
+                    : m.saved ? "Reply · saved to drafts" : "Edit reply",
+                  systemImage: all ? "arrowshape.turn.up.left.2" : "arrowshape.turn.up.left")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
@@ -548,14 +561,16 @@ struct ReplyComposer: View {
     @ObservedObject var m: GmailThreadModel
     @ObservedObject var rich: RichText
     let to: String
+    var all = false
     @ObservedObject private var g = GmailStore.shared
     @State private var asking = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: "arrowshape.turn.up.left").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                Text(to.isEmpty ? "Reply" : "Reply to " + to)
+                Image(systemName: all ? "arrowshape.turn.up.left.2" : "arrowshape.turn.up.left")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                Text(to.isEmpty ? "Reply" : (all ? "Reply all to " : "Reply to ") + to)
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 6)
                 Button {
