@@ -24,12 +24,12 @@ final class ReelStore: ObservableObject {
     @Published private(set) var order: [String] = []
     @Published private(set) var items: [String: SavedReel] = [:]
     @Published private(set) var copying = 0
-    @Published var cellular = UserDefaults.standard.bool(forKey: "reels.cellular") {
-        didSet { UserDefaults.standard.set(cellular, forKey: "reels.cellular"); wake() }
-    }
+    @Published private(set) var asking: Set<String> = []
+    @Published private(set) var trouble: [String: String] = [:]
     private var skip: Set<String> = []
     private var watched: Set<String> = []
-    private var asked: Set<String> = []
+    private var kept: Set<String> = []
+    private var infoAt: [String: Date] = [:]
     private var busy: Set<String> = []
     private var failed: [String: Date] = [:]
     private let dir: URL
@@ -41,6 +41,7 @@ final class ReelStore: ObservableObject {
         var items: [String: SavedReel]
         var skip: [String]
         var watched: [String]?
+        var kept: [String]?
     }
 
     private init() {
@@ -57,6 +58,11 @@ final class ReelStore: ObservableObject {
             items = i.items
             skip = Set(i.skip)
             watched = Set(i.watched ?? [])
+            kept = Set(i.kept ?? [])
+            if !UserDefaults.standard.bool(forKey: "reels.skip073") {
+                UserDefaults.standard.set(true, forKey: "reels.skip073")
+                skip = []
+            }
             if !UserDefaults.standard.bool(forKey: "reels.kinds072") {
                 UserDefaults.standard.set(true, forKey: "reels.kinds072")
                 for (c, r) in items where r.kind == "post" { items[c]?.kind = "" }
@@ -74,15 +80,22 @@ final class ReelStore: ObservableObject {
     func hasCover(_ code: String) -> Bool { FileManager.default.fileExists(atPath: coverFile(code).path) }
 
     func stream(_ code: String) -> URL? {
-        guard let s = items[code]?.video, !s.isEmpty else { return nil }
+        guard let s = items[code]?.video, Self.fresh(s) else { return nil }
         return URL(string: s)
+    }
+
+    nonisolated static func fresh(_ s: String) -> Bool {
+        guard !s.isEmpty else { return false }
+        guard let v = URLComponents(string: s)?.queryItems?.first(where: { $0.name == "oe" })?.value,
+              let t = UInt64(v, radix: 16) else { return true }
+        return Double(t) > Date.now.timeIntervalSince1970 + 120
     }
 
     nonisolated static var headers: [String: String] { ["User-Agent": browser, "Referer": "https://www.instagram.com/"] }
 
     func queued(_ code: String) -> Bool {
-        guard !hasVideo(code), !(items[code]?.video ?? "").isEmpty else { return false }
-        return busy.contains(code + ".mp4") || (asked.contains(code) && failed[code + ".mp4"] == nil)
+        guard kept.contains(code), !hasVideo(code) else { return false }
+        return busy.contains(code + ".mp4") || asking.contains(code) || trouble[code] == nil
     }
 
     func picture(_ code: String) -> UIImage? {
@@ -118,9 +131,10 @@ final class ReelStore: ObservableObject {
         pump()
     }
 
-    func remove(_ code: String) {
-        skip.insert(code)
-        deleteFiles(code)
+    func unkeep(_ code: String) {
+        kept.remove(code)
+        try? FileManager.default.removeItem(at: videoFile(code))
+        trouble[code] = nil
         objectWillChange.send()
         saveSoon()
         pump()
@@ -134,15 +148,52 @@ final class ReelStore: ObservableObject {
     }
 
     func keep(_ code: String) {
-        guard let c = Self.code(code) else { return }
-        skip.remove(c)
-        watched.insert(c)
-        asked.insert(c)
+        guard let c = Self.code(code), items[c] != nil else { return }
+        kept.insert(c)
         failed[c + ".mp4"] = nil
         failed[c + ".jpg"] = nil
+        trouble[c] = nil
         objectWillChange.send()
         saveSoon()
         pump()
+    }
+
+    func resolve(_ code: String, again: Bool = false) {
+        guard items[code] != nil, !asking.contains(code) else { return }
+        if !again, let t = infoAt[code], Date.now.timeIntervalSince(t) < 60 { return }
+        infoAt[code] = .now
+        if infoAt.count > 300 { infoAt = infoAt.filter { Date.now.timeIntervalSince($0.value) < 60 } }
+        asking.insert(code)
+        trouble[code] = nil
+        Task { @MainActor in
+            let r = await InstaWeb.shared.reelInfo(code)
+            asking.remove(code)
+            let status = (r?["status"] as? NSNumber)?.intValue ?? -1
+            if status == 200, let r {
+                fill([r], saved: false)
+                if items[code]?.kind != "post", stream(code) == nil, !hasVideo(code) {
+                    trouble[code] = "Instagram sent no video for this one."
+                }
+                saveSoon()
+            } else {
+                trouble[code] = Self.why(status)
+            }
+            pump()
+        }
+    }
+
+    func cantPlay(_ code: String) {
+        trouble[code] = "Couldn't play this one."
+    }
+
+    private static func why(_ status: Int) -> String {
+        switch status {
+        case -2, -5, 401: return "Sign in to Instagram in Chats, then try again."
+        case 404: return "This reel isn't on Instagram any more."
+        case 429: return "Instagram asked to slow down. Try again in a bit."
+        case -1: return "Couldn't reach Instagram."
+        default: return "Instagram didn't send this one."
+        }
     }
 
     func expired(_ code: String) {
@@ -232,6 +283,7 @@ final class ReelStore: ObservableObject {
         }
         if skip.count > 300 { skip = skip.intersection(Set(order)) }
         if watched.count > 300 { watched = watched.intersection(Set(order)) }
+        if kept.count > 100 { kept = kept.intersection(Set(order)) }
     }
 
     private func saveSoon() {
@@ -239,7 +291,8 @@ final class ReelStore: ObservableObject {
         saveTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard !Task.isCancelled else { return }
-            let i = Index(order: order, items: items.filter { order.contains($0.key) }, skip: Array(skip), watched: Array(watched))
+            let i = Index(order: order, items: items.filter { order.contains($0.key) }, skip: Array(skip), watched: Array(watched),
+                          kept: Array(kept))
             if let data = try? JSONEncoder().encode(i) {
                 try? data.write(to: dir.appendingPathComponent("index.json"), options: .atomic)
             }
@@ -248,13 +301,13 @@ final class ReelStore: ObservableObject {
 
     private func pump() {
         let all = shown
-        let list = all.filter { watched.contains($0.code) }
-        for r in list where busy.isEmpty {
-            if !r.cover.isEmpty, !hasCover(r.code) { start(r.code, r.cover, video: false) }
-            else if !r.video.isEmpty, !hasVideo(r.code) { start(r.code, r.video, video: true) }
+        let want = all.filter { kept.contains($0.code) && !hasVideo($0.code) }
+        for r in want where busy.isEmpty {
+            if let u = stream(r.code) { start(r.code, u.absoluteString, video: true) }
+            else if asking.isEmpty, trouble[r.code] == nil { resolve(r.code) }
         }
         for r in all where busy.isEmpty && !r.cover.isEmpty && !hasCover(r.code) { start(r.code, r.cover, video: false) }
-        copying = list.filter { !$0.video.isEmpty && !hasVideo($0.code) }.count
+        copying = want.count
     }
 
     private func start(_ code: String, _ address: String, video: Bool) {
@@ -263,9 +316,9 @@ final class ReelStore: ObservableObject {
         if let f = failed[key], Date.now.timeIntervalSince(f) < 600 { return }
         guard let url = URL(string: address) else { return }
         busy.insert(key)
-        let to = video ? videoFile(code) : coverFile(code), cell = cellular || asked.contains(code)
+        let to = video ? videoFile(code) : coverFile(code)
         Task.detached(priority: .utility) {
-            let status = await ReelStore.fetch(url, to: to, cellular: cell)
+            let status = await ReelStore.fetch(url, to: to)
             await ReelStore.shared.done(key, video: video, result: status)
         }
     }
@@ -284,6 +337,9 @@ final class ReelStore: ObservableObject {
                 items[code] = r
                 saveSoon()
             }
+            if video && kept.contains(code) {
+                trouble[code] = result == -1 ? "No connection. Try again." : "Couldn't download it. Try again."
+            }
         }
         objectWillChange.send()
         pump()
@@ -296,12 +352,10 @@ final class ReelStore: ObservableObject {
         return "Mozilla/5.0 (iPhone; CPU iPhone OS \(os) like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(v.majorVersion).0 Mobile/15E148 Safari/604.1"
     }
 
-    nonisolated static func fetch(_ url: URL, to: URL, cellular: Bool) async -> Int {
+    nonisolated static func fetch(_ url: URL, to: URL) async -> Int {
         var q = URLRequest(url: url, timeoutInterval: 120)
         q.setValue(browser, forHTTPHeaderField: "User-Agent")
         q.setValue("https://www.instagram.com/", forHTTPHeaderField: "Referer")
-        q.allowsCellularAccess = cellular
-        q.allowsConstrainedNetworkAccess = false
         do {
             let (tmp, resp) = try await URLSession.shared.download(for: q)
             let status = (resp as? HTTPURLResponse)?.statusCode ?? 0

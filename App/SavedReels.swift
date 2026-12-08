@@ -31,18 +31,17 @@ struct SavedReelsView: View {
 
     private var line: String {
         let list = store.shown
-        guard !list.isEmpty else { return "kept on this phone" }
+        guard !list.isEmpty else { return "from your Saved on Instagram" }
         let on = list.filter { store.hasVideo($0.code) }.count
-        var s = "\(on) of \(list.count) on this phone"
+        var s = "\(list.count) saved · \(on) offline"
         if size > 0 { s += " · " + ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
-        if store.copying > 0 { s += " · copying \(store.copying)" }
+        if store.copying > 0 { s += " · downloading \(store.copying)" }
         return s
     }
 
     private var menu: some View {
         Menu {
             Button { Self.leave(then: "instasaved") } label: { Label("Open Saved on Instagram", systemImage: "arrow.up.forward.app") }
-            Toggle(isOn: $store.cellular) { Label("Copy on mobile data", systemImage: "antenna.radiowaves.left.and.right") }
         } label: {
             TopButton.face("ellipsis")
         }
@@ -55,7 +54,7 @@ struct SavedReelsView: View {
                 ForEach(store.shown) { r in tile(r) }
             }
             if store.shown.contains(where: { !store.hasVideo($0.code) }) {
-                Text("Tap a reel to play it from Instagram. Download keeps it on this phone, offline too.")
+                Text("Tap a reel to play it. Hold one, or use the arrow on it while it plays, to keep it offline.")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -74,18 +73,31 @@ struct SavedReelsView: View {
                 }
                 .clipped()
                 .overlay(alignment: .bottomTrailing) {
-                    if !store.hasVideo(r.code) {
-                        Image(systemName: "icloud.and.arrow.down")
-                            .font(.system(size: 12, weight: .semibold))
+                    if store.hasVideo(r.code) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.white)
                             .shadow(color: .black.opacity(0.5), radius: 2)
+                            .padding(6)
+                    } else if store.queued(r.code) {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(.white)
                             .padding(6)
                     }
                 }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(r.user.isEmpty ? "Reel" : "Reel by \(r.user)")
+        .contextMenu {
+            if store.hasVideo(r.code) {
+                Button(role: .destructive) { store.unkeep(r.code) } label: { Label("Remove from offline", systemImage: "xmark.circle") }
+            } else if !store.queued(r.code) {
+                Button { store.keep(r.code) } label: { Label("Keep offline", systemImage: "arrow.down.circle") }
+            }
+            Button { Self.leave(then: "instareel/" + r.code) } label: { Label("Open on Instagram", systemImage: "arrow.up.forward.app") }
+        }
+        .accessibilityLabel((r.user.isEmpty ? "Reel" : "Reel by \(r.user)") + (store.hasVideo(r.code) ? ", offline" : ""))
     }
 
     private var empty: some View {
@@ -94,9 +106,9 @@ struct SavedReelsView: View {
             Image(systemName: "bookmark")
                 .font(.system(size: 34))
                 .foregroundStyle(.secondary)
-            Text("Your saved reels, kept on this phone")
+            Text("Your saved reels")
                 .font(.system(size: 17, weight: .semibold))
-            Text("Watch them in Saved on Instagram: each one you've watched is kept here, offline too.")
+            Text("Open Saved on Instagram once and they show here. Play them here, and keep any of them offline.")
                 .font(.system(size: 15))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -187,7 +199,8 @@ struct ReelPage: View {
     @State private var paused = false
     @State private var open = false
     @State private var live = false
-    @State private var gone = false
+    @State private var retried = false
+    @State private var removing = false
     @State private var watcher: AnyCancellable?
 
     var body: some View {
@@ -209,29 +222,46 @@ struct ReelPage: View {
                     .foregroundStyle(.white.opacity(0.85))
                     .shadow(color: .black.opacity(0.4), radius: 6)
                     .allowsHitTesting(false)
-            } else if !have && reel.kind != "post" && (gone || reel.video.isEmpty) {
-                VStack(spacing: 10) {
-                    Text("Not on this phone yet")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
-                    Button { SavedReelsView.leave(then: "instareel/" + reel.code) } label: {
-                        Text("Play on Instagram")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 16).padding(.vertical, 9)
-                            .background(Capsule().fill(Color.white))
+            } else if active && player == nil && !have && reel.kind != "post" {
+                if let why = store.trouble[reel.code] {
+                    VStack(spacing: 10) {
+                        Text(why)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                        Button {
+                            retried = false
+                            store.resolve(reel.code, again: true)
+                        } label: {
+                            Text("Try again")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 16).padding(.vertical, 9)
+                                .background(Capsule().fill(Color.white))
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 18).padding(.vertical, 14)
+                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.black.opacity(0.6)))
+                    .padding(.horizontal, 40)
+                } else {
+                    ProgressView()
+                        .controlSize(.large)
+                        .tint(.white)
+                        .allowsHitTesting(false)
                 }
-                .padding(.horizontal, 18).padding(.vertical, 14)
-                .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.black.opacity(0.6)))
             }
         }
         .overlay(alignment: .bottomTrailing) {
             VStack(spacing: 4) {
-                download
+                offline
                 more
             }
+        }
+        .confirmationDialog("Remove from offline?", isPresented: $removing, titleVisibility: .visible) {
+            Button("Remove from offline", role: .destructive) { unkeep() }
+        } message: {
+            Text("It stays in your saved reels and plays from Instagram.")
         }
         .contentShape(Rectangle())
         .onTapGesture { toggle() }
@@ -239,6 +269,7 @@ struct ReelPage: View {
         .onDisappear { stop() }
         .onChange(of: active) { _, _ in sync() }
         .onChange(of: have) { _, _ in sync() }
+        .onChange(of: reel.video) { _, _ in sync() }
         .onChange(of: sound) { _, s in player?.isMuted = !s }
     }
 
@@ -260,9 +291,13 @@ struct ReelPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder private var download: some View {
-        if !store.hasVideo(reel.code) && reel.kind != "post" && !reel.video.isEmpty && !gone {
-            if store.queued(reel.code) {
+    @ViewBuilder private var offline: some View {
+        if reel.kind != "post" {
+            if store.hasVideo(reel.code) {
+                Button { removing = true } label: { arrow("arrow.down.circle.fill") }
+                    .accessibilityLabel("Offline. Remove from offline")
+                    .padding(.trailing, 8)
+            } else if store.queued(reel.code) {
                 ProgressView()
                     .tint(.white)
                     .frame(width: 44, height: 44)
@@ -272,26 +307,40 @@ struct ReelPage: View {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     store.keep(reel.code)
-                } label: {
-                    Image(systemName: "arrow.down.circle")
-                        .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.55), radius: 3)
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Download to this phone")
+                } label: { arrow("arrow.down.circle") }
+                .accessibilityLabel("Keep offline")
                 .padding(.trailing, 8)
             }
         }
     }
 
+    private func arrow(_ icon: String) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: 24, weight: .semibold))
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.55), radius: 3)
+            .frame(width: 44, height: 44)
+    }
+
+    private func unkeep() {
+        let wasLocal = !live && player != nil
+        store.unkeep(reel.code)
+        if wasLocal { stop(); sync() }
+    }
+
     private var more: some View {
         Menu {
+            if store.hasVideo(reel.code) {
+                Button(role: .destructive) { removing = true } label: {
+                    Label("Remove from offline", systemImage: "xmark.circle")
+                }
+            } else if reel.kind != "post" && !store.queued(reel.code) {
+                Button { store.keep(reel.code) } label: {
+                    Label("Keep offline", systemImage: "arrow.down.circle")
+                }
+            }
             Button { SavedReelsView.leave(then: "instareel/" + reel.code) } label: {
                 Label("Open on Instagram", systemImage: "arrow.up.forward.app")
-            }
-            Button(role: .destructive) { store.remove(reel.code) } label: {
-                Label("Remove from phone", systemImage: "trash")
             }
         } label: {
             Image(systemName: "ellipsis")
@@ -313,10 +362,11 @@ struct ReelPage: View {
             if store.hasVideo(reel.code) {
                 item = AVPlayerItem(url: store.videoFile(reel.code))
                 live = false
-            } else if !gone, reel.kind != "post", let u = store.stream(reel.code) {
+            } else if reel.kind != "post", let u = store.stream(reel.code) {
                 item = AVPlayerItem(asset: AVURLAsset(url: u, options: ["AVURLAssetHTTPHeaderFieldsKey": ReelStore.headers]))
                 live = true
             } else {
+                if reel.kind != "post" && store.trouble[reel.code] == nil { store.resolve(reel.code) }
                 return
             }
             let q = AVQueuePlayer()
@@ -329,9 +379,15 @@ struct ReelPage: View {
                 watcher = l.publisher(for: \.status).receive(on: DispatchQueue.main).sink { s in
                     guard s == .failed else { return }
                     Task { @MainActor in
-                        gone = true
                         stop()
-                        store.expired(code)
+                        if retried {
+                            store.expired(code)
+                            store.cantPlay(code)
+                        } else {
+                            retried = true
+                            store.expired(code)
+                            store.resolve(code, again: true)
+                        }
                     }
                 }
             }

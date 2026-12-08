@@ -89,6 +89,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
 `;
 
   const post = m => { try { window.webkit.messageHandlers.insta.postMessage(m); } catch (e) { /* not in the app */ } };
+  const fetch0 = window.fetch;
   const chats = p => /^\/direct(\/|$)/.test(p);
   const listPath = p => /^\/direct(\/inbox)?\/?$/.test(p || "");
   const signIn = p => /^\/(accounts|challenge|auth_platform|two_factor|consent)(\/|$)/.test(p) || p.startsWith("/privacy/checks");
@@ -595,24 +596,27 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       reelMeta.clear();
     }, saved ? 0 : 400);
   };
+  const reelOne = (j, m) => {
+    const kids = Array.isArray(j.carousel_media) ? j.carousel_media : [];
+    const vs = Array.isArray(j.video_versions) && j.video_versions.length ? j.video_versions : null;
+    const is = (j.image_versions2 && j.image_versions2.candidates) || (kids[0] && kids[0].image_versions2 && kids[0].image_versions2.candidates);
+    const v = vs ? pickW(vs, 720) : null, c = pickW(is, 480);
+    const mt = j.media_type;
+    if (vs || mt === 2 || j.product_type === "clips" || j.is_video === true) m.kind = "reel";
+    else if (!m.kind && (mt === 1 || mt === 8 || kids.length)) m.kind = "post";
+    if (v) { m.video = v.url; m.w = v.width || 0; m.h = v.height || 0; }
+    if (c) m.cover = c.url;
+    const cap = j.caption && typeof j.caption.text === "string" ? j.caption.text : "";
+    if (cap) m.caption = cap.slice(0, 2200);
+    const who = (j.user && j.user.username) || (j.owner && j.owner.username) || "";
+    if (who) m.user = String(who).slice(0, 60);
+    return m;
+  };
   const reelWalk = (j, depth) => {
     if (!j || typeof j !== "object" || depth > 14) return;
     if (Array.isArray(j)) { for (const x of j) reelWalk(x, depth + 1); return; }
     if (typeof j.code === "string" && /^[A-Za-z0-9_-]{5,40}$/.test(j.code) && (j.video_versions || j.image_versions2)) {
-      const kids = Array.isArray(j.carousel_media) ? j.carousel_media : [];
-      const vs = Array.isArray(j.video_versions) && j.video_versions.length ? j.video_versions : null;
-      const is = (j.image_versions2 && j.image_versions2.candidates) || (kids[0] && kids[0].image_versions2 && kids[0].image_versions2.candidates);
-      const v = vs ? pickW(vs, 720) : null, c = pickW(is, 480), m = reelMeta.get(j.code) || { code: j.code };
-      const mt = j.media_type;
-      if (vs || mt === 2 || j.product_type === "clips" || j.is_video === true) m.kind = "reel";
-      else if (!m.kind && (mt === 1 || mt === 8 || kids.length)) m.kind = "post";
-      if (v) { m.video = v.url; m.w = v.width || 0; m.h = v.height || 0; }
-      if (c) m.cover = c.url;
-      const cap = j.caption && typeof j.caption.text === "string" ? j.caption.text : "";
-      if (cap) m.caption = cap.slice(0, 2200);
-      const who = (j.user && j.user.username) || (j.owner && j.owner.username) || "";
-      if (who) m.user = String(who).slice(0, 60);
-      reelMeta.set(j.code, m);
+      reelMeta.set(j.code, reelOne(j, reelMeta.get(j.code) || { code: j.code }));
       reelSend();
       return;
     }
@@ -675,6 +679,55 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     reelSend();
     post({ reels: { watched: code } });
   };
+  const pkOf = code => {
+    const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let n = 0n;
+    for (const ch of code.slice(0, 11)) { const i = A.indexOf(ch); if (i < 0) return ""; n = n * 64n + BigInt(i); }
+    return n.toString();
+  };
+  let igApp = "";
+  {
+    const X = XMLHttpRequest.prototype, set = X.setRequestHeader;
+    X.setRequestHeader = function (k, v) {
+      if (!igApp && /^x-ig-app-id$/i.test(k) && /^\d{6,20}$/.test(String(v))) igApp = String(v);
+      return set.apply(this, arguments);
+    };
+  }
+  const appId = () => {
+    if (igApp) return igApp;
+    for (const sc of document.scripts) {
+      if (sc.src) continue;
+      const t = sc.textContent || "";
+      if (t.length > 3e6 || !/App-ID|appId|APP_ID/.test(t)) continue;
+      const m = /"(?:X-IG-App-ID|appId|APP_ID)"\s*:\s*"(\d{6,20})"/.exec(t);
+      if (m) return (igApp = m[1]);
+    }
+    return /iPhone|iPad|Android|Mobile/.test(navigator.userAgent) ? "1217981644879628" : "936619743392459";
+  };
+  Object.defineProperty(window, Symbol.for("moo.insta.reel"), { value: async code => {
+    if (quiet()) return { status: -2 };
+    if (typeof code !== "string" || !/^[A-Za-z0-9_-]{5,40}$/.test(code)) return { status: -4 };
+    const pk = pkOf(code);
+    if (!pk) return { status: -4 };
+    const h = { "Accept": "*/*", "X-IG-App-ID": appId(), "X-Requested-With": "XMLHttpRequest",
+      "X-IG-WWW-Claim": sessionStorage.getItem("www-claim-v2") || "0" };
+    try {
+      const csrf = (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) || [])[1];
+      if (csrf) h["X-CSRFToken"] = decodeURIComponent(csrf);
+      const r = await fetch0.call(window, "/api/v1/media/" + pk + "/info/", { credentials: "include", headers: h });
+      if (r.status === 401 || /\/accounts\/login/.test(r.url || "")) return { status: -5 };
+      if (!r.ok) return { status: r.status };
+      if (!/json/.test(r.headers.get("content-type") || "")) return { status: -5 };
+      const j = await r.json();
+      const list = j && Array.isArray(j.items) ? j.items : [];
+      const it = list.find(x => x && x.code === code) || list[0];
+      if (!it) return { status: 404 };
+      const m = reelOne(it, { code });
+      m.code = code;
+      m.status = 200;
+      return m;
+    } catch (e) { return { status: -1 }; }
+  } });
   Object.defineProperty(window, Symbol.for("moo.insta.me"), { value: () => {
     const h = document.querySelector("[role=navigation] [role=button] h2, [role=navigation] button h2");
     const n = h ? h.textContent.trim() : "";

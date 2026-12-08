@@ -296,6 +296,22 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         web?.load(Self.english(u))
     }
 
+    func reelInfo(_ code: String) async -> [String: Any]? {
+        guard ReelStore.code(code) != nil else { return nil }
+        let w = web ?? view()
+        var waited = 0
+        while waited < 48, w.isLoading || !InstaPage.isInstagram(w.url?.host ?? "") {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            waited += 1
+        }
+        return await withCheckedContinuation { (k: CheckedContinuation<[String: Any]?, Never>) in
+            w.callAsyncJavaScript("const f = window[Symbol.for('moo.insta.reel')]; return f ? await f(code) : { status: -3 };",
+                                  arguments: ["code": code], in: nil, in: .page) { r in
+                if case .success(let v) = r { k.resume(returning: v as? [String: Any]) } else { k.resume(returning: nil) }
+            }
+        }
+    }
+
     func openStory(_ user: String, fromList: Bool = false) {
         let name = user.lowercased()
         guard name.range(of: "^[a-z0-9._]{1,30}$", options: .regularExpression) != nil,
