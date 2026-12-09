@@ -18,6 +18,8 @@ struct PulseNewItem: View {
     @State private var people: [Choice] = []
     @State private var sending = false
     @State private var problem = ""
+    @State private var formatting = false
+    @State private var before: (title: String, details: String)?
     @FocusState private var typing: Bool
 
     struct Choice: Hashable {
@@ -26,7 +28,8 @@ struct PulseNewItem: View {
     }
 
     private var words: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var ready: Bool { !words.isEmpty && !project.isEmpty && !sending }
+    private var ready: Bool { !words.isEmpty && !project.isEmpty && !sending && !formatting }
+    private var hasWords: Bool { !words.isEmpty || !details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         NavigationStack {
@@ -37,7 +40,8 @@ struct PulseNewItem: View {
                         .lineLimit(1...3)
                         .focused($typing)
                     TextField("Description (optional)", text: $details, axis: .vertical)
-                        .lineLimit(3...8)
+                        .lineLimit(3...14)
+                    if hasWords || before != nil { formatRow }
                 }
                 Section {
                     Picker(selection: $project) {
@@ -87,6 +91,64 @@ struct PulseNewItem: View {
             .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { typing = true } }
         }
         .presentationDragIndicator(.visible)
+    }
+
+    private var formatRow: some View {
+        HStack(spacing: 12) {
+            Button { format() } label: {
+                HStack(spacing: 7) {
+                    if formatting { ProgressView().controlSize(.small) } else { Image(systemName: "wand.and.stars") }
+                    Text(formatting ? "Formatting…" : "Format with Claude").fontWeight(.medium)
+                }
+            }
+            .buttonStyle(.borderless)
+            .disabled(formatting || sending || !hasWords)
+            Spacer(minLength: 8)
+            if before != nil && !formatting {
+                Button("Undo") { undo() }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.subheadline)
+    }
+
+    private func format() {
+        guard !formatting, hasWords else { return }
+        let t = title, d = details
+        let p = projects.first(where: { $0.id == project }).map { $0.name.isEmpty ? $0.id : $0.name } ?? project
+        formatting = true
+        problem = ""
+        typing = false
+        Task { @MainActor in
+            let a = await Claude.workItem(title: t, notes: d, project: p)
+            formatting = false
+            guard title == t, details == d else { return }
+            switch a {
+            case .text(let s):
+                let n = Claude.split(s)
+                guard !n.title.isEmpty else { problem = "Claude sent nothing to use. Try again."; return }
+                before = (t, d)
+                withAnimation(.snappy(duration: 0.2)) {
+                    title = String(n.title.prefix(200))
+                    details = n.body
+                }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            case .refused:
+                problem = "Claude wouldn't format this one."
+            case .failed(let why):
+                problem = "Couldn't format: " + why
+            }
+        }
+    }
+
+    private func undo() {
+        guard let b = before else { return }
+        withAnimation(.snappy(duration: 0.2)) {
+            title = b.title
+            details = b.details
+            before = nil
+        }
     }
 
     private func fill() async {

@@ -1708,6 +1708,8 @@ struct PulseReplyBar: View {
     @State private var draft = ""
     @State private var sending = false
     @State private var problem = ""
+    @State private var formatting = false
+    @State private var before: String?
     @FocusState private var typing: Bool
 
     private var empty: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -1738,12 +1740,25 @@ struct PulseReplyBar: View {
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(ticket ? "Add an internal note" : target?.who.isEmpty == false ? "Reply" : "Comment on \(key)",
                           text: $draft, axis: .vertical)
-                    .lineLimit(1...5)
+                    .lineLimit(1...8)
                     .focused($typing)
                     .font(.subheadline)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(uiColor: .tertiarySystemFill)))
+                if !empty || formatting {
+                    Button(action: format) {
+                        Group {
+                            if formatting { ProgressView() } else { Image(systemName: "wand.and.stars").font(.body.weight(.semibold)) }
+                        }
+                        .foregroundStyle(Color.primary)
+                        .frame(width: 38, height: 38)
+                        .background(Circle().fill(Color(uiColor: .tertiarySystemFill)))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(formatting || sending)
+                    .accessibilityLabel("Format with Claude")
+                }
                 Button(action: send) {
                     Group {
                         if sending { ProgressView().tint(Paper.page) } else { Image(systemName: "arrow.up").font(.body.weight(.semibold)) }
@@ -1753,9 +1768,20 @@ struct PulseReplyBar: View {
                     .background(Circle().fill(Color.primary))
                 }
                 .buttonStyle(.plain)
-                .disabled(empty || sending)
+                .disabled(empty || sending || formatting)
                 .opacity(empty && !sending ? 0.3 : 1)
                 .accessibilityLabel(ticket ? "Add note" : "Send")
+            }
+            if before != nil && !formatting {
+                HStack(spacing: 6) {
+                    Image(systemName: "wand.and.stars").font(.caption2)
+                    Text("Formatted by Claude").font(.caption)
+                    Button("Undo") { undo() }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(look.accent.color)
+                }
+                .foregroundStyle(.secondary)
             }
             if !problem.isEmpty {
                 Text(problem).font(.caption).foregroundStyle(.red)
@@ -1772,6 +1798,36 @@ struct PulseReplyBar: View {
         .onChange(of: target?.id) { _, id in
             if id != nil { typing = true }
         }
+        .onChange(of: empty) { _, e in if e && !formatting { before = nil } }
+    }
+
+    private func format() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !formatting, !sending else { return }
+        formatting = true
+        problem = ""
+        let answering = target.flatMap { $0.who.isEmpty ? nil : $0.text }
+        Task { @MainActor in
+            let a = await Claude.pulseText(text, key: key, title: title, ticket: ticket, answering: answering)
+            formatting = false
+            guard draft.trimmingCharacters(in: .whitespacesAndNewlines) == text else { return }
+            switch a {
+            case .text(let s):
+                if before == nil { before = draft }
+                draft = s
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            case .refused:
+                problem = "Claude wouldn't format this one."
+            case .failed(let why):
+                problem = "Couldn't format: " + why
+            }
+        }
+    }
+
+    private func undo() {
+        guard let b = before else { return }
+        draft = b
+        before = nil
     }
 
     private func send() {
@@ -1784,6 +1840,7 @@ struct PulseReplyBar: View {
             do {
                 try await inbox.reply(to, text)
                 draft = ""
+                before = nil
                 sending = false
                 typing = false
                 UINotificationFeedbackGenerator().notificationOccurred(.success)

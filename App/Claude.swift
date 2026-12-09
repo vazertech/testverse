@@ -100,6 +100,56 @@ enum Claude {
         return await Self.ask(system: tidy, user: prompt(subject: subject, mails: mails, ask: ask))
     }
 
+    static let pulseItem = """
+    He is creating a work item on Pulse, his software team's work tracker. He typed a rough title and maybe notes: \
+    rough, half sentences, possibly Hinglish. Write the work item in clear English. Line 1: its title, specific and \
+    short (under 90 characters), no full stop, no label. Then one empty line, then its description in light Markdown: \
+    first one or two sentences saying what is needed and why, as far as his words say. Then, only where his notes \
+    have enough for them, short sections with a **bold** label on its own line (for example **Steps**, **Expected**, \
+    **Acceptance criteria**, **Notes**) with "- " lists. Notes of a line or two get a description of a sentence or \
+    two and no sections. Every point he wrote goes in; never add requirements, numbers, names, dates, links, \
+    estimates or decisions he didn't write. Keep @mentions, keys like RG-123, links, code, file names and numbers \
+    exactly as written. Write only the title and the description: no preamble, no notes about what you changed.
+    """
+
+    static let pulseNote = """
+    He is writing on Pulse, his software team's work tracker: a comment on a work item, a reply to someone, or an \
+    internal note on a merchant's support ticket. His words may be rough, half sentences or Hinglish. Write the \
+    message he would post, in clear English: the same meaning, stance and asks, in a sensible order, nothing added \
+    (no facts, numbers, dates, names, promises or opinions that aren't in his words). Keep @mentions, keys like \
+    RG-123, links, code and numbers exactly as written. As short as the points need: plain text, short paragraphs, \
+    "- " at the start of a line only when listing several things, **bold** rarely. No greeting or sign-off unless he \
+    wrote one. Write only the message: no preamble, no notes about what you changed.
+    """
+
+    static func workItem(title: String, notes: String, project: String) async -> ClaudeAnswer {
+        var user = "Project: " + (project.isEmpty ? "(not chosen)" : project) + "\n\nMy title:\n<<<\n" + String(title.prefix(2000)) + "\n>>>"
+        let n = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        user += "\n\nMy notes:\n<<<\n" + (n.isEmpty ? "(none)" : String(n.prefix(20000))) + "\n>>>\nWrite the work item."
+        return await ask(system: pulseItem, user: user)
+    }
+
+    static func pulseText(_ text: String, key: String, title: String, ticket: Bool, answering: String?) async -> ClaudeAnswer {
+        var user = (ticket ? "Support ticket " : "Work item ") + key + (title.isEmpty ? "" : ": " + String(title.prefix(300)))
+        if let a = answering, !a.isEmpty { user += "\n\nThe message I'm answering:\n<<<\n" + String(a.prefix(4000)) + "\n>>>" }
+        user += "\n\nMy " + (ticket ? "internal note" : answering == nil ? "comment" : "reply") + ":\n<<<\n"
+            + String(text.prefix(20000)) + "\n>>>\nWrite the message."
+        return await ask(system: pulseNote, user: user)
+    }
+
+    static func split(_ s: String) -> (title: String, body: String) {
+        var lines = s.components(separatedBy: "\n")
+        while let f = lines.first, f.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeFirst() }
+        guard let first = lines.first else { return ("", "") }
+        var t = first.trimmingCharacters(in: .whitespaces)
+        while t.hasPrefix("#") { t.removeFirst() }
+        t = t.replacingOccurrences(of: "**", with: "")
+        if t.lowercased().hasPrefix("title:") { t = String(t.dropFirst(6)) }
+        t = t.trimmingCharacters(in: .whitespaces)
+        let rest = lines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return (t, rest.hasPrefix("Description:") ? String(rest.dropFirst(12)).trimmingCharacters(in: .whitespacesAndNewlines) : rest)
+    }
+
     private static func ask(system: String, user: String) async -> ClaudeAnswer {
         guard let key = ClaudeKey.read() else { return .failed("Add your Claude API key in Setup to use this") }
         guard let url = URL(string: "https://api.anthropic.com/v1/messages") else { return .failed("couldn't reach Claude") }
