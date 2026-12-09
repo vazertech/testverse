@@ -290,13 +290,14 @@
     const rank = typeof window.iosPinRank === "function" ? window.iosPinRank : () => 0;
     const isPin = li => li.classList.contains("pinned");
     const pinned = moo.concat(sk).filter(isPin).sort((a, b) => rank(a) - rank(b));
-    const rest = moo.filter(li => !isPin(li)), skRest = sk.filter(li => !isPin(li));
-    const order = pinned.slice();
-    let i = 0, j = 0;
-    while (i < rest.length || j < skRest.length) {
-      if (j < skRest.length && (i >= rest.length || skRest[j]._t > mooTime(rest[i].dataset.id))) order.push(skRest[j++]);
-      else order.push(rest[i++]);
-    }
+    let prevT = Number.MAX_SAFE_INTEGER;
+    const rest = moo.filter(li => !isPin(li)).map(li => {
+      const t = mooTime(li.dataset.id);
+      li._t = t > 0 ? t : prevT;
+      if (t > 0) prevT = t;
+      return li;
+    });
+    const order = pinned.concat(rest.concat(sk.filter(li => !isPin(li))).sort((a, b) => b._t - a._t));
     const now = Array.from(ul.querySelectorAll(":scope > li.v2-row, :scope > li.chat-li"));
     const same = now.length === order.length && now.every((li, k) => li === order[k]);
     if (!same) {

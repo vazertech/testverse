@@ -298,18 +298,34 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     func reelInfo(_ code: String) async -> [String: Any]? {
         guard ReelStore.code(code) != nil else { return nil }
-        let w = web ?? view()
-        var waited = 0
-        while waited < 48, w.isLoading || !InstaPage.isInstagram(w.url?.host ?? "") {
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            waited += 1
-        }
-        return await withCheckedContinuation { (k: CheckedContinuation<[String: Any]?, Never>) in
-            w.callAsyncJavaScript("const f = window[Symbol.for('moo.insta.reel')]; return f ? await f(code) : { status: -3 };",
-                                  arguments: ["code": code], in: nil, in: .page) { r in
-                if case .success(let v) = r { k.resume(returning: v as? [String: Any]) } else { k.resume(returning: nil) }
+        return await ask("const f = window[Symbol.for('moo.insta.reel')]; return f ? await f(code) : { status: -3 };", ["code": code])
+    }
+
+    func savedPage(_ next: String) async -> [String: Any]? {
+        await ask("const f = window[Symbol.for('moo.insta.saved')]; return f ? await f(next) : { status: -3 };", ["next": next])
+    }
+
+    private func ask(_ js: String, _ args: [String: Any]) async -> [String: Any]? {
+        for n in 0..<2 {
+            let w = web ?? view()
+            var waited = 0
+            while waited < 48, w.isLoading || !InstaPage.isInstagram(w.url?.host ?? "") {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                waited += 1
             }
+            let r = await withCheckedContinuation { (k: CheckedContinuation<[String: Any]?, Never>) in
+                w.callAsyncJavaScript(js, arguments: args, in: nil, in: .page) { r in
+                    if case .success(let v) = r { k.resume(returning: v as? [String: Any]) } else { k.resume(returning: nil) }
+                }
+            }
+            let s = (r?["status"] as? NSNumber)?.intValue ?? -1
+            if n == 0, r == nil || s == -2 || s == -3 {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                continue
+            }
+            return r
         }
+        return nil
     }
 
     func openStory(_ user: String, fromList: Bool = false) {

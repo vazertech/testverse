@@ -24,6 +24,7 @@ struct SavedReelsView: View {
         .statusBarHidden(playing != nil)
         .onAppear {
             store.wake()
+            store.refresh()
             size = store.size()
         }
         .onChange(of: store.copying) { _, _ in size = store.size() }
@@ -51,7 +52,12 @@ struct SavedReelsView: View {
     private var grid: some View {
         ScrollView {
             LazyVGrid(columns: cols, spacing: 2) {
-                ForEach(store.shown) { r in tile(r) }
+                ForEach(store.shown) { r in
+                    tile(r).onAppear { store.near(r.code) }
+                }
+            }
+            if store.paging {
+                ProgressView().padding(.vertical, 14)
             }
             if store.shown.contains(where: { !store.hasVideo($0.code) }) {
                 Text("Tap a reel to play it. Hold one, or use the arrow on it while it plays, to keep it offline.")
@@ -155,6 +161,7 @@ struct ReelPager: View {
                             ReelPage(reel: r, active: current == r.code, sound: sound, next: { next(after: r.code) })
                                 .containerRelativeFrame([.horizontal, .vertical])
                                 .id(r.code)
+                                .onAppear { store.near(r.code) }
                         }
                     }
                     .scrollTargetLayout()
@@ -187,6 +194,10 @@ struct ReelPager: View {
         .onAppear { ReelAudio.on() }
         .onDisappear { ReelAudio.off() }
         .onChange(of: store.shown.isEmpty) { _, none in if none { close() } }
+        .onChange(of: store.shown.map(\.code)) { old, now in
+            guard let c = current, !now.contains(c), let i = old.firstIndex(of: c), !now.isEmpty else { return }
+            current = now[min(i, now.count - 1)]
+        }
     }
 
     private func round(_ icon: String, _ label: String, on: Bool = false, _ act: @escaping () -> Void) -> some View {
@@ -234,6 +245,9 @@ struct ReelPage: View {
     @State private var removing = false
     @State private var watcher: AnyCancellable?
     @State private var ender: AnyCancellable?
+    @State private var buffer: AnyCancellable?
+    @State private var waiting = false
+    @State private var stall: Task<Void, Never>?
 
     var body: some View {
         let have = store.hasVideo(reel.code)
@@ -282,6 +296,11 @@ struct ReelPage: View {
                         .tint(.white)
                         .allowsHitTesting(false)
                 }
+            } else if active && player != nil && waiting {
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(.white)
+                    .allowsHitTesting(false)
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -405,7 +424,7 @@ struct ReelPage: View {
                 item = AVPlayerItem(asset: AVURLAsset(url: u, options: ["AVURLAssetHTTPHeaderFieldsKey": ReelStore.headers]))
                 live = true
             } else {
-                if reel.kind != "post" && store.trouble[reel.code] == nil { store.resolve(reel.code) }
+                if reel.kind != "post" { store.resolve(reel.code) }
                 return
             }
             let q = AVQueuePlayer()
@@ -418,21 +437,21 @@ struct ReelPage: View {
                 guard n > 0 else { return }
                 Task { @MainActor in done() }
             }
-            if live {
-                let code = reel.code
-                watcher = l.publisher(for: \.status).receive(on: DispatchQueue.main).sink { s in
-                    guard s == .failed else { return }
-                    Task { @MainActor in
-                        stop()
-                        if retried {
-                            store.expired(code)
-                            store.cantPlay(code)
-                        } else {
-                            retried = true
-                            store.expired(code)
-                            store.resolve(code, again: true)
-                        }
-                    }
+            let code = reel.code, wasLive = live
+            watcher = l.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak l] s in
+                guard s == .failed else { return }
+                let err = (l?.error as NSError?).map { "\($0.domain) \($0.code)" } ?? ""
+                Task { @MainActor in failed(code, live: wasLive, err) }
+            }
+            buffer = q.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { s in
+                waiting = s == .waitingToPlayAtSpecifiedRate
+            }
+            stall?.cancel()
+            if wasLive {
+                stall = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 15_000_000_000)
+                    guard !Task.isCancelled, player === q, !paused, q.currentTime().seconds < 0.2 else { return }
+                    failed(code, live: true, "nothing came in 15 s")
                 }
             }
         }
@@ -440,9 +459,30 @@ struct ReelPage: View {
         player?.play()
     }
 
+    private func failed(_ code: String, live wasLive: Bool, _ err: String) {
+        stop()
+        guard wasLive else {
+            InstaWeb.shared.remember("Saved reel \(code): its copy wouldn't play (\(err))")
+            store.broken(code)
+            sync()
+            return
+        }
+        store.expired(code)
+        if retried {
+            store.cantPlay(code, err)
+        } else {
+            retried = true
+            store.resolve(code, again: true)
+        }
+    }
+
     private func stop() {
         watcher = nil
         ender = nil
+        buffer = nil
+        waiting = false
+        stall?.cancel()
+        stall = nil
         player?.pause()
         looper = nil
         player = nil

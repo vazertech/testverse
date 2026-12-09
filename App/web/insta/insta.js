@@ -685,12 +685,24 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     for (const ch of code.slice(0, 11)) { const i = A.indexOf(ch); if (i < 0) return ""; n = n * 64n + BigInt(i); }
     return n.toString();
   };
-  let igApp = "";
+  let igApp = "", igAsbd = "";
+  const learnH = (k, v) => {
+    k = String(k || "").toLowerCase(); v = String(v == null ? "" : v);
+    if (!igApp && k === "x-ig-app-id" && /^\d{6,20}$/.test(v)) igApp = v;
+    if (!igAsbd && k === "x-asbd-id" && /^\d{3,12}$/.test(v)) igAsbd = v;
+  };
   {
     const X = XMLHttpRequest.prototype, set = X.setRequestHeader;
-    X.setRequestHeader = function (k, v) {
-      if (!igApp && /^x-ig-app-id$/i.test(k) && /^\d{6,20}$/.test(String(v))) igApp = String(v);
-      return set.apply(this, arguments);
+    X.setRequestHeader = function (k, v) { learnH(k, v); return set.apply(this, arguments); };
+    const f = window.fetch;
+    if (f) window.fetch = function (input, init) {
+      if (!igApp || !igAsbd) try {
+        const h = (init && init.headers) || (input && typeof input === "object" && input.headers);
+        if (h && typeof h.forEach === "function" && !Array.isArray(h)) h.forEach((v, k) => learnH(k, v));
+        else if (Array.isArray(h)) h.forEach(p => Array.isArray(p) && learnH(p[0], p[1]));
+        else if (h && typeof h === "object") for (const k in h) learnH(k, h[k]);
+      } catch (e) { /* not one to read */ }
+      return f.apply(this, arguments);
     };
   }
   const appId = () => {
@@ -704,29 +716,52 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     }
     return /iPhone|iPad|Android|Mobile/.test(navigator.userAgent) ? "1217981644879628" : "936619743392459";
   };
+  const igGet = async path => {
+    const h = { "Accept": "*/*", "X-IG-App-ID": appId(), "X-Requested-With": "XMLHttpRequest",
+      "X-IG-WWW-Claim": sessionStorage.getItem("www-claim-v2") || "0" };
+    if (igAsbd) h["X-ASBD-ID"] = igAsbd;
+    try {
+      const csrf = (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) || [])[1];
+      if (csrf) h["X-CSRFToken"] = decodeURIComponent(csrf);
+      const r = await fetch0.call(window, path, { credentials: "include", headers: h });
+      if (r.status === 401 || /\/accounts\/login/.test(r.url || "")) return { status: -5 };
+      if (!r.ok) return { status: r.status };
+      if (!/json/.test(r.headers.get("content-type") || "")) return { status: -6 };
+      const j = await r.json();
+      if (!j || j.require_login) return { status: -5 };
+      return { status: 200, j };
+    } catch (e) { return { status: -1 }; }
+  };
+  const oneOf = (j, code) => {
+    const list = j && Array.isArray(j.items) ? j.items : [];
+    const it = list.find(x => x && x.code === code) || list[0];
+    return it ? Object.assign(reelOne(it, { code }), { code, status: 200 }) : null;
+  };
   Object.defineProperty(window, Symbol.for("moo.insta.reel"), { value: async code => {
     if (quiet()) return { status: -2 };
     if (typeof code !== "string" || !/^[A-Za-z0-9_-]{5,40}$/.test(code)) return { status: -4 };
     const pk = pkOf(code);
     if (!pk) return { status: -4 };
-    const h = { "Accept": "*/*", "X-IG-App-ID": appId(), "X-Requested-With": "XMLHttpRequest",
-      "X-IG-WWW-Claim": sessionStorage.getItem("www-claim-v2") || "0" };
-    try {
-      const csrf = (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) || [])[1];
-      if (csrf) h["X-CSRFToken"] = decodeURIComponent(csrf);
-      const r = await fetch0.call(window, "/api/v1/media/" + pk + "/info/", { credentials: "include", headers: h });
-      if (r.status === 401 || /\/accounts\/login/.test(r.url || "")) return { status: -5 };
-      if (!r.ok) return { status: r.status };
-      if (!/json/.test(r.headers.get("content-type") || "")) return { status: -5 };
-      const j = await r.json();
-      const list = j && Array.isArray(j.items) ? j.items : [];
-      const it = list.find(x => x && x.code === code) || list[0];
-      if (!it) return { status: 404 };
-      const m = reelOne(it, { code });
-      m.code = code;
-      m.status = 200;
-      return m;
-    } catch (e) { return { status: -1 }; }
+    const a = await igGet("/api/v1/media/" + pk + "/info/");
+    if (a.status === 200) return oneOf(a.j, code) || { status: 404 };
+    if (a.status === -5 || a.status === 429 || a.status === -1) return a;
+    const b = await igGet("/reel/" + code + "/?__a=1&__d=dis");
+    if (b.status === 200) { const m = oneOf(b.j, code); if (m) return m; }
+    return a;
+  } });
+  Object.defineProperty(window, Symbol.for("moo.insta.saved"), { value: async next => {
+    if (quiet()) return { status: -2 };
+    if (typeof next !== "string" || (next && !/^[\x21-\x7e]{1,400}$/.test(next))) return { status: -4 };
+    const g = await igGet("/api/v1/feed/saved/posts/" + (next ? "?max_id=" + encodeURIComponent(next) : ""));
+    if (g.status !== 200) return { status: g.status };
+    const list = Array.isArray(g.j.items) ? g.j.items : [], items = [];
+    for (const x of list) {
+      const it = x && (x.media || x);
+      if (!it || typeof it.code !== "string" || !/^[A-Za-z0-9_-]{5,40}$/.test(it.code)) continue;
+      items.push(reelOne(it, { code: it.code }));
+    }
+    const more = g.j.more_available === true && g.j.next_max_id != null && String(g.j.next_max_id) !== "";
+    return { status: 200, items, next: more ? String(g.j.next_max_id).slice(0, 400) : "" };
   } });
   Object.defineProperty(window, Symbol.for("moo.insta.me"), { value: () => {
     const h = document.querySelector("[role=navigation] [role=button] h2, [role=navigation] button h2");

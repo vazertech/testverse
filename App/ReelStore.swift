@@ -19,7 +19,7 @@ struct SavedReel: Codable, Identifiable, Equatable {
 @MainActor
 final class ReelStore: ObservableObject {
     static let shared = ReelStore()
-    static let cap = 50
+    static let cap = 3000
 
     @Published private(set) var order: [String] = []
     @Published private(set) var items: [String: SavedReel] = [:]
@@ -32,6 +32,12 @@ final class ReelStore: ObservableObject {
     private var infoAt: [String: Date] = [:]
     private var busy: Set<String> = []
     private var failed: [String: Date] = [:]
+    private var onDisk: Set<String> = []
+    @Published private(set) var paging = false
+    private var fed: [String] = []
+    private var cursor: String? = ""
+    private var firstAt = Date.distantPast
+    private var holdUntil = Date.distantPast
     private let dir: URL
     private let pics = NSCache<NSString, UIImage>()
     private var saveTask: Task<Void, Never>?
@@ -52,6 +58,8 @@ final class ReelStore: ObservableObject {
         v.isExcludedFromBackup = true
         try? d.setResourceValues(v)
         dir = d
+        onDisk = Set(((try? FileManager.default.contentsOfDirectory(atPath: d.path)) ?? [])
+            .filter { $0.hasSuffix(".mp4") || $0.hasSuffix(".jpg") })
         if let data = try? Data(contentsOf: d.appendingPathComponent("index.json")),
            let i = try? JSONDecoder().decode(Index.self, from: data) {
             order = i.order
@@ -76,8 +84,73 @@ final class ReelStore: ObservableObject {
 
     func videoFile(_ code: String) -> URL { dir.appendingPathComponent(code + ".mp4") }
     func coverFile(_ code: String) -> URL { dir.appendingPathComponent(code + ".jpg") }
-    func hasVideo(_ code: String) -> Bool { FileManager.default.fileExists(atPath: videoFile(code).path) }
-    func hasCover(_ code: String) -> Bool { FileManager.default.fileExists(atPath: coverFile(code).path) }
+    func hasVideo(_ code: String) -> Bool { onDisk.contains(code + ".mp4") }
+    func hasCover(_ code: String) -> Bool { onDisk.contains(code + ".jpg") }
+
+    func refresh() {
+        guard UserDefaults.standard.bool(forKey: "insta.used") else { return }
+        if Date.now.timeIntervalSince(firstAt) < 300, !fed.isEmpty { return }
+        fed = []
+        cursor = ""
+        more()
+    }
+
+    func near(_ code: String) {
+        guard cursor != nil, !paging else { return }
+        let list = shown
+        guard let i = list.firstIndex(where: { $0.code == code }) else { return }
+        let fedLeft = fed.firstIndex(of: code).map { fed.count - $0 } ?? Int.max
+        if i >= list.count - 9 || fedLeft <= 9 { more() }
+    }
+
+    private func more() {
+        guard let c = cursor, !paging, Date.now >= holdUntil else { return }
+        if c.isEmpty { firstAt = .now }
+        paging = true
+        Task { @MainActor in
+            let r = await InstaWeb.shared.savedPage(c)
+            paging = false
+            let status = (r?["status"] as? NSNumber)?.intValue ?? -1
+            guard status == 200, let list = r?["items"] as? [[String: Any]] else {
+                InstaWeb.shared.remember("Saved reels: Instagram's page of Saved didn't come (\(status))")
+                holdUntil = .now.addingTimeInterval(status == 429 ? 180 : 30)
+                if c.isEmpty { firstAt = .distantPast }
+                return
+            }
+            holdUntil = .now.addingTimeInterval(1.5)
+            fill(list, saved: false)
+            let codes = list.compactMap { Self.code($0["code"]) }
+            if c.isEmpty { fed = [] }
+            for x in codes where !fed.contains(x) { fed.append(x) }
+            reorder()
+            let n = (r?["next"] as? String) ?? ""
+            cursor = n.isEmpty ? nil : n
+            tidy()
+            saveSoon()
+            pump()
+            let reels = codes.filter { items[$0]?.kind != "post" }.count
+            if reels < 4, cursor != nil, runOn < 3 {
+                runOn += 1
+                try? await Task.sleep(nanoseconds: 1_600_000_000)
+                more()
+            } else {
+                runOn = 0
+            }
+        }
+    }
+    private var runOn = 0
+
+    private func reorder() {
+        guard let last = fed.last else { return }
+        let had = Set(fed)
+        let rest: [String]
+        if let i = order.firstIndex(of: last) { rest = order[(i + 1)...].filter { !had.contains($0) } }
+        else { rest = order.filter { !had.contains($0) } }
+        let after = Set(rest)
+        let left = order.filter { !had.contains($0) && !after.contains($0) }
+        order = fed + rest
+        left.forEach { drop($0) }
+    }
 
     func stream(_ code: String) -> URL? {
         guard let s = items[code]?.video, Self.fresh(s) else { return nil }
@@ -134,6 +207,7 @@ final class ReelStore: ObservableObject {
     func unkeep(_ code: String) {
         kept.remove(code)
         try? FileManager.default.removeItem(at: videoFile(code))
+        onDisk.remove(code + ".mp4")
         trouble[code] = nil
         objectWillChange.send()
         saveSoon()
@@ -160,7 +234,7 @@ final class ReelStore: ObservableObject {
 
     func resolve(_ code: String, again: Bool = false) {
         guard items[code] != nil, !asking.contains(code) else { return }
-        if !again, let t = infoAt[code], Date.now.timeIntervalSince(t) < 60 { return }
+        if !again, let t = infoAt[code], Date.now.timeIntervalSince(t) < 20 { return }
         infoAt[code] = .now
         if infoAt.count > 300 { infoAt = infoAt.filter { Date.now.timeIntervalSince($0.value) < 60 } }
         asking.insert(code)
@@ -172,27 +246,31 @@ final class ReelStore: ObservableObject {
             if status == 200, let r {
                 fill([r], saved: false)
                 if items[code]?.kind != "post", stream(code) == nil, !hasVideo(code) {
-                    trouble[code] = "Instagram sent no video for this one."
+                    trouble[code] = "No video came for this one."
+                    InstaWeb.shared.remember("Saved reel \(code): no video in Instagram's answer")
                 }
                 saveSoon()
             } else {
                 trouble[code] = Self.why(status)
+                InstaWeb.shared.remember("Saved reel \(code): Instagram answered \(status)")
             }
             pump()
         }
     }
 
-    func cantPlay(_ code: String) {
+    func cantPlay(_ code: String, _ why: String = "") {
         trouble[code] = "Couldn't play this one."
+        InstaWeb.shared.remember("Saved reel \(code): wouldn't play" + (why.isEmpty ? "" : " (\(why))"))
     }
 
     private static func why(_ status: Int) -> String {
         switch status {
-        case -2, -5, 401: return "Sign in to Instagram in Chats, then try again."
+        case -5, 401: return "Instagram has signed you out. Open Instagram in Chats, then try again."
+        case -2, -3: return "Instagram is still opening. Try again in a moment."
         case 404: return "This reel isn't on Instagram any more."
         case 429: return "Instagram asked to slow down. Try again in a bit."
-        case -1: return "Couldn't reach Instagram."
-        default: return "Instagram didn't send this one."
+        case -1: return "No connection to Instagram."
+        default: return "Couldn't load this one (\(status))."
         }
     }
 
@@ -266,24 +344,32 @@ final class ReelStore: ObservableObject {
     private func deleteFiles(_ code: String) {
         try? FileManager.default.removeItem(at: videoFile(code))
         try? FileManager.default.removeItem(at: coverFile(code))
+        onDisk.remove(code + ".mp4")
+        onDisk.remove(code + ".jpg")
         pics.removeObject(forKey: code as NSString)
     }
 
+    func broken(_ code: String) {
+        try? FileManager.default.removeItem(at: videoFile(code))
+        onDisk.remove(code + ".mp4")
+        objectWillChange.send()
+        pump()
+    }
+
     private func tidy() {
-        if order.count > 300 { order = Array(order.prefix(300)) }
+        if order.count > Self.cap { order = Array(order.prefix(Self.cap)) }
         let keep = Set(shown.map(\.code))
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-        for n in names where n.hasSuffix(".mp4") || n.hasSuffix(".jpg") {
+        for n in onDisk {
             let c = String(n.dropLast(4))
             if !keep.contains(c) && !busy.contains(n) { deleteFiles(c) }
         }
-        if items.count > 400 {
+        if items.count > Self.cap + 200 {
             let inOrder = Set(order)
             items = items.filter { inOrder.contains($0.key) }
         }
         if skip.count > 300 { skip = skip.intersection(Set(order)) }
         if watched.count > 300 { watched = watched.intersection(Set(order)) }
-        if kept.count > 100 { kept = kept.intersection(Set(order)) }
+        if kept.count > 300 { kept = kept.intersection(Set(order)) }
     }
 
     private func saveSoon() {
@@ -302,11 +388,14 @@ final class ReelStore: ObservableObject {
     private func pump() {
         let all = shown
         let want = all.filter { kept.contains($0.code) && !hasVideo($0.code) }
-        for r in want where busy.isEmpty {
+        for r in want where !busy.contains(where: { $0.hasSuffix(".mp4") }) {
             if let u = stream(r.code) { start(r.code, u.absoluteString, video: true) }
             else if asking.isEmpty, trouble[r.code] == nil { resolve(r.code) }
         }
-        for r in all where busy.isEmpty && !r.cover.isEmpty && !hasCover(r.code) { start(r.code, r.cover, video: false) }
+        for r in all where !r.cover.isEmpty && !hasCover(r.code) {
+            if busy.filter({ $0.hasSuffix(".jpg") }).count >= 3 { break }
+            start(r.code, r.cover, video: false)
+        }
         copying = want.count
     }
 
@@ -328,6 +417,7 @@ final class ReelStore: ObservableObject {
         let code = String(key.dropLast(4))
         if result == 0 {
             failed[key] = nil
+            onDisk.insert(key)
             if !video { pics.removeObject(forKey: code as NSString) }
             if !shown.contains(where: { $0.code == code }) { deleteFiles(code) }
         } else {
