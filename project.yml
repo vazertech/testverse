@@ -20,8 +20,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "0.76"
-        CFBundleVersion: "76"
+        CFBundleShortVersionString: "0.77"
+        CFBundleVersion: "77"
         CFBundleURLTypes:
           - CFBundleURLName: app.moo.phone.open
             CFBundleURLSchemes: [mooapp]
@@ -29,7 +29,7 @@ targets:
         UILaunchScreen: {}
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UIViewControllerBasedStatusBarAppearance: false
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSMicrophoneUsageDescription: Moo listens when you talk to her. The sound meter in Tools uses it too.
         NSCameraUsageDescription: For diet photos, video calls with Moo, and reading QR codes and barcodes in Tools.
         NSLocationWhenInUseUsageDescription: Moo logs when you reach the gym or the office. Tools use it for the weather, the compass, speed and places nearby.
@@ -62,8 +62,8 @@ targets:
       path: Widget/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "0.76"
-        CFBundleVersion: "76"
+        CFBundleShortVersionString: "0.77"
+        CFBundleVersion: "77"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

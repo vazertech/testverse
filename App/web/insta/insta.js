@@ -716,8 +716,9 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     }
     return /iPhone|iPad|Android|Mobile/.test(navigator.userAgent) ? "1217981644879628" : "936619743392459";
   };
-  const igGet = async path => {
-    const h = { "Accept": "*/*", "X-IG-App-ID": appId(), "X-Requested-With": "XMLHttpRequest",
+  const igGet = async (path, alt) => {
+    const id = appId(), other = id === "936619743392459" ? "1217981644879628" : "936619743392459";
+    const h = { "Accept": "*/*", "X-IG-App-ID": alt ? other : id, "X-Requested-With": "XMLHttpRequest",
       "X-IG-WWW-Claim": sessionStorage.getItem("www-claim-v2") || "0" };
     if (igAsbd) h["X-ASBD-ID"] = igAsbd;
     try {
@@ -725,7 +726,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       if (csrf) h["X-CSRFToken"] = decodeURIComponent(csrf);
       const r = await fetch0.call(window, path, { credentials: "include", headers: h });
       if (r.status === 401 || /\/accounts\/login/.test(r.url || "")) return { status: -5 };
-      if (!r.ok) return { status: r.status };
+      if (!r.ok) return r.status === 400 && !alt && !igApp ? igGet(path, true) : { status: r.status };
       if (!/json/.test(r.headers.get("content-type") || "")) return { status: -6 };
       const j = await r.json();
       if (!j || j.require_login) return { status: -5 };
@@ -754,6 +755,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     if (typeof next !== "string" || (next && !/^[\x21-\x7e]{1,400}$/.test(next))) return { status: -4 };
     const g = await igGet("/api/v1/feed/saved/posts/" + (next ? "?max_id=" + encodeURIComponent(next) : ""));
     if (g.status !== 200) return { status: g.status };
+    if (g.j.status === "fail") return { status: -7, msg: String(g.j.message || "").slice(0, 80) };
     const list = Array.isArray(g.j.items) ? g.j.items : [], items = [];
     for (const x of list) {
       const it = x && (x.media || x);
@@ -761,7 +763,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       items.push(reelOne(it, { code: it.code }));
     }
     const more = g.j.more_available === true && g.j.next_max_id != null && String(g.j.next_max_id) !== "";
-    return { status: 200, items, next: more ? String(g.j.next_max_id).slice(0, 400) : "" };
+    return { status: 200, items, n: list.length, next: more ? String(g.j.next_max_id).slice(0, 400) : "" };
   } });
   Object.defineProperty(window, Symbol.for("moo.insta.me"), { value: () => {
     const h = document.querySelector("[role=navigation] [role=button] h2, [role=navigation] button h2");

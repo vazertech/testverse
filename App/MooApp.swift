@@ -488,6 +488,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         c.delegateClass = SceneDelegate.self
         return c
     }
+
+    func application(_ a: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        Orient.mask
+    }
 }
 
 final class SceneDelegate: NSObject, UIWindowSceneDelegate {

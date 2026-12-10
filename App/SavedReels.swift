@@ -1,13 +1,16 @@
 import Combine
 import AVFoundation
+import AVKit
 import SwiftUI
 import UIKit
 
 struct SavedReelsView: View {
     @ObservedObject private var store = ReelStore.shared
     @ObservedObject private var link = MooLink.shared
+    @ObservedObject private var reopen = ReelOpen.shared
     @State private var playing: String?
     @State private var size: Int64 = 0
+    @State private var askAll = false
     private let cols = Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
 
     var body: some View {
@@ -26,22 +29,39 @@ struct SavedReelsView: View {
             store.wake()
             store.refresh()
             size = store.size()
+            if let c = reopen.code { playing = c; reopen.code = nil }
         }
+        .onDisappear { store.leave() }
         .onChange(of: store.copying) { _, _ in size = store.size() }
+        .onChange(of: reopen.code) { _, c in
+            guard let c else { return }
+            playing = c
+            reopen.code = nil
+        }
+        .confirmationDialog("Keep all saved reels offline?", isPresented: $askAll, titleVisibility: .visible) {
+            Button("Keep all offline") { store.setKeepAll(true) }
+        } message: {
+            Text("Every saved reel is copied to this phone, new ones too, one at a time and only on Wi-Fi. It can take a lot of space.")
+        }
     }
 
     private var line: String {
         let list = store.shown
         guard !list.isEmpty else { return "from your Saved on Instagram" }
         let on = list.filter { store.hasVideo($0.code) }.count
-        var s = "\(list.count) saved · \(on) offline"
+        var s = "\(list.count)\(store.hasMore ? "+" : "") saved · \(on) offline"
         if size > 0 { s += " · " + ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
-        if store.copying > 0 { s += " · downloading \(store.copying)" }
+        if store.copying > 0 { s += store.waitingWifi ? " · \(store.copying) wait for Wi-Fi" : " · downloading \(store.copying)" }
         return s
     }
 
     private var menu: some View {
         Menu {
+            if store.keepAll {
+                Button { store.setKeepAll(false) } label: { Label("Stop keeping all offline", systemImage: "arrow.down.circle.dotted") }
+            } else {
+                Button { askAll = true } label: { Label("Keep all offline", systemImage: "arrow.down.circle") }
+            }
             Button { Self.leave(then: "instasaved") } label: { Label("Open Saved on Instagram", systemImage: "arrow.up.forward.app") }
         } label: {
             TopButton.face("ellipsis")
@@ -58,6 +78,17 @@ struct SavedReelsView: View {
             }
             if store.paging {
                 ProgressView().padding(.vertical, 14)
+            } else if !store.pageTrouble.isEmpty {
+                VStack(spacing: 10) {
+                    Text(store.pageTrouble)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button("Try again") { store.again() }
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .padding(.horizontal, 32)
+                .padding(.vertical, 16)
             }
             if store.shown.contains(where: { !store.hasVideo($0.code) }) {
                 Text("Tap a reel to play it. Hold one, or use the arrow on it while it plays, to keep it offline.")
@@ -137,11 +168,27 @@ struct SavedReelsView: View {
     }
 }
 
+@MainActor
+final class ReelDeck: ObservableObject {
+    @Published var current: String?
+    @Published var still = false
+
+    init(_ start: String) { current = start }
+
+    func advance(from code: String) -> Bool {
+        guard current == code else { return true }
+        let list = ReelStore.shared.shown
+        guard let i = list.firstIndex(where: { $0.code == code }), i + 1 < list.count else { return false }
+        withAnimation(.easeOut(duration: 0.28)) { current = list[i + 1].code }
+        return true
+    }
+}
+
 struct ReelPager: View {
     @ObservedObject private var store = ReelStore.shared
     let start: String
     let close: () -> Void
-    @State private var current: String?
+    @StateObject private var deck: ReelDeck
     @AppStorage("reels.sound") private var sound = false
     @AppStorage("reels.auto") private var auto = false
     @State private var note = ""
@@ -149,7 +196,7 @@ struct ReelPager: View {
     init(start: String, close: @escaping () -> Void) {
         self.start = start
         self.close = close
-        _current = State(initialValue: start)
+        _deck = StateObject(wrappedValue: ReelDeck(start))
     }
 
     var body: some View {
@@ -158,7 +205,7 @@ struct ReelPager: View {
                 ScrollView(.vertical) {
                     LazyVStack(spacing: 0) {
                         ForEach(store.shown) { r in
-                            ReelPage(reel: r, active: current == r.code, sound: sound, next: { next(after: r.code) })
+                            ReelPage(reel: r, active: deck.current == r.code, sound: sound, deck: deck, close: close)
                                 .containerRelativeFrame([.horizontal, .vertical])
                                 .id(r.code)
                                 .onAppear { store.near(r.code) }
@@ -167,8 +214,9 @@ struct ReelPager: View {
                     .scrollTargetLayout()
                 }
                 .scrollTargetBehavior(.paging)
-                .scrollPosition(id: $current)
+                .scrollPosition(id: $deck.current)
                 .scrollIndicators(.hidden)
+                .scrollDisabled(deck.still)
                 .onAppear { proxy.scrollTo(start, anchor: .top) }
             }
             .ignoresSafeArea()
@@ -180,6 +228,7 @@ struct ReelPager: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 8)
+            .opacity(deck.still ? 0 : 1)
             if !note.isEmpty {
                 Text(note)
                     .font(.system(size: 14, weight: .semibold))
@@ -191,12 +240,19 @@ struct ReelPager: View {
             }
         }
         .background(Color.black.ignoresSafeArea())
-        .onAppear { ReelAudio.on() }
-        .onDisappear { ReelAudio.off() }
+        .onAppear {
+            ReelPiP.pagerOpen = true
+            ReelPiP.stopAll()
+            ReelAudio.on()
+        }
+        .onDisappear {
+            ReelPiP.pagerOpen = false
+            if ReelPiP.live == nil { ReelAudio.off() }
+        }
         .onChange(of: store.shown.isEmpty) { _, none in if none { close() } }
         .onChange(of: store.shown.map(\.code)) { old, now in
-            guard let c = current, !now.contains(c), let i = old.firstIndex(of: c), !now.isEmpty else { return }
-            current = now[min(i, now.count - 1)]
+            guard let c = deck.current, !now.contains(c), let i = old.firstIndex(of: c), !now.isEmpty else { return }
+            deck.current = now[min(i, now.count - 1)]
         }
     }
 
@@ -221,13 +277,6 @@ struct ReelPager: View {
             if note == say { note = "" }
         }
     }
-
-    private func next(after code: String) {
-        guard auto, current == code else { return }
-        let list = store.shown
-        guard let i = list.firstIndex(where: { $0.code == code }), i + 1 < list.count else { return }
-        withAnimation(.easeOut(duration: 0.28)) { current = list[i + 1].code }
-    }
 }
 
 struct ReelPage: View {
@@ -235,9 +284,11 @@ struct ReelPage: View {
     let reel: SavedReel
     let active: Bool
     let sound: Bool
-    var next: () -> Void = {}
-    @State private var player: AVQueuePlayer?
-    @State private var looper: AVPlayerLooper?
+    let deck: ReelDeck
+    var close: () -> Void = {}
+    @StateObject private var pip = ReelPiP()
+    @Environment(\.scenePhase) private var phase
+    @State private var player: AVPlayer?
     @State private var paused = false
     @State private var open = false
     @State private var live = false
@@ -248,18 +299,35 @@ struct ReelPage: View {
     @State private var buffer: AnyCancellable?
     @State private var waiting = false
     @State private var stall: Task<Void, Never>?
+    @State private var clock: Any?
+    @State private var at = 0.0
+    @State private var length = 0.0
+    @State private var scrub: Double?
+    @State private var fast = false
+    @State private var heldEnd = Date.distantPast
+    @State private var speed: Float = 1
+    @State private var anchor: UnitPoint = .center
+    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.3, dampingFraction: 0.85)))
+    private var pinched: CGFloat = 1
+    @GestureState private var holding = false
 
     var body: some View {
         let have = store.hasVideo(reel.code)
+        let zoomed = pinched > 1.01
+        let bare = zoomed || scrub != nil || fast
         ZStack(alignment: .bottomLeading) {
             Color.black
-            if let i = store.picture(reel.code) {
-                Image(uiImage: i).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+            ZStack {
+                if let i = store.picture(reel.code) {
+                    Image(uiImage: i).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                if let p = player {
+                    ReelVideoLayer(player: p, pip: pip, active: active)
+                }
             }
-            if let p = player {
-                ReelVideoLayer(player: p)
-            }
-            words
+            .scaleEffect(pinched, anchor: anchor)
+            words.opacity(bare ? 0 : 1)
+            bar.opacity(zoomed ? 0 : 1)
         }
         .overlay {
             if paused {
@@ -296,18 +364,34 @@ struct ReelPage: View {
                         .tint(.white)
                         .allowsHitTesting(false)
                 }
-            } else if active && player != nil && waiting {
+            } else if active && player != nil && waiting && !fast {
                 ProgressView()
                     .controlSize(.large)
                     .tint(.white)
                     .allowsHitTesting(false)
             }
         }
+        .overlay(alignment: .top) {
+            if fast {
+                Label("2\u{00D7}", systemImage: "forward.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Capsule().fill(Color.black.opacity(0.55)))
+                    .padding(.top, 60)
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             VStack(spacing: 4) {
+                if player != nil {
+                    side("arrow.up.left.and.arrow.down.right", "Full screen") { goFull() }
+                    if pip.possible { side("pip.enter", "Picture in picture") { startPiP() } }
+                }
                 offline
                 more
             }
+            .opacity(bare ? 0 : 1)
         }
         .confirmationDialog("Remove from offline?", isPresented: $removing, titleVisibility: .visible) {
             Button("Remove from offline", role: .destructive) { unkeep() }
@@ -316,7 +400,12 @@ struct ReelPage: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { toggle() }
-        .onAppear { sync() }
+        .simultaneousGesture(hold)
+        .simultaneousGesture(pinch)
+        .onAppear {
+            pip.code = reel.code
+            sync()
+        }
         .onDisappear { stop() }
         .onChange(of: active) { _, _ in sync() }
         .onChange(of: have) { _, _ in sync() }
@@ -325,10 +414,18 @@ struct ReelPage: View {
             guard t != nil else { return }
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
-                if store.trouble[reel.code] != nil, !store.hasVideo(reel.code) { next() }
+                if store.trouble[reel.code] != nil, !store.hasVideo(reel.code),
+                   UserDefaults.standard.bool(forKey: "reels.auto") { _ = deck.advance(from: reel.code) }
             }
         }
         .onChange(of: sound) { _, s in player?.isMuted = !s }
+        .onChange(of: holding) { _, on in held(on) }
+        .onChange(of: zoomed || fast) { _, s in if active { deck.still = s } }
+        .onChange(of: phase) { _, p in
+            guard p == .active, active else { return }
+            if pip.on { pip.stop() }
+            if let q = player, !paused, !pip.full, q.timeControlStatus == .paused { q.play() }
+        }
     }
 
     private var words: some View {
@@ -345,8 +442,99 @@ struct ReelPage: View {
         .shadow(color: .black.opacity(0.55), radius: 3, y: 1)
         .padding(.leading, 16)
         .padding(.trailing, 72)
-        .padding(.bottom, 46)
+        .padding(.bottom, 64)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var bar: some View {
+        if player != nil, length > 0 {
+            let f = scrub ?? min(1, max(0, at / length))
+            VStack(spacing: 8) {
+                if let s = scrub {
+                    Text(Self.time(s * length) + " / " + Self.time(length))
+                        .font(.system(size: 15, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.5), radius: 3)
+                }
+                GeometryReader { g in
+                    let w = max(1, g.size.width)
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.3))
+                        Capsule().fill(Color.white).frame(width: w * f)
+                    }
+                    .frame(height: scrub == nil ? 2 : 5)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { v in
+                                let x = min(1, max(0, v.location.x / w))
+                                scrub = x
+                                player?.seek(to: CMTime(seconds: x * length, preferredTimescale: 600),
+                                             toleranceBefore: .zero, toleranceAfter: CMTime(seconds: 0.2, preferredTimescale: 600))
+                            }
+                            .onEnded { v in
+                                let x = min(1, max(0, v.location.x / w))
+                                at = x * length
+                                player?.seek(to: CMTime(seconds: x * length, preferredTimescale: 600),
+                                             toleranceBefore: .zero, toleranceAfter: .zero)
+                                scrub = nil
+                            }
+                    )
+                }
+                .frame(height: 26)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 30)
+            .frame(maxWidth: .infinity)
+            .animation(.easeOut(duration: 0.15), value: scrub == nil)
+        }
+    }
+
+    private static func time(_ s: Double) -> String {
+        let t = Int(max(0, s.isFinite ? s : 0))
+        return String(format: "%d:%02d", t / 60, t % 60)
+    }
+
+    private var hold: some Gesture {
+        LongPressGesture(minimumDuration: 0.35)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .updating($holding) { v, s, _ in
+                if case .second(true, _) = v { s = true }
+            }
+    }
+
+    private var pinch: some Gesture {
+        MagnifyGesture()
+            .updating($pinched) { v, s, _ in s = min(4, max(1, v.magnification)) }
+            .onChanged { v in anchor = v.startAnchor }
+    }
+
+    private func held(_ on: Bool) {
+        guard let p = player else { return }
+        if on {
+            fast = true
+            paused = false
+            p.rate = 2
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        } else {
+            fast = false
+            heldEnd = .now
+            p.rate = speed
+        }
+    }
+
+    private func side(_ icon: String, _ label: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.55), radius: 3)
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel(label)
+        .padding(.trailing, 8)
     }
 
     @ViewBuilder private var offline: some View {
@@ -386,6 +574,8 @@ struct ReelPage: View {
         if wasLocal { stop(); sync() }
     }
 
+    private var link: URL? { URL(string: "https://www.instagram.com/reel/\(reel.code)/") }
+
     private var more: some View {
         Menu {
             if store.hasVideo(reel.code) {
@@ -396,6 +586,21 @@ struct ReelPage: View {
                 Button { store.keep(reel.code) } label: {
                     Label("Keep offline", systemImage: "arrow.down.circle")
                 }
+            }
+            Picker(selection: Binding(get: { speed }, set: { setSpeed($0) })) {
+                ForEach([Float(0.5), 1, 1.5, 2], id: \.self) { s in
+                    Text(s == 1 ? "Normal" : String(format: "%g\u{00D7}", Double(s))).tag(s)
+                }
+            } label: {
+                Label("Speed", systemImage: "gauge.with.dots.needle.67percent")
+            }
+            .pickerStyle(.menu)
+            if let u = link {
+                ShareLink(item: u) { Label("Share", systemImage: "square.and.arrow.up") }
+                Button { UIPasteboard.general.url = u } label: { Label("Copy link", systemImage: "link") }
+            }
+            if store.hasVideo(reel.code) {
+                ShareLink(item: store.videoFile(reel.code)) { Label("Share video", systemImage: "film") }
             }
             Button { SavedReelsView.leave(then: "instareel/" + reel.code) } label: {
                 Label("Open on Instagram", systemImage: "arrow.up.forward.app")
@@ -409,7 +614,13 @@ struct ReelPage: View {
         }
         .accessibilityLabel("More")
         .padding(.trailing, 8)
-        .padding(.bottom, 40)
+        .padding(.bottom, 58)
+    }
+
+    private func setSpeed(_ s: Float) {
+        speed = s
+        player?.defaultRate = s
+        if let p = player, !paused, !fast { p.rate = s }
     }
 
     private func sync() {
@@ -427,24 +638,42 @@ struct ReelPage: View {
                 if reel.kind != "post" { store.resolve(reel.code) }
                 return
             }
-            let q = AVQueuePlayer()
-            let l = AVPlayerLooper(player: q, templateItem: item)
-            looper = l
+            let q = AVPlayer(playerItem: item)
+            q.actionAtItemEnd = .none
             q.isMuted = !sound
+            q.defaultRate = speed
             player = q
-            let done = next
-            ender = l.publisher(for: \.loopCount).receive(on: DispatchQueue.main).sink { n in
-                guard n > 0 else { return }
-                Task { @MainActor in done() }
+            at = 0
+            length = 0
+            if let r = ReelPiP.resume, r.code == reel.code {
+                q.seek(to: r.at)
+                ReelPiP.resume = nil
             }
-            let code = reel.code, wasLive = live
-            watcher = l.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak l] s in
+            let code = reel.code, wasLive = live, onDeck = deck, window = pip
+            ender = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+                .receive(on: DispatchQueue.main)
+                .sink { _ in
+                    MainActor.assumeIsolated {
+                        if UserDefaults.standard.bool(forKey: "reels.auto"), !window.on, !window.full,
+                           onDeck.advance(from: code) { return }
+                        q.seek(to: .zero)
+                        q.play()
+                    }
+                }
+            watcher = item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak item] s in
                 guard s == .failed else { return }
-                let err = (l?.error as NSError?).map { "\($0.domain) \($0.code)" } ?? ""
+                let err = (item?.error as NSError?).map { "\($0.domain) \($0.code)" } ?? ""
                 Task { @MainActor in failed(code, live: wasLive, err) }
             }
             buffer = q.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { s in
                 waiting = s == .waitingToPlayAtSpecifiedRate
+            }
+            clock = q.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak q] t in
+                let d = q?.currentItem?.duration.seconds ?? 0
+                MainActor.assumeIsolated {
+                    at = t.seconds
+                    if d.isFinite, d > 0 { length = d }
+                }
             }
             stall?.cancel()
             if wasLive {
@@ -483,21 +712,47 @@ struct ReelPage: View {
         waiting = false
         stall?.cancel()
         stall = nil
-        player?.pause()
-        looper = nil
+        if let c = clock { player?.removeTimeObserver(c) }
+        clock = nil
+        if pip.on {
+            pip.leftAlone()
+        } else {
+            player?.pause()
+        }
         player = nil
         paused = false
         live = false
+        fast = false
+        scrub = nil
     }
 
     private func toggle() {
-        guard let p = player else { return }
+        guard let p = player, Date.now.timeIntervalSince(heldEnd) > 0.4 else { return }
         if p.timeControlStatus == .paused { p.play(); paused = false } else { p.pause(); paused = true }
+    }
+
+    private func goFull() {
+        guard let p = player else { return }
+        pip.full = true
+        pip.auto(false)
+        let wasPaused = paused
+        ReelFull.show(p) { [pip] in
+            pip.full = false
+            pip.auto(active)
+            if !wasPaused { p.play() }
+        }
+    }
+
+    private func startPiP() {
+        pip.closeReels = close
+        pip.start()
     }
 }
 
 struct ReelVideoLayer: UIViewRepresentable {
     let player: AVPlayer
+    var pip: ReelPiP?
+    var active = true
 
     final class Box: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
@@ -509,11 +764,195 @@ struct ReelVideoLayer: UIViewRepresentable {
         v.backgroundColor = .clear
         v.video.videoGravity = .resizeAspectFill
         v.video.player = player
+        pip?.attach(v)
+        pip?.auto(active)
         return v
     }
 
     func updateUIView(_ v: Box, context: Context) {
         if v.video.player !== player { v.video.player = player }
+        pip?.attach(v)
+        pip?.auto(active)
+    }
+}
+
+@MainActor
+final class ReelPiP: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
+    static private(set) var live: ReelPiP?
+    static var resume: (code: String, at: CMTime)?
+    static var pagerOpen = false
+    @Published private(set) var possible = false
+    @Published private(set) var on = false
+    var code = ""
+    var full = false
+    var closeReels: (() -> Void)?
+    private var controller: AVPictureInPictureController?
+    private weak var view: ReelVideoLayer.Box?
+    private var kept: ReelVideoLayer.Box?
+    private var watch: NSKeyValueObservation?
+    private var loop: AnyCancellable?
+    private var fromButton = false
+    private var alone = false
+
+    func attach(_ v: ReelVideoLayer.Box) {
+        guard view !== v, AVPictureInPictureController.isPictureInPictureSupported(),
+              let c = AVPictureInPictureController(playerLayer: v.video) else { return }
+        view = v
+        controller = c
+        c.delegate = self
+        watch = c.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] c, _ in
+            let p = c.isPictureInPicturePossible
+            Task { @MainActor in self?.possible = p }
+        }
+    }
+
+    func auto(_ yes: Bool) {
+        let want = yes && !full
+        guard let c = controller, c.canStartPictureInPictureAutomaticallyFromInline != want else { return }
+        c.canStartPictureInPictureAutomaticallyFromInline = want
+    }
+
+    func start() {
+        guard let c = controller, c.isPictureInPicturePossible else { return }
+        if let l = ReelPiP.live, l !== self { l.stop() }
+        fromButton = true
+        c.startPictureInPicture()
+    }
+
+    func stop() { controller?.stopPictureInPicture() }
+
+    func leftAlone() { alone = true }
+
+    static func stopAll() { live?.stop() }
+
+    nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ c: AVPictureInPictureController) {
+        MainActor.assumeIsolated { self.began() }
+    }
+
+    nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) {
+        MainActor.assumeIsolated { self.started() }
+    }
+
+    nonisolated func pictureInPictureController(_ c: AVPictureInPictureController,
+                                                failedToStartPictureInPictureWithError error: Error) {
+        MainActor.assumeIsolated { self.ended() }
+    }
+
+    nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
+        MainActor.assumeIsolated { self.ended() }
+    }
+
+    nonisolated func pictureInPictureController(_ c: AVPictureInPictureController,
+                                                restoreUserInterfaceForPictureInPictureStopWithCompletionHandler done: @escaping (Bool) -> Void) {
+        MainActor.assumeIsolated { self.back() }
+        done(true)
+    }
+
+    private func began() {
+        on = true
+        ReelPiP.live = self
+        kept = view
+        if let p = view?.video.player, let item = p.currentItem {
+            loop = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak p] _ in
+                    MainActor.assumeIsolated {
+                        guard let p, ReelPiP.live != nil else { return }
+                        p.seek(to: .zero)
+                        p.play()
+                    }
+                }
+        }
+    }
+
+    private func started() {
+        guard fromButton else { return }
+        fromButton = false
+        closeReels?()
+    }
+
+    private func back() {
+        guard alone, let p = kept?.video.player else { return }
+        ReelPiP.resume = (code, p.currentTime())
+        ReelOpen.shared.code = code
+        MooRoute.open("reels")
+    }
+
+    private func ended() {
+        on = false
+        fromButton = false
+        loop = nil
+        if alone {
+            kept?.video.player?.pause()
+            kept?.video.player = nil
+            if !ReelPiP.pagerOpen { ReelAudio.off() }
+        }
+        alone = false
+        kept = nil
+        if ReelPiP.live === self { ReelPiP.live = nil }
+    }
+}
+
+@MainActor
+final class ReelOpen: ObservableObject {
+    static let shared = ReelOpen()
+    @Published var code: String?
+}
+
+@MainActor
+enum ReelFull {
+    private static var watching: Watch?
+
+    static func show(_ player: AVPlayer, done: @escaping () -> Void) {
+        guard let top = SlackUI.top() else { return done() }
+        let c = AVPlayerViewController()
+        c.player = player
+        c.videoGravity = .resizeAspect
+        c.allowsPictureInPicturePlayback = false
+        c.modalPresentationStyle = .fullScreen
+        let w = Watch(done)
+        watching = w
+        c.delegate = w
+        Orient.mask = .allButUpsideDown
+        top.present(c, animated: true) { player.play() }
+    }
+
+    @MainActor
+    final class Watch: NSObject, AVPlayerViewControllerDelegate {
+        private var done: (() -> Void)?
+        init(_ done: @escaping () -> Void) { self.done = done }
+
+        nonisolated func playerViewController(_ c: AVPlayerViewController,
+                                              willEndFullScreenPresentationWithAnimationCoordinator k: UIViewControllerTransitionCoordinator) {
+            MainActor.assumeIsolated {
+                Orient.mask = .portrait
+                _ = k.animate(alongsideTransition: nil) { ctx in
+                    MainActor.assumeIsolated {
+                        if ctx.isCancelled { Orient.mask = .allButUpsideDown } else { self.finish() }
+                    }
+                }
+            }
+        }
+
+        private func finish() {
+            Orient.portrait()
+            done?()
+            done = nil
+            if ReelFull.watching === self { ReelFull.watching = nil }
+        }
+    }
+}
+
+@MainActor
+enum Orient {
+    static var mask: UIInterfaceOrientationMask = .portrait
+
+    static func portrait() {
+        mask = .portrait
+        for s in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            s.windows.forEach { $0.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations() }
+            s.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
+        }
     }
 }
 
