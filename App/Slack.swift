@@ -517,6 +517,7 @@ final class SlackLive {
     var onEvent: (([String: Any]) -> Void)?
     var onState: ((Bool) -> Void)?
     private var task: URLSessionWebSocketTask?
+    private var pinger: Task<Void, Never>?
     private var wanted = false
     private var tries = 0
     private var connecting = false
@@ -528,6 +529,8 @@ final class SlackLive {
 
     func stop() {
         wanted = false
+        pinger?.cancel()
+        pinger = nil
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
         onState?(false)
@@ -558,6 +561,7 @@ final class SlackLive {
                 guard let self = self, self.task === t else { return }
                 switch result {
                 case .failure:
+                    self.pinger?.cancel()
                     self.task = nil
                     self.onState?(false)
                     self.retry()
@@ -585,7 +589,9 @@ final class SlackLive {
         case "hello":
             tries = 0
             onState?(true)
+            keepAlive(t)
         case "disconnect":
+            pinger?.cancel()
             t.cancel(with: .goingAway, reason: nil)
             task = nil
             onState?(false)
@@ -605,5 +611,43 @@ final class SlackLive {
             try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             await self.connect()
         }
+    }
+
+    private func keepAlive(_ t: URLSessionWebSocketTask) {
+        pinger?.cancel()
+        pinger = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 25_000_000_000)
+                guard !Task.isCancelled, let me = self, me.task === t else { return }
+                if await SlackLive.answers(t) { continue }
+                guard !Task.isCancelled, me.task === t else { return }
+                t.cancel(with: .goingAway, reason: nil)
+                me.task = nil
+                me.onState?(false)
+                me.retry(soon: true)
+                return
+            }
+        }
+    }
+
+    private nonisolated static func answers(_ t: URLSessionWebSocketTask) async -> Bool {
+        await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            let once = SlackOnce()
+            t.sendPing { e in once.run { c.resume(returning: e == nil) } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 10) { once.run { c.resume(returning: false) } }
+        }
+    }
+}
+
+final class SlackOnce: @unchecked Sendable {
+    private var done = false
+    private let lock = NSLock()
+
+    func run(_ f: () -> Void) {
+        lock.lock()
+        let first = !done
+        done = true
+        lock.unlock()
+        if first { f() }
     }
 }

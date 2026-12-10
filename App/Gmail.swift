@@ -392,41 +392,50 @@ enum GmailAPI {
     static func list() async throws -> (rows: [GmailRow], failed: [String]) {
         let d = try await call("GET", "/threads", query: [URLQueryItem(name: "q", value: query), URLQueryItem(name: "maxResults", value: "40")])
         guard let j = json(d) else { throw GmailError.shape }
-        let ids = ((j["threads"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String }
+        return await rows(((j["threads"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String }, all: false)
+    }
+
+    static func search(_ text: String) async throws -> [GmailRow] {
+        let d = try await call("GET", "/threads", query: [URLQueryItem(name: "q", value: text), URLQueryItem(name: "maxResults", value: "20")])
+        guard let j = json(d) else { throw GmailError.shape }
+        return await rows(((j["threads"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String }, all: true).rows
+    }
+
+    private static func rows(_ ids: [String], all: Bool) async -> (rows: [GmailRow], failed: [String]) {
         let got = await withTaskGroup(of: (String, Got).self) { g -> [(String, Got)] in
             var out: [(String, Got)] = []
             var next = 0
             while next < min(6, ids.count) {
                 let id = ids[next]
-                g.addTask { (id, await meta(id)) }
+                g.addTask { (id, await meta(id, all: all)) }
                 next += 1
             }
             while let one = await g.next() {
                 out.append(one)
                 if next < ids.count {
                     let id = ids[next]
-                    g.addTask { (id, await meta(id)) }
+                    g.addTask { (id, await meta(id, all: all)) }
                     next += 1
                 }
             }
             return out
         }
-        var rows: [GmailRow] = []
+        var kept: [GmailRow] = []
         var failed: [String] = []
         for (id, r) in got {
             switch r {
-            case .row(let row): rows.append(row)
+            case .row(let row): kept.append(row)
             case .skip: break
             case .failed: failed.append(id)
             }
         }
-        return (rows.sorted { $0.at > $1.at }, failed)
+        return (kept.sorted { $0.at > $1.at }, failed)
     }
 
-    private static func meta(_ id: String) async -> Got {
+    private static func meta(_ id: String, all: Bool) async -> Got {
         let q = [URLQueryItem(name: "format", value: "metadata")] + heads.map { URLQueryItem(name: "metadataHeaders", value: $0) }
         guard let d = try? await call("GET", "/threads/" + id, query: q), let t = json(d) else { return .failed }
-        if let row = GmailParse.row(t) { return .row(row) }
+        if let row = GmailParse.row(t, all: all) { return .row(row) }
         return .skip
     }
 
@@ -493,13 +502,13 @@ enum GmailParse {
         }
     }
 
-    static func row(_ t: [String: Any]) -> GmailRow? {
+    static func row(_ t: [String: Any], all: Bool = false) -> GmailRow? {
         guard let tid = t["id"] as? String else { return nil }
         let msgs = kept(t)
         guard let last = msgs.last else { return nil }
         let theirs = msgs.filter { !labels($0).contains("SENT") }
         let his = theirs.count < msgs.count
-        if let lt = theirs.last, automated(heads(lt)), !his { return nil }
+        if !all, let lt = theirs.last, automated(heads(lt)), !his { return nil }
         let who = theirs.last
         let subject = clip(spaces(heads(last)["subject"] ?? ""), 120)
         let first = clip(spaces(heads(msgs[0])["subject"] ?? ""), 120)
@@ -729,21 +738,31 @@ enum GmailParse {
         mine.insert(me.trimmingCharacters(in: .whitespaces).lowercased())
         mine.remove("")
         var seen = Set<String>()
-        func pick(_ list: String) -> [String] {
+        func pick(_ list: String, older: Bool = false) -> [String] {
             entries(list).filter { e in
                 let a = address(e).addr.lowercased()
-                guard a.contains("@"), !mine.contains(a), !seen.contains(a) else { return false }
+                guard a.contains("@"), !mine.contains(a), !seen.contains(a), !(older && noReply(a)) else { return false }
                 seen.insert(a)
                 return true
             }
         }
-        let first = theirs.isEmpty ? m.to : (m.replyTo.trimmingCharacters(in: .whitespaces).isEmpty ? m.fromRaw : m.replyTo)
-        var to = pick(first)
+        func back(_ x: GmailMail) -> String { x.replyTo.trimmingCharacters(in: .whitespaces).isEmpty ? x.fromRaw : x.replyTo }
+        var to = pick(theirs.isEmpty ? m.to : back(m))
         var cc = pick(theirs.isEmpty ? m.cc : m.to + ", " + m.cc)
+        for x in mails.reversed() {
+            if !x.mine { cc += pick(back(x), older: true) }
+            cc += pick(x.to + ", " + x.cc, older: true)
+        }
         if to.isEmpty, !cc.isEmpty { to = [cc.removeFirst()] }
         guard !to.isEmpty else { return nil }
         return GmailReplyTo(to: to.joined(separator: ", "), cc: cc.joined(separator: ", "), subject: m.subject,
                             messageID: m.messageID, references: m.references)
+    }
+
+    static func noReply(_ a: String) -> Bool {
+        let local = (a.split(separator: "@").first.map(String.init) ?? a).lowercased()
+            .replacingOccurrences(of: "-", with: "").replacingOccurrences(of: "_", with: "").replacingOccurrences(of: ".", with: "")
+        return local.contains("noreply") || local.contains("donotreply") || local == "mailerdaemon" || local == "postmaster"
     }
 
     static func entries(_ list: String) -> [String] {

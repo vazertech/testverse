@@ -256,7 +256,7 @@ struct Root: View {
         .onChange(of: phase) { _, p in
             if p == .active { link.start() } else { link.stop() }
             if p == .active { PulseStore.shared.start() } else { PulseStore.shared.stop() }
-            if p == .active { SlackStore.shared.start() } else { SlackStore.shared.stop() }
+            if p == .active { SlackStore.shared.start() } else if p == .background { SlackStore.shared.stop() }
             if p == .active { GmailStore.shared.foreground() }
             if p == .background { Background.schedule() }
             if p == .active { Places.shared.checkGym() }

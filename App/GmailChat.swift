@@ -8,6 +8,12 @@ struct GmailChatView: View {
     @State private var picked: Set<String> = []
     @State private var open: GmailRow?
     @State private var ask: Ask?
+    @State private var query = ""
+    @State private var found: [GmailRow] = []
+    @State private var foundFor = ""
+    @State private var looking = false
+    @State private var lookNote = ""
+    @FocusState private var typing: Bool
 
     private enum Ask {
         case snooze([GmailRow]), doneAll(Int)
@@ -18,8 +24,24 @@ struct GmailChatView: View {
     private var accent: Color { look.accent(for: "chats").color }
     private var visible: [GmailRow] { g.visible }
     private var rest: [GmailRow] { g.hidden }
-    private var shown: [GmailRow] { g.showAll ? visible + rest : visible }
+    private var shown: [GmailRow] { q.isEmpty ? (g.showAll ? visible + rest : visible) : matched }
     private var pickedRows: [GmailRow] { shown.filter { picked.contains($0.id) } }
+
+    private var q: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var matched: [GmailRow] {
+        let words = q.lowercased().split(separator: " ").map(String.init)
+        return (visible + rest).filter { r in
+            let hay = (r.from + " " + r.subject + " " + r.snippet).lowercased()
+            return words.allSatisfy { hay.contains($0) }
+        }
+    }
+
+    private var more: [GmailRow] {
+        guard foundFor == q else { return [] }
+        let have = Set(matched.map(\.id))
+        return found.filter { !have.contains($0.id) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,6 +56,10 @@ struct GmailChatView: View {
             .scrollContentBackground(.hidden)
             .environment(\.defaultMinListRowHeight, 1)
             .refreshable { await g.refresh() }
+            .scrollDismissesKeyboard(.immediately)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if g.signedIn && !selecting { searchBar }
+            }
             .onSheet()
             if selecting {
                 CardBulkBar(items: bulkItems, off: picked.isEmpty)
@@ -42,8 +68,9 @@ struct GmailChatView: View {
         }
         .background(Color.black.ignoresSafeArea())
         .overlay(alignment: .bottom) {
-            if let t = g.toast { CardToast(text: t).padding(.bottom, selecting ? 70 : 24) }
+            if let t = g.toast { CardToast(text: t).padding(.bottom, selecting ? 70 : g.signedIn ? 72 : 24) }
         }
+        .task(id: query) { await lookUp() }
         .confirmationDialog(askTitle, isPresented: askShown, titleVisibility: .visible, presenting: ask) { a in
             askButtons(a)
         } message: { a in
@@ -105,6 +132,8 @@ struct GmailChatView: View {
     @ViewBuilder private var content: some View {
         if !g.signedIn {
             signInCard
+        } else if !q.isEmpty {
+            searchResults
         } else {
             if !g.problem.isEmpty {
                 CardListNote(text: "Couldn't read your mail: \(g.problem). Pull to try again.")
@@ -127,6 +156,87 @@ struct GmailChatView: View {
         }
     }
 
+    @ViewBuilder private var searchResults: some View {
+        ForEach(matched) { row($0) }
+        if !selecting && !more.isEmpty {
+            CardListLabel(text: "More in Gmail")
+            ForEach(more) { row($0, onList: false) }
+        }
+        if !selecting {
+            if looking && more.isEmpty {
+                CardListNote(text: matched.isEmpty ? "Searching Gmail…" : "Searching the rest of Gmail…")
+            } else if !lookNote.isEmpty {
+                CardListNote(text: "Couldn't search Gmail: \(lookNote)")
+            } else if matched.isEmpty && more.isEmpty && (foundFor == q || q.count < 2) {
+                CardListNote(text: "Nothing in your mail matches “\(q)”.")
+            }
+        }
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Search mail", text: $query)
+                .font(.system(size: 16))
+                .focused($typing)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .onSubmit { typing = false }
+            if looking {
+                ProgressView().controlSize(.small)
+            }
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    typing = false
+                } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 48)
+        .contentShape(Capsule())
+        .onTapGesture { typing = true }
+        .glass(Capsule(), fallback: FilterLook.off)
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
+    }
+
+    private func lookUp() async {
+        let text = q
+        guard text.count >= 2, g.signedIn else {
+            found = []
+            foundFor = ""
+            lookNote = ""
+            looking = false
+            return
+        }
+        try? await Task.sleep(nanoseconds: 650_000_000)
+        guard !Task.isCancelled else { return }
+        looking = true
+        lookNote = ""
+        do {
+            let rows = try await GmailAPI.search(text)
+            guard !Task.isCancelled, text == q else { return }
+            found = rows
+        } catch {
+            guard !Task.isCancelled, text == q else { return }
+            if (error as? GmailError) == .signedOut { g.endSignIn() }
+            found = []
+            lookNote = GmailError.line(error)
+        }
+        foundFor = text
+        looking = false
+    }
+
     @ViewBuilder private var signInCard: some View {
         if g.hasClient {
             CardListNote(text: g.ended ? "Google ended the Gmail sign-in (it does that after 7 days while your Google app is in Testing). Sign in again to see your mail."
@@ -141,7 +251,7 @@ struct GmailChatView: View {
         }
     }
 
-    private func row(_ r: GmailRow) -> some View {
+    private func row(_ r: GmailRow, onList: Bool = true) -> some View {
         let away = g.isHidden(r)
         let fresh = g.isUnread(r) && !away
         let word = g.hiddenWord(r)
@@ -178,7 +288,10 @@ struct GmailChatView: View {
         .padding(.vertical, 5)
         .contentShape(Rectangle())
         .onTapGesture {
-            if selecting { pick(r.id) } else { self.open = r }
+            if selecting { pick(r.id) } else {
+                typing = false
+                self.open = r
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
@@ -186,7 +299,7 @@ struct GmailChatView: View {
         .listRowSeparatorTint(Paper.line)
         .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 16))
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if !selecting {
+            if !selecting && onList {
                 if active {
                     Button { g.done([r]) } label: { Label("Done", systemImage: "checkmark") }
                         .tint(Self.green)
@@ -199,7 +312,7 @@ struct GmailChatView: View {
             }
         }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            if !selecting {
+            if !selecting && onList {
                 if away {
                     Button { g.unhide([r]) } label: { Label("Unhide", systemImage: "eye") }
                         .tint(.gray)
@@ -213,7 +326,8 @@ struct GmailChatView: View {
             if !selecting {
                 Button { self.open = r } label: { Label("Open", systemImage: "envelope.open") }
                 Button { GmailOpen.open(thread: r.id) } label: { Label("Open in Gmail", systemImage: "arrow.up.forward.app") }
-                if active {
+                if !onList {
+                } else if active {
                     Button { g.done([r]) } label: { Label("Done", systemImage: "checkmark") }
                     Menu {
                         ForEach(MooCards.snoozes()) { s in
@@ -225,7 +339,8 @@ struct GmailChatView: View {
                 } else {
                     Button { g.unhide([r]) } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
                 }
-                if away {
+                if !onList {
+                } else if away {
                     Button { g.unhide([r]) } label: { Label("Unhide", systemImage: "eye") }
                 } else {
                     Button { g.hide([r]) } label: { Label("Hide", systemImage: "eye.slash") }
@@ -259,6 +374,7 @@ struct GmailChatView: View {
     }
 
     private func startSelect() {
+        typing = false
         picked = []
         selecting = true
     }

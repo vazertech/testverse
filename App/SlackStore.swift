@@ -47,6 +47,10 @@ final class SlackStore: ObservableObject {
     private var linesSeen: [String: Double] = [:]
     private var threadsAt: Double?
     private var searchOff = false
+    private var freshing = false
+    private var freshAgain = false
+    private var freshAt = Date.distantPast
+    private var ticks = 0
 
     private struct Saved: Codable {
         var me: String
@@ -76,6 +80,7 @@ final class SlackStore: ObservableObject {
             self.liveOn = on
             self.line()
             self.pushList()
+            if on { Task { await self.fresh() } }
         }
     }
 
@@ -92,8 +97,11 @@ final class SlackStore: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
             Task { @MainActor in SlackStore.shared.tick() }
         }
-        if Date().timeIntervalSince(lastSync) > 90 { Task { await sync() } }
-        if let id = openId { Task { await loadChat(id, quiet: true) } }
+        if chats.isEmpty || me.isEmpty || Date().timeIntervalSince(lastSync) > 900 {
+            Task { await fresh(); await sync() }
+        } else if Date().timeIntervalSince(freshAt) > 8 {
+            Task { await fresh() }
+        }
     }
 
     func stop() {
@@ -106,9 +114,14 @@ final class SlackStore: ObservableObject {
 
     private func tick() {
         flush()
-        if !liveOn, let id = openId { Task { await loadChat(id, quiet: true) } }
+        ticks += 1
+        if let id = openId, !liveOn || ticks % 3 == 0 { Task { await loadChat(id, quiet: true) } }
         let age = Date().timeIntervalSince(lastSync)
-        if age > (liveOn ? 1800 : 300) { Task { await sync() } }
+        if age > (liveOn ? 1800 : 900) {
+            Task { await sync() }
+        } else if Date().timeIntervalSince(freshAt) > (liveOn ? 90 : 40) {
+            Task { await fresh(open: false) }
+        }
     }
 
     func sync() async {
@@ -123,26 +136,12 @@ final class SlackStore: ObservableObject {
                 teamId = (a["team_id"] as? String) ?? ""
             }
             if users.isEmpty || Date().timeIntervalSince(usersAt) > 86400 { try await loadUsers() }
-            let list = try await loadConversations()
-            var next: [String: SlackChat] = [:]
-            for var c in list {
-                if let old = chats[c.id] {
-                    c.lastRead = old.lastRead; c.latest = old.latest; c.preview = old.preview; c.who = old.who
-                    c.unread = old.unread; c.members = c.members ?? old.members
-                }
-                next[c.id] = c
-            }
-            chats = next
+            try await relist()
             problemLine = ""
             line()
             pushList()
-            let rank: (SlackChat) -> Int = { $0.kind == "im" ? 0 : $0.kind == "mpim" ? 1 : 2 }
-            let order = chats.values.filter { !hidden.contains($0.id) }.sorted {
-                let a = Double($0.latest ?? "") ?? 0, b = Double($1.latest ?? "") ?? 0
-                return a != b ? a > b : rank($0) < rank($1)
-            }.map { $0.id }
             var n = 0
-            for id in order {
+            for id in newestFirst() {
                 guard active || (bgLook && n < 10), SlackKey.ready else { break }
                 await peek(id)
                 n += 1
@@ -157,6 +156,95 @@ final class SlackStore: ObservableObject {
             line()
             pushList()
         }
+    }
+
+    private func relist() async throws {
+        let list = try await loadConversations()
+        var next: [String: SlackChat] = [:]
+        for var c in list {
+            if let old = chats[c.id] {
+                c.lastRead = old.lastRead; c.latest = old.latest; c.preview = old.preview; c.who = old.who
+                c.unread = old.unread; c.members = c.members ?? old.members
+            }
+            next[c.id] = c
+        }
+        chats = next
+    }
+
+    private func newestFirst() -> [String] {
+        let rank: (SlackChat) -> Int = { $0.kind == "im" ? 0 : $0.kind == "mpim" ? 1 : 2 }
+        return chats.values.filter { !hidden.contains($0.id) }.sorted {
+            let a = Double($0.latest ?? "") ?? 0, b = Double($1.latest ?? "") ?? 0
+            return a != b ? a > b : rank($0) < rank($1)
+        }.map { $0.id }
+    }
+
+    private func fresh(open: Bool = true) async {
+        guard SlackKey.ready, active, !chats.isEmpty, !me.isEmpty else { return }
+        if freshing { freshAgain = true; return }
+        freshing = true
+        defer { freshing = false }
+        var first = true
+        repeat {
+            freshAgain = false
+            freshAt = Date()
+            if open || !first, let id = openId { await loadChat(id, quiet: true) }
+            first = false
+            var ids: [String] = []
+            if let found = await newest() {
+                if found.contains(where: { chats[$0.ch] == nil && $0.dm }) { try? await relist() }
+                for f in found where f.ch != openId && !ids.contains(f.ch) && !hidden.contains(f.ch) {
+                    guard let c = chats[f.ch] else { continue }
+                    if f.at > (Double(c.latest ?? "") ?? 0) { ids.append(f.ch) }
+                }
+            } else {
+                ids = Array(newestFirst().filter { $0 != openId }.prefix(open ? 12 : 6))
+            }
+            for c in chats.values where c.id != openId && !hidden.contains(c.id) && !ids.contains(c.id) && rowUnread(c) > 0 {
+                ids.append(c.id)
+            }
+            var n = 0
+            for id in ids.prefix(30) {
+                guard active, SlackKey.ready else { break }
+                await peek(id)
+                n += 1
+                if n % 3 == 0 { pushList() }
+            }
+            if active && (open || n > 0) { await catchUpThreads() }
+            pushList()
+            save()
+        } while freshAgain && active
+    }
+
+    private func newest() async -> [(ch: String, at: Double, dm: Bool)]? {
+        guard !searchOff else { return nil }
+        let q = "after:" + Self.day(Date().addingTimeInterval(-2 * 86400))
+        do {
+            let j = try await SlackAPI.call("search.messages", ["query": q, "sort": "timestamp", "sort_dir": "desc", "count": "100"])
+            let matches = ((j["messages"] as? [String: Any])?["matches"] as? [[String: Any]]) ?? []
+            return matches.compactMap { x -> (ch: String, at: Double, dm: Bool)? in
+                guard let at = (x["ts"] as? String).flatMap(Double.init), let c = x["channel"] as? [String: Any],
+                      let ch = c["id"] as? String else { return nil }
+                return (ch: ch, at: at, dm: c["is_im"] as? Bool == true || c["is_mpim"] as? Bool == true)
+            }
+        } catch {
+            if Self.refused(error) { searchOff = true; line() }
+            return nil
+        }
+    }
+
+    private static func refused(_ error: Error) -> Bool {
+        guard let e = error as? SlackError, case .slack(let code) = e else { return false }
+        let head = code.split(separator: ":").first.map(String.init) ?? code
+        return ["missing_scope", "not_allowed_token_type", "no_permission"].contains(head)
+    }
+
+    private static func day(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: d)
     }
 
     private func loadUsers() async throws {
@@ -213,9 +301,18 @@ final class SlackStore: ObservableObject {
             let info = try await SlackAPI.call("conversations.info", ["channel": id, "include_num_members": "true"])
             let ch = (info["channel"] as? [String: Any]) ?? [:]
             let h = try await SlackAPI.call("conversations.history", ["channel": id, "limit": "15"])
-            let list = ((h["messages"] as? [[String: Any]]) ?? []).compactMap { SlackMsg($0, me: me) }.filter { SlackStore.shown($0) }
+            let raws = (h["messages"] as? [[String: Any]]) ?? []
+            let list = raws.compactMap { SlackMsg($0, me: me) }.filter { SlackStore.shown($0) }
             guard var c = chats[id] else { return }
             if let r = ch["last_read"] as? String { c.lastRead = r }
+            if id != openId, let read = Double(c.lastRead ?? ""), read > 0 {
+                linesSeen[id] = max(linesSeen[id] ?? 0, read)
+                for x in raws {
+                    guard let ts = x["ts"] as? String, let n = x["reply_count"] as? Int, n > 0,
+                          let lr = (x["latest_reply"] as? String).flatMap(Double.init), lr <= read else { continue }
+                    threadSeen[id + " " + ts] = max(threadSeen[id + " " + ts] ?? 0, n)
+                }
+            }
             if let n = ch["num_members"] as? Int { c.members = n }
             if let top = list.first, top.at >= (Double(c.latest ?? "") ?? 0) {
                 c.latest = top.ts; c.preview = previewText(top); c.who = top.note == nil ? top.user : nil
@@ -458,17 +555,12 @@ final class SlackStore: ObservableObject {
         let now = Date().timeIntervalSince1970
         let first = threadsAt == nil
         let since = threadsAt ?? (now - 2 * 86400)
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        let q = "is:thread after:" + f.string(from: Date(timeIntervalSince1970: since - 86400))
+        let q = "is:thread after:" + Self.day(Date(timeIntervalSince1970: since - 86400))
         let j: [String: Any]
         do {
             j = try await SlackAPI.call("search.messages", ["query": q, "sort": "timestamp", "sort_dir": "desc", "count": "100"])
         } catch {
-            if let e = error as? SlackError, case .slack(let code) = e,
-               ["missing_scope", "not_allowed_token_type", "no_permission"].contains(code) {
+            if Self.refused(error) {
                 searchOff = true
                 line()
             }
@@ -550,7 +642,12 @@ final class SlackStore: ObservableObject {
         c.lastRead = latest
         chats[ch] = c
         pushList()
-        Task { _ = try? await SlackAPI.call("conversations.mark", ["channel": ch, "ts": latest]) }
+        Task {
+            if (try? await SlackAPI.call("conversations.mark", ["channel": ch, "ts": latest])) == nil {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                _ = try? await SlackAPI.call("conversations.mark", ["channel": ch, "ts": latest])
+            }
+        }
     }
 
     private func hide(_ id: String) {
