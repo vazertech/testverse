@@ -45,6 +45,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         let major = UIDevice.current.systemVersion.split(separator: ".").first.map(String.init) ?? "18"
         c.applicationNameForUserAgent = "Version/\(major).0 Mobile/15E148 Safari/604.1"
         c.allowsInlineMediaPlayback = true
+        c.allowsPictureInPictureMediaPlayback = true
         c.mediaTypesRequiringUserActionForPlayback = []
         if let js = try? String(contentsOf: Bundled.root.appendingPathComponent("insta/insta.js"), encoding: .utf8) {
             c.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -479,6 +480,9 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         if let h = d["hop"] as? Bool {
             hopping = h
             if h { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.hopping = false } }
+        }
+        if let f = d["full"] as? Bool {
+            if f { Orient.mask = .allButUpsideDown } else { Orient.portrait() }
         }
         if let v = d["viewer"] as? Bool, v != viewer {
             viewer = v

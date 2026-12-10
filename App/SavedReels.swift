@@ -307,13 +307,13 @@ struct ReelPage: View {
     @State private var heldEnd = Date.distantPast
     @State private var speed: Float = 1
     @State private var anchor: UnitPoint = .center
-    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.3, dampingFraction: 0.85)))
-    private var pinched: CGFloat = 1
-    @GestureState private var holding = false
+    @State private var zoom: CGFloat = 1
+    @State private var size = CGSize.zero
+    @State private var sizer: AnyCancellable?
 
     var body: some View {
         let have = store.hasVideo(reel.code)
-        let zoomed = pinched > 1.01
+        let zoomed = zoom > 1.01
         let bare = zoomed || scrub != nil || fast
         ZStack(alignment: .bottomLeading) {
             Color.black
@@ -322,10 +322,11 @@ struct ReelPage: View {
                     Image(uiImage: i).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 if let p = player {
-                    ReelVideoLayer(player: p, pip: pip, active: active)
+                    ReelVideoLayer(player: p, pip: pip, active: active, fill: fill)
                 }
             }
-            .scaleEffect(pinched, anchor: anchor)
+            .scaleEffect(zoom, anchor: anchor)
+            ReelTouch(tap: { toggle() }, hold: { held($0) }, pinch: { s, a, done in pinched(s, a, done) })
             words.opacity(bare ? 0 : 1)
             bar.opacity(zoomed ? 0 : 1)
         }
@@ -398,10 +399,6 @@ struct ReelPage: View {
         } message: {
             Text("It stays in your saved reels and plays from Instagram.")
         }
-        .contentShape(Rectangle())
-        .onTapGesture { toggle() }
-        .simultaneousGesture(hold)
-        .simultaneousGesture(pinch)
         .onAppear {
             pip.code = reel.code
             sync()
@@ -419,8 +416,6 @@ struct ReelPage: View {
             }
         }
         .onChange(of: sound) { _, s in player?.isMuted = !s }
-        .onChange(of: holding) { _, on in held(on) }
-        .onChange(of: zoomed || fast) { _, s in if active { deck.still = s } }
         .onChange(of: phase) { _, p in
             guard p == .active, active else { return }
             if pip.on { pip.stop() }
@@ -430,7 +425,7 @@ struct ReelPage: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !reel.user.isEmpty { Text(reel.user).font(.system(size: 15, weight: .semibold)) }
+            if !reel.user.isEmpty { Text(reel.user).font(.system(size: 15, weight: .semibold)).allowsHitTesting(false) }
             if !reel.caption.isEmpty {
                 ScrollView { Text(reel.caption).font(.system(size: 14)).frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(maxHeight: open ? 260 : 40)
@@ -497,18 +492,11 @@ struct ReelPage: View {
         return String(format: "%d:%02d", t / 60, t % 60)
     }
 
-    private var hold: some Gesture {
-        LongPressGesture(minimumDuration: 0.35)
-            .sequenced(before: DragGesture(minimumDistance: 0))
-            .updating($holding) { v, s, _ in
-                if case .second(true, _) = v { s = true }
-            }
-    }
-
-    private var pinch: some Gesture {
-        MagnifyGesture()
-            .updating($pinched) { v, s, _ in s = min(4, max(1, v.magnification)) }
-            .onChanged { v in anchor = v.startAnchor }
+    private var fill: Bool {
+        let w = size.width > 0 ? Double(size.width) : reel.w
+        let h = size.height > 0 ? Double(size.height) : reel.h
+        guard w > 0, h > 0 else { return true }
+        return w / h < 0.7
     }
 
     private func held(_ on: Bool) {
@@ -523,6 +511,21 @@ struct ReelPage: View {
             heldEnd = .now
             p.rate = speed
         }
+        still()
+    }
+
+    private func pinched(_ scale: CGFloat, _ at: UnitPoint, _ done: Bool) {
+        if done {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { zoom = 1 }
+        } else {
+            if zoom <= 1.01 { anchor = at }
+            zoom = scale
+        }
+        still()
+    }
+
+    private func still() {
+        if active { deck.still = zoom > 1.01 || fast }
     }
 
     private func side(_ icon: String, _ label: String, _ act: @escaping () -> Void) -> some View {
@@ -668,6 +671,9 @@ struct ReelPage: View {
             buffer = q.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { s in
                 waiting = s == .waitingToPlayAtSpecifiedRate
             }
+            sizer = item.publisher(for: \.presentationSize).receive(on: DispatchQueue.main).sink { s in
+                if s.width > 0, s.height > 0 { size = s }
+            }
             clock = q.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak q] t in
                 let d = q?.currentItem?.duration.seconds ?? 0
                 MainActor.assumeIsolated {
@@ -709,6 +715,7 @@ struct ReelPage: View {
         watcher = nil
         ender = nil
         buffer = nil
+        sizer = nil
         waiting = false
         stall?.cancel()
         stall = nil
@@ -724,6 +731,8 @@ struct ReelPage: View {
         live = false
         fast = false
         scrub = nil
+        zoom = 1
+        if active { deck.still = false }
     }
 
     private func toggle() {
@@ -753,6 +762,7 @@ struct ReelVideoLayer: UIViewRepresentable {
     let player: AVPlayer
     var pip: ReelPiP?
     var active = true
+    var fill = true
 
     final class Box: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
@@ -762,7 +772,7 @@ struct ReelVideoLayer: UIViewRepresentable {
     func makeUIView(context: Context) -> Box {
         let v = Box()
         v.backgroundColor = .clear
-        v.video.videoGravity = .resizeAspectFill
+        v.video.videoGravity = fill ? .resizeAspectFill : .resizeAspect
         v.video.player = player
         pip?.attach(v)
         pip?.auto(active)
@@ -771,8 +781,71 @@ struct ReelVideoLayer: UIViewRepresentable {
 
     func updateUIView(_ v: Box, context: Context) {
         if v.video.player !== player { v.video.player = player }
+        let g: AVLayerVideoGravity = fill ? .resizeAspectFill : .resizeAspect
+        if v.video.videoGravity != g {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            v.video.videoGravity = g
+            CATransaction.commit()
+        }
         pip?.attach(v)
         pip?.auto(active)
+    }
+}
+
+struct ReelTouch: UIViewRepresentable {
+    var tap: () -> Void
+    var hold: (Bool) -> Void
+    var pinch: (CGFloat, UnitPoint, Bool) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.backgroundColor = .clear
+        let c = context.coordinator
+        c.owner = self
+        let h = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.held(_:)))
+        h.minimumPressDuration = 0.35
+        h.allowableMovement = 12
+        let t = UITapGestureRecognizer(target: c, action: #selector(Coordinator.tapped(_:)))
+        t.require(toFail: h)
+        let p = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.pinched(_:)))
+        [h, t, p].forEach { v.addGestureRecognizer($0) }
+        return v
+    }
+
+    func updateUIView(_ v: UIView, context: Context) { context.coordinator.owner = self }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var owner: ReelTouch?
+        private var from = UnitPoint.center
+
+        @objc func tapped(_ g: UITapGestureRecognizer) { owner?.tap() }
+
+        @objc func held(_ g: UILongPressGestureRecognizer) {
+            switch g.state {
+            case .began: owner?.hold(true)
+            case .ended, .cancelled, .failed: owner?.hold(false)
+            default: break
+            }
+        }
+
+        @objc func pinched(_ g: UIPinchGestureRecognizer) {
+            guard let v = g.view else { return }
+            switch g.state {
+            case .began:
+                let at = g.location(in: v), b = v.bounds
+                from = UnitPoint(x: at.x / max(1, b.width), y: at.y / max(1, b.height))
+                owner?.pinch(min(4, max(1, g.scale)), from, false)
+            case .changed:
+                owner?.pinch(min(4, max(1, g.scale)), from, false)
+            case .ended, .cancelled, .failed:
+                owner?.pinch(1, from, true)
+            default: break
+            }
+        }
     }
 }
 
