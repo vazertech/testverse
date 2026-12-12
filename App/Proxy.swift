@@ -147,6 +147,11 @@ final class MooScheme: NSObject, WKURLSchemeHandler {
                 if let p = PicStore.stored(k) { return Answer.send(task, 200, p.mime, p.data, extra: PicStore.headers) }
                 if MooLink.shared.status?.on == false { return fromRelay(task, k) }
             }
+            if (task.request.httpMethod ?? "GET").uppercased() == "GET", let n = AvatarStore.name(url.path),
+               let d = AvatarStore.stored(n) {
+                AvatarStore.refresh(n)
+                return Answer.send(task, 200, Bundled.mime((n as NSString).pathExtension), d, extra: ["Cache-Control": "no-store"])
+            }
             if (task.request.httpMethod ?? "").uppercased() == "POST", GymAway.localUndo(url.path) != nil {
                 let got = GymAway.answer(path: url.path, body: task.request.httpBody)
                 return Answer.send(task, got.0, "application/json", got.1, extra: ["Cache-Control": "no-store"])
@@ -219,6 +224,8 @@ final class Load: NSObject, URLSessionDataDelegate {
     private var keep: Data?
     private let pic: String?
     private var picKeep: Data?, picType = ""
+    private let avatar: String?
+    private var avatarKeep: Data?, avatarTag: String?
     private var key: String { path + (query.map { "?" + $0 } ?? "") }
 
     init(page: WKURLSchemeTask, path: String, query: String?, session: URLSession, done: @escaping () -> Void) {
@@ -230,6 +237,7 @@ final class Load: NSObject, URLSessionDataDelegate {
         method = (page.request.httpMethod ?? "GET").uppercased()
         body = page.request.httpBody ?? page.request.httpBodyStream.map(Load.drain)
         pic = method == "GET" ? PicStore.objectKey(path: path, query: query) : nil
+        avatar = method == "GET" ? AvatarStore.name(path) : nil
     }
 
     nonisolated static func drain(_ s: InputStream) -> Data {
@@ -296,6 +304,7 @@ final class Load: NSObject, URLSessionDataDelegate {
                 picKeep = Data()
                 picType = String(type.split(separator: ";")[0]).trimmingCharacters(in: .whitespaces)
             }
+            if avatar != nil, http.statusCode == 200 { avatarKeep = Data(); avatarTag = http.value(forHTTPHeaderField: "ETag") }
             Task { @MainActor in MooLink.shared.pcAnswered() }
             completionHandler(.allow)
         }
@@ -307,6 +316,7 @@ final class Load: NSObject, URLSessionDataDelegate {
             page.didReceive(data)
             if let k = keep { keep = k.count + data.count > 2_000_000 ? nil : k + data }
             if picKeep != nil { if picKeep!.count + data.count > 20_000_000 { picKeep = nil } else { picKeep!.append(data) } }
+            if avatarKeep != nil { if avatarKeep!.count + data.count > 80_000_000 { avatarKeep = nil } else { avatarKeep!.append(data) } }
         }
     }
 
@@ -322,6 +332,7 @@ final class Load: NSObject, URLSessionDataDelegate {
                 closed = true
                 page.didFinish()
                 if let k = keep { ApiCache.put(key, k) }
+                if let n = avatar, let d = avatarKeep, !d.isEmpty { AvatarStore.save(n, d, tag: avatarTag) }
                 if let k = pic, let d = picKeep, !d.isEmpty {
                     let mime = picType
                     Task.detached(priority: .utility) { PicStore.keep(k, mime, d) }
@@ -351,5 +362,43 @@ final class Load: NSObject, URLSessionDataDelegate {
                                            "detail": "Saved on this phone: it goes to Moo when her PC is back."])
         }
         Answer.json(page, 503, ["detail": "Her PC is away. This needs her PC on."])
+    }
+}
+
+@MainActor
+enum AvatarStore {
+    static let dir: URL = {
+        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Avatar", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+    private static var asked: Set<String> = []
+
+    static func name(_ path: String) -> String? {
+        guard path.hasPrefix("/api/avatar/") else { return nil }
+        let n = String(path.dropFirst(12))
+        return n.range(of: #"^[a-z0-9_-]{1,40}\.(glb|json)$"#, options: .regularExpression) != nil ? n : nil
+    }
+
+    static func stored(_ n: String) -> Data? { try? Data(contentsOf: dir.appendingPathComponent(n)) }
+
+    static func save(_ n: String, _ d: Data, tag: String?) {
+        try? d.write(to: dir.appendingPathComponent(n), options: .atomic)
+        UserDefaults.standard.set(tag, forKey: "kosmos.avatar.tag." + n)
+    }
+
+    static func refresh(_ n: String) {
+        guard !asked.contains(n), Pairing.cookie != nil, let origin = Pairing.origin,
+              let url = URL(string: origin + "/api/avatar/" + n) else { return }
+        asked.insert(n)
+        var r = URLRequest(url: url)
+        if let tag = UserDefaults.standard.string(forKey: "kosmos.avatar.tag." + n) { r.setValue(tag, forHTTPHeaderField: "If-None-Match") }
+        Pairing.sign(&r, post: false)
+        MooScheme.shared.session.dataTask(with: r) { data, response, _ in
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200, let data, !data.isEmpty else { return }
+            let tag = http.value(forHTTPHeaderField: "ETag")
+            Task { @MainActor in AvatarStore.save(n, data, tag: tag) }
+        }.resume()
     }
 }

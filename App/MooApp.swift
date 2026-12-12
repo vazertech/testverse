@@ -644,6 +644,10 @@ struct VideoCall: View {
     @ObservedObject private var link = MooLink.shared
     @ObservedObject private var desk = DeskPage.shared
     @State private var holding = false
+    @State private var muted = false
+    @State private var wakeWasOn = false
+    @AppStorage("kosmos.video.full") private var full = false
+    @AppStorage("kosmos.video.cc") private var captions = true
 
     var body: some View {
         ZStack {
@@ -654,13 +658,19 @@ struct VideoCall: View {
                     top("waveform", desk.hearing == "listening" ? "Listening" : desk.hearing == "ready" ? "Waiting for Momo" : "Momo",
                         dot: desk.hearing == "listening" ? Color.blue : desk.hearing == "ready" ? Color.green : nil) { desk.tap("wake-button") }
                     Spacer()
+                    top(full ? "person.crop.square" : "figure.stand", full ? "Face" : "All of her") {
+                        full.toggle(); desk.run("window.KosmosFace?.view('\(full ? "full" : "closeup")')")
+                    }
+                    top(captions ? "captions.bubble.fill" : "captions.bubble", captions ? "Captions off" : "Captions on") {
+                        captions.toggle(); desk.run("window.KosmosFace?.captions(\(captions))")
+                    }
                     top("slider.horizontal.3", "Settings") { desk.settings() }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
                 Spacer()
-                Label(desk.drive ? "Hands-free · just talk" : holding ? "Release to send" : "Hold to talk",
-                      systemImage: desk.drive ? "waveform" : "mic.fill")
+                Label(muted ? "Muted" : desk.drive ? "Hands-free · just talk" : holding ? "Release to send" : "Hold to talk",
+                      systemImage: muted ? "mic.slash.fill" : desk.drive ? "waveform" : "mic.fill")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 20).frame(height: 46)
                     .glass(Capsule(), tint: holding || desk.drive ? Color.blue : nil,
@@ -669,13 +679,16 @@ struct VideoCall: View {
                     .animation(.easeOut(duration: 0.12), value: holding)
                     .contentShape(Capsule())
                     .gesture(DragGesture(minimumDistance: 0)
-                        .onChanged { _ in if !holding { holding = true; desk.talk("pointerdown") } }
-                        .onEnded { _ in holding = false; desk.talk("pointerup") })
-                    .accessibilityLabel(desk.drive ? "Hands-free, just talk" : "Hold to talk")
+                        .onChanged { _ in if !holding && !muted { holding = true; desk.talk("pointerdown") } }
+                        .onEnded { _ in if holding { holding = false; desk.talk("pointerup") } })
+                    .accessibilityLabel(muted ? "Muted" : desk.drive ? "Hands-free, just talk" : "Hold to talk")
                     .padding(.bottom, 18)
-                HStack(spacing: 30) {
+                HStack(spacing: 22) {
+                    round(muted ? "mic.slash.fill" : "mic.fill", muted ? "Unmute" : "Mute",
+                          muted ? Color.white.opacity(0.9) : Color.white.opacity(0.22), dark: muted) { mute(!muted) }
                     round("phone.fill", "Voice", Color.white.opacity(0.22)) { link.switchCall(drive: false) }
                     round("car.fill", desk.drive ? "Drive on" : "Drive", desk.drive ? Color.blue : Color.white.opacity(0.22)) {
+                        if muted { mute(false) }
                         desk.setDrive(!desk.drive)
                     }
                     round("phone.down.fill", "End", Color.red) { link.tab = "moo" }
@@ -692,6 +705,20 @@ struct VideoCall: View {
         .onDisappear { StatusBar.hide(false) }
         .onDisappear { if holding { holding = false; desk.talk("pointercancel") } }
         .onDisappear { desk.drive = false; desk.prefsOpen = false }
+        .onDisappear { if muted { mute(false) } }
+    }
+
+    private func mute(_ on: Bool) {
+        if on {
+            if holding { holding = false; desk.talk("pointercancel") }
+            if desk.drive { desk.setDrive(false) }
+            wakeWasOn = desk.hearing == "listening" || desk.hearing == "ready"
+            if wakeWasOn { desk.tap("wake-button") }
+        } else if wakeWasOn {
+            wakeWasOn = false
+            desk.tap("wake-button")
+        }
+        muted = on
     }
 
     private func top(_ symbol: String, _ label: String, dot: Color? = nil, _ act: @escaping () -> Void) -> some View {
@@ -708,12 +735,13 @@ struct VideoCall: View {
         .accessibilityLabel(label)
     }
 
-    private func round(_ symbol: String, _ label: String, _ fill: Color, _ act: @escaping () -> Void) -> some View {
+    private func round(_ symbol: String, _ label: String, _ fill: Color, dark: Bool = false,
+                       _ act: @escaping () -> Void) -> some View {
         Button(action: { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); act() }) {
             VStack(spacing: 6) {
-                Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
+                Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(dark ? Color.black : Color.white)
                     .frame(width: 62, height: 62)
-                    .glass(Circle(), tint: fill == Color.red || fill == Color.blue ? fill : nil, fallback: fill)
+                    .glass(Circle(), tint: fill == Color.red || fill == Color.blue || dark ? fill : nil, fallback: fill)
                 Text(label).font(.caption.weight(.medium)).foregroundStyle(.white)
             }
             .contentShape(Rectangle())
@@ -750,7 +778,7 @@ final class DeskPage: ObservableObject {
             + " { pointerId: 4242, button: 0, isPrimary: true, bubbles: true, cancelable: true }))")
     }
 
-    private func run(_ js: String) {
+    func run(_ js: String) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         web?.evaluateJavaScript(js)
     }
@@ -821,6 +849,10 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         if path.hasPrefix("/desk") {
             c.userContentController.addUserScript(WKUserScript(source: Bridge.deskStart, injectionTime: .atDocumentStart,
                                                                forMainFrameOnly: true))
+            if let hook = Bundled.file("ios/madison/hook.js") {
+                c.userContentController.addUserScript(WKUserScript(source: String(decoding: hook.0, as: UTF8.self),
+                                                                   injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
             c.userContentController.addUserScript(WKUserScript(source: Bridge.desk, injectionTime: .atDocumentEnd,
                                                                forMainFrameOnly: true))
         }
@@ -1319,7 +1351,8 @@ enum Bundled {
         ["html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8",
          "json": "application/json", "webmanifest": "application/manifest+json", "png": "image/png",
          "jpg": "image/jpeg", "jpeg": "image/jpeg", "svg": "image/svg+xml", "webp": "image/webp",
-         "ico": "image/x-icon", "mp3": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg", "woff2": "font/woff2"
+         "ico": "image/x-icon", "mp3": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg", "woff2": "font/woff2",
+         "glb": "model/gltf-binary"
         ][ext.lowercased()] ?? "application/octet-stream"
     }
 }
