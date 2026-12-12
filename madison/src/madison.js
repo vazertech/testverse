@@ -269,7 +269,14 @@ class Madison {
       const root = this.root = gltf.scene;
       this.scene.add(root);
       const emo = this.cfg.affect_map?.emotions;
-      if (emo) for (const [e, keys] of Object.entries(emo)) if (e in FACE && keys && typeof keys === "object") FACE[e] = keys;
+      if (emo) for (const [e, v] of Object.entries(emo)) {
+        if (!(e in FACE) || !v || typeof v !== "object") continue;
+        const keys = v.native && typeof v.native === "object" ? { ...v.native } : v.native ? null : { ...v };
+        if (!keys || !Object.values(keys).every(x => typeof x === "number")) continue;
+        if (typeof v.head?.pitch_deg === "number") keys.pitch = v.head.pitch_deg;
+        if (typeof v.head?.nod_scale === "number") NOD[e] = v.head.nod_scale;
+        if (Object.keys(keys).length) FACE[e] = keys;
+      }
       if (this.cfg.camera?.fov) this.cam.fov = clamp(+this.cfg.camera.fov, 15, 45);
       this.morph = new Map();
       const bones = {};
@@ -290,7 +297,14 @@ class Madison {
         neck: find("neck", /^(neck_0?2|neck|Neck|neck_0?1|mixamorig:Neck)$/),
         chest: find("chest", /^(spine_0?5|spine_0?4|chest|Chest|spine2|Spine2|mixamorig:Spine2)$/) || find("spine", /^spine/i),
       };
-      if (!this.cfg.rest_pose) {
+      root.updateMatrixWorld(true);
+      const armOut = ["upperarm_l", "upperarm_r"].some(n => {
+        const b = bones[n], c = b?.children.find(k => k.isBone || k.type === "Bone");
+        if (!c) return false;
+        const a = b.getWorldPosition(new Vector3()), d = c.getWorldPosition(new Vector3()).sub(a).normalize();
+        return -d.y < Math.sin(55 * D2R);
+      });
+      if (this.cfg.rest_pose === false || (this.cfg.rest_pose !== true && armOut)) {
         for (const [n, sg] of [["upperarm_l", -1], ["upperarm_r", 1]]) {
           const b = bones[n]; if (!b) continue;
           const pq = new Quaternion(); b.parent?.getWorldQuaternion(pq);
@@ -342,7 +356,9 @@ class Madison {
     this.dec = { blush: [], rim: [], nose: [], shine: [], tear: [] };
     for (const [S, side] of [["L", 1], ["R", -1]]) {
       const cheek = at("cheek" + S, `FACIAL_${S}_CheekOuter`, `FACIAL_${S}_CheekInner`, `FACIAL_${S}_CheekLower`);
-      const eye = at("eye" + S, `FACIAL_${S}_Eye`), sack = at("sack" + S, `FACIAL_${S}_EyesackLower`, `FACIAL_${S}_EyelidLowerA`);
+      const lidAt = Array.isArray(an["eye" + S]) && !Array.isArray(an["sack" + S]) ? at("eye" + S) : null;
+      const eye = lidAt ? lidAt.clone().add(new Vector3(0, .0055, 0)) : at("eye" + S, `FACIAL_${S}_Eye`);
+      const sack = lidAt ? lidAt.clone().add(new Vector3(0, .002, 0)) : at("sack" + S, `FACIAL_${S}_EyesackLower`, `FACIAL_${S}_EyelidLowerA`);
       if (cheek) this.dec.blush.push(put(sprite(pink, .055, .036), cheek.clone().add(new Vector3(-side * .004, -.004, 0)), .004));
       if (sack) {
         this.dec.rim.push(put(sprite(red, .034, .008), sack.clone().add(new Vector3(0, -.002, 0)), .002));
