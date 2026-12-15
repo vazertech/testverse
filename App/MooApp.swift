@@ -123,7 +123,7 @@ final class TabState: ObservableObject {
         tab = key
         web?.evaluateJavaScript("window.MooUI && window.MooUI.tab && window.MooUI.tab('\(key)')")
         if key == "you" { tellMoney() }
-        if key == "updates" { tellDeadlines() }
+        if key == "updates" { tellDeadlines(); RoutineStore.shared.tellPage() }
         if key == "health" { tellGoal(); tellGymCard(); HealthLog.handle(["ask": true]) }
     }
 
@@ -145,6 +145,10 @@ final class TabState: ObservableObject {
         guard let data = try? JSONSerialization.data(withJSONObject: Deadlines.shared.forPage),
               let json = String(data: data, encoding: .utf8) else { return }
         web?.evaluateJavaScript("window.__mooDeadlines = \(json); dispatchEvent(new Event('moo:deadlines'))")
+    }
+
+    func tellRoutine(_ json: String) {
+        web?.evaluateJavaScript("window.__mooRoutine = \(json); dispatchEvent(new Event('moo:deadlines'))")
         Task { await Deadlines.shared.sync() }
     }
 
@@ -192,7 +196,7 @@ final class TabState: ObservableObject {
                 withAnimation(.snappy(duration: 0.25)) { gym = true }
             }
             if tab == "you" { tellMoney() }
-            if tab == "updates" && was != "updates" { tellDeadlines() }
+            if tab == "updates" && was != "updates" { tellDeadlines(); RoutineStore.shared.tellPage() }
             if (tab == "gym" || tab == "health") && was != tab { tellGoal(); tellGymCard(); HealthLog.handle(["ask": true]) }
             bar = (t["bar"] as? Bool) ?? bar
             if pulse && (tab != "chats" || !bar) { pulse = false }
@@ -247,6 +251,8 @@ struct Root: View {
         .sheet(isPresented: cover("here")) { HereSheet().presentationDragIndicator(.visible) }
         .sheet(isPresented: cover("deadlines")) { DeadlinesView().presentationDragIndicator(.visible) }
         .sheet(isPresented: cover("alarmask")) { AlarmAnswerSheet().presentationDragIndicator(.visible) }
+        .sheet(isPresented: cover("routine")) { RoutinePage().presentationDragIndicator(.visible) }
+        .sheet(isPresented: cover("routineask")) { RoutineAsk().presentationDragIndicator(.visible) }
         .fullScreenCover(isPresented: cover("video")) { VideoCall() }
         .fullScreenCover(isPresented: covers(["gymstart", "gymlive"])) { GymCover() }
         .fullScreenCover(isPresented: cover("pulsechat")) { PulseChatView() }
@@ -256,6 +262,7 @@ struct Root: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
         .onChange(of: phase) { _, p in
             if p == .active { link.start() } else { link.stop() }
+            if p == .active { RoutineAlarms.shared.reschedule(); Task { await RoutineStore.shared.flush() } }
             if p == .active { PulseStore.shared.start() } else { PulseStore.shared.stop() }
             if p == .active { SlackStore.shared.start() } else if p == .background { SlackStore.shared.stop() }
             if p == .active { GmailStore.shared.foreground() }
@@ -358,7 +365,7 @@ enum StatusBar {
 
 @MainActor
 enum MooRoute {
-    private static let free: Set<String> = ["moo", "setup", "tools", "widgets", "gymstart", "gymlive", "body", "goal", "reels"]
+    private static let free: Set<String> = ["moo", "setup", "tools", "widgets", "gymstart", "gymlive", "body", "goal", "reels", "routine"]
 
     static func open(_ url: URL) {
         guard url.scheme == "mooapp", let key = url.host else { return }
@@ -387,6 +394,12 @@ enum MooRoute {
             Deadlines.shared.startNew = sub == "new"
             if !sub.isEmpty && sub != "new" { Deadlines.shared.openId = sub }
             link.tab = "deadlines"
+        case "routine":
+            if parts.count > 2 {
+                RoutineStore.shared.askDay = parts[1]
+                RoutineStore.shared.askBlock = parts[2]
+                link.tab = "routineask"
+            } else { link.tab = "routine" }
         case "here":
             link.tab = "here"
         case "reels":
@@ -940,6 +953,7 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
         (w as? MooWebView)?.retell(); showChat(); showRoute(); runPending()
         TabState.shared.tellDeadlines()
+        RoutineStore.shared.tellPage()
         TabState.shared.tellGoal()
         TabState.shared.tellPulse()
         TabState.shared.tellInsta()

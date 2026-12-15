@@ -1,0 +1,265 @@
+import Foundation
+
+struct RBlock: Codable, Hashable, Identifiable {
+    var id: String
+    var at: String
+    var mins: Int
+    var kind: String
+    var title: String
+    var ring = false
+    var meal = ""
+    var work = ""
+    var items = ""
+    var rate = ""
+    var group = ""
+    var project = ""
+    var of = ""
+    var cut = 0
+
+    var key: String { of.isEmpty ? id : of }
+    var start: Int { RTime.rel(at) }
+    var end: Int { start + mins }
+    var endClock: String { RTime.clock(end) }
+}
+
+enum RTime {
+    static let dayStart = 5 * 60
+    static func mins(_ t: String) -> Int? {
+        let p = t.split(separator: ":")
+        guard p.count == 2, let h = Int(p[0]), let m = Int(p[1]), (0..<24).contains(h), (0..<60).contains(m) else { return nil }
+        return h * 60 + m
+    }
+    static func rel(_ t: String) -> Int { ((mins(t) ?? 0) - dayStart + 1440) % 1440 }
+    static func clock(_ rel: Int) -> String { hhmm(rel + dayStart) }
+    static func hhmm(_ m: Int) -> String { let x = ((m % 1440) + 1440) % 1440; return String(format: "%02d:%02d", x / 60, x % 60) }
+    static let iso: DateFormatter = {
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"; return f
+    }()
+    static func today(_ now: Date = Date()) -> String { iso.string(from: now.addingTimeInterval(-Double(dayStart) * 60)) }
+    static func date(_ day: String) -> Date? { iso.date(from: day) }
+    static func add(_ day: String, _ n: Int) -> String {
+        guard let d = date(day), let x = Calendar.current.date(byAdding: .day, value: n, to: d) else { return day }
+        return iso.string(from: x)
+    }
+    static func moment(_ day: String, _ at: String) -> Date? {
+        guard let d = date(day), let m = mins(at) else { return nil }
+        let base = m < dayStart ? Calendar.current.date(byAdding: .day, value: 1, to: d) ?? d : d
+        return Calendar.current.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: base)
+    }
+    static func weekday(_ day: String) -> String {
+        guard let d = date(day) else { return "mon" }
+        return ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][Calendar(identifier: .gregorian).component(.weekday, from: d) - 1]
+    }
+    static func nowRel(_ now: Date = Date()) -> Int {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: now)
+        return ((c.hour ?? 0) * 60 + (c.minute ?? 0) - dayStart + 1440) % 1440
+    }
+}
+
+enum Routine {
+    static let fixed: Set<String> = ["game", "call", "bed", "wind"]
+    static func reasonName(_ r: String) -> String { offReasons.first(where: { $0.0 == r })?.1 ?? r }
+    static let offReasons = [("unwell", "Unwell", "thermometer.medium"), ("hospital", "Hospital", "cross.case.fill"),
+                             ("outside", "Outside", "car.fill"), ("activity", "Activity", "figure.hiking"),
+                             ("family", "Family", "person.3.fill"), ("rest", "Rest", "bed.double.fill"),
+                             ("other", "Other", "ellipsis.circle.fill")]
+    static let workNames = ["assigned": "Assigned work", "team": "Team time", "focus": "Focus work", "mixed": "Mixed work"]
+    static let morning = ["Glass of water", "Bathroom", "Brush", "Salt water gargle", "Face wash", "Skincare", "Shower"]
+    static let night = ["Brush", "Floss", "Face wash", "Night skincare", "Phone down"]
+    static let meals = ["breakfast": "5 egg omelette, 2 roti, 1 banana", "lunch": "3 roti, dal, sabzi, 1 katori curd",
+                        "snack": "2 banana, 30 g peanuts", "shake": "1 scoop whey, 300 ml milk",
+                        "dinner": "1 katori rice, 2 roti, 100 g paneer", "late": "40 g roasted chana, 10 almonds"]
+    static let choices: [String: [(String, String)]] = [
+        "wake": [("up", "I'm up")], "bath": [("done", "Done")],
+        "meal": [("planned", "Ate as planned"), ("other", "Ate something else"), ("none", "Not eating")],
+        "work": [("done", "Done"), ("other", "Did something else"), ("none", "Didn't")],
+        "brk": [("done", "Done"), ("none", "Skipped")], "game": [("done", "Done"), ("over", "Ran over"), ("none", "Didn't play")],
+        "gym": [("going", "Going"), ("done", "Done"), ("tomorrow", "Tomorrow"), ("skip", "Skip today")],
+        "call": [("done", "Done"), ("long", "Ran long"), ("none", "Not today")], "wind": [("done", "Done")], "bed": [("bed", "Going to bed")],
+    ]
+
+    static func b(_ id: String, _ at: String, _ mins: Int, _ kind: String, _ title: String, ring: Bool = false,
+                  meal: String = "", work: String = "", items: String = "", rate: String = "", group: String = "") -> RBlock {
+        RBlock(id: id, at: at, mins: mins, kind: kind, title: title, ring: ring, meal: meal, work: work, items: items, rate: rate, group: group)
+    }
+
+    static func morningPart() -> [RBlock] {
+        [b("wake", "10:00", 5, "wake", "Wake up", ring: true, rate: "sleep"),
+         b("bath", "10:05", 25, "bath", "Morning routine", items: "morning"),
+         b("breakfast", "10:30", 20, "meal", "Breakfast", ring: true, meal: "breakfast")]
+    }
+    static func nightPart(mixed: Bool = true) -> [RBlock] {
+        var out = [b("call", "22:00", 60, "call", "Regular call"), b("late", "23:00", 5, "meal", "Late snack", meal: "late")]
+        if mixed { out.append(b("mx2", "23:05", 60, "work", "Mixed work · plan tomorrow", work: "mixed")) }
+        out += [b("wind", "00:05", 40, "wind", "PC off · night routine", items: "night"), b("bed", "00:45", 15, "bed", "Bed", ring: true)]
+        return out
+    }
+    static func template(_ kind: String, office: RoutineOffice) -> [RBlock] {
+        let game = b("game", "18:00", 60, "game", "Game")
+        switch kind {
+        case "gym":
+            return morningPart() + [
+                b("aw1", "10:50", 90, "work", "Assigned work", work: "assigned"), b("brk1", "12:20", 10, "brk", "Break"),
+                b("aw2", "12:30", 30, "work", "Assigned work", work: "assigned"), b("team", "13:00", 30, "work", "Team time", work: "team"),
+                b("lunch", "13:30", 40, "meal", "Lunch", ring: true, meal: "lunch"),
+                b("f1", "14:10", 90, "work", "Focus work", work: "focus", rate: "focus"), b("brk2", "15:40", 15, "brk", "Break"),
+                b("f2", "15:55", 95, "work", "Focus work 2", work: "focus", rate: "focus"),
+                b("snack", "17:30", 15, "meal", "Snack", ring: true, meal: "snack"), b("brk3", "17:45", 15, "brk", "Free"), game,
+                b("gym", "19:00", 120, "gym", "Gym · leave now", ring: true, rate: "workout"),
+                b("shake", "21:00", 30, "meal", "Shake · change clothes", meal: "shake"),
+                b("dinner", "21:30", 30, "meal", "Dinner", ring: true, meal: "dinner"),
+            ] + nightPart()
+        case "sunday":
+            return morningPart() + [
+                b("aw1", "10:50", 90, "work", "Assigned work", work: "assigned", group: "sun"),
+                b("brk1", "12:20", 15, "brk", "Break", group: "sun"),
+                b("team", "12:35", 55, "work", "Weekly review", work: "team", group: "sun"),
+                b("lunch", "13:30", 40, "meal", "Lunch", ring: true, meal: "lunch"),
+                b("f1", "14:10", 90, "work", "Focus work", work: "focus", rate: "focus", group: "sun"),
+                b("snack", "17:25", 35, "meal", "Snack + shake", ring: true, meal: "snack"), game,
+                b("walk", "20:30", 30, "brk", "Free · grooming"), b("dinner", "21:00", 30, "meal", "Dinner", ring: true, meal: "dinner"),
+            ] + nightPart(mixed: false)
+        case "office":
+            let s = RTime.mins(office.start) ?? 600, e = RTime.mins(office.end) ?? 1110, tr = office.travel
+            let leave = s - tr, wake = leave - 90, home = e + tr
+            var out = [b("wake", RTime.hhmm(wake), 5, "wake", "Wake up", ring: true, rate: "sleep"),
+                       b("bath", RTime.hhmm(wake + 5), 40, "bath", "Morning routine", items: "morning"),
+                       b("breakfast", RTime.hhmm(wake + 45), 20, "meal", "Breakfast", ring: true, meal: "breakfast"),
+                       b("go", RTime.hhmm(leave), tr, "brk", "Travel to office", ring: true),
+                       b("aw1", RTime.hhmm(s), 120, "work", "Assigned work", work: "assigned"),
+                       b("team", RTime.hhmm(s + 120), 60, "work", "Team time", work: "team"),
+                       b("lunch", RTime.hhmm(s + 180), 40, "meal", "Lunch", ring: true, meal: "lunch"),
+                       b("f1", RTime.hhmm(s + 220), max(30, e - s - 220), "work", "Focus work", work: "focus", rate: "focus"),
+                       b("back", RTime.hhmm(e), tr, "brk", "Travel home"),
+                       b("dinner", RTime.hhmm(max(home, 20 * 60 + 30)), 30, "meal", "Dinner", ring: true, meal: "dinner")]
+            if RTime.rel(RTime.hhmm(home)) <= RTime.rel("18:00") { out.append(game) }
+            out += [b("call", "22:00", 60, "call", "Regular call"), b("wind", "23:00", 30, "wind", "PC off · night routine", items: "night"),
+                    b("bed", "23:30", 15, "bed", "Bed", ring: true)]
+            return out
+        default:
+            return morningPart() + [
+                b("aw1", "10:50", 90, "work", "Assigned work", work: "assigned"), b("brk1", "12:20", 15, "brk", "Break"),
+                b("team", "12:35", 55, "work", "Team time", work: "team"),
+                b("lunch", "13:30", 40, "meal", "Lunch", ring: true, meal: "lunch"),
+                b("f1", "14:10", 90, "work", "Focus work", work: "focus", rate: "focus"), b("brk2", "15:40", 15, "brk", "Break"),
+                b("aw2", "15:55", 90, "work", "Assigned work 2", work: "assigned"),
+                b("snack", "17:25", 35, "meal", "Snack + shake", ring: true, meal: "snack"), game,
+                b("f2", "19:00", 90, "work", "Focus work 2", work: "focus", rate: "focus"), b("walk", "20:30", 30, "brk", "Walk · free"),
+                b("dinner", "21:00", 30, "meal", "Dinner", ring: true, meal: "dinner"), b("mx1", "21:30", 30, "work", "Mixed work", work: "mixed"),
+            ] + nightPart()
+        }
+    }
+
+    static func shift(_ blocks: inout [RBlock], by: Int) {
+        let limit = blocks.first(where: { $0.id == "game" })?.start ?? blocks.first(where: { fixed.contains($0.kind) })?.start ?? 1440
+        let idx = blocks.indices.filter { !fixed.contains(blocks[$0].kind) && blocks[$0].id != "wake" && blocks[$0].start < limit }
+            .sorted { blocks[$0].start < blocks[$1].start }
+        guard let first = idx.first else { return }
+        var gaps: [Int] = [], prev: Int? = nil
+        for i in idx { gaps.append(prev.map { max(0, blocks[i].start - $0) } ?? 0); prev = blocks[i].end }
+        let start = blocks[first].start + by
+        var over = start + gaps.reduce(0, +) + idx.map { blocks[$0].mins }.reduce(0, +) - limit
+        for i in idx.reversed() where over > 0 && blocks[i].kind == "work" {
+            var cut = min(over, blocks[i].mins)
+            if blocks[i].mins - cut < 15 { cut = blocks[i].mins }
+            blocks[i].mins -= cut; blocks[i].cut = cut; over -= cut
+        }
+        var t = start
+        for (g, i) in zip(gaps, idx) { t += g; blocks[i].at = RTime.clock(t); t += blocks[i].mins }
+    }
+
+    static func flow(_ blocks: inout [RBlock], group: Set<String>, from start: String) {
+        let others = blocks.filter { !group.contains($0.id) }
+        let walls = others.filter { $0.kind != "brk" }.map { ($0.start, $0.end) }.sorted { $0.0 < $1.0 }
+        let endOfDay = blocks.first(where: { $0.id == "bed" })?.start ?? 1440
+        var pieces: [RBlock] = [], prev: Int? = nil, t = RTime.rel(start)
+        var dropped = Set<String>()
+        for i in blocks.indices.filter({ group.contains(blocks[$0].id) }).sorted(by: { blocks[$0].start < blocks[$1].start }) {
+            let at0 = blocks[i].start, n0 = blocks[i].mins
+            if let p = prev {
+                let inside = others.filter { $0.start >= p && $0.start < at0 }.map(\.mins).reduce(0, +)
+                t += max(0, at0 - p - inside)
+            }
+            prev = at0 + n0
+            var left = n0, part = 1
+            while left > 0 {
+                for w in walls where w.0 <= t && t < w.1 { t = w.1 }
+                if t >= endOfDay { break }
+                let next = (walls.map { $0.0 }.filter { $0 > t } + [endOfDay]).min() ?? endOfDay
+                let need = blocks[i].kind == "work" ? min(10, left) : left
+                if next - t < need { t = next; continue }
+                let take = min(left, next - t)
+                if part == 1 { blocks[i].at = RTime.clock(t); blocks[i].mins = take } else {
+                    var p = blocks[i]; p.id = "\(blocks[i].id).\(part)"; p.title += " (cont.)"; p.of = blocks[i].id
+                    p.at = RTime.clock(t); p.mins = take; pieces.append(p)
+                }
+                t += take; left -= take; part += 1
+            }
+            if left > 0 { blocks[i].cut = left; if part == 1 { dropped.insert(blocks[i].id) } }
+        }
+        let placed = (blocks.filter { group.contains($0.id) && !dropped.contains($0.id) } + pieces).map { ($0.start, $0.end) }
+        for o in others where o.kind == "brk" && placed.contains(where: { $0.0 < o.end && o.start < $0.1 }) { dropped.insert(o.id) }
+        blocks.removeAll { dropped.contains($0.id) }
+        blocks += pieces
+    }
+
+    static func clashes(_ blocks: [RBlock]) -> [[String]] {
+        var out: [[String]] = []
+        for (i, a) in blocks.enumerated() {
+            for b in blocks.dropFirst(i + 1) {
+                if b.start >= a.end { break }
+                out.append([a.id, b.id])
+            }
+        }
+        return out
+    }
+}
+
+struct RoutineOffice: Codable, Equatable {
+    var enabled = false
+    var days: [String] = []
+    var start = "10:00"
+    var end = "18:30"
+    var travel = 90
+}
+
+struct RoutineSettings: Codable, Equatable {
+    var times: [String: String] = [:]
+    var ring: [String: Bool] = [:]
+    var morning = Routine.morning
+    var night = Routine.night
+    var focusProject = ""
+    var projects: [String] = []
+    var meals = Routine.meals
+    var office = RoutineOffice()
+}
+
+struct RoutineOff: Codable, Equatable {
+    var reason: String
+    var note = ""
+    var from = ""
+    var keep = true
+}
+
+struct RoutineDay: Codable, Equatable {
+    var type: String?
+    var moves: [String: String] = [:]
+    var projects: [String: String] = [:]
+    var shift = 0
+    var sunStart = ""
+    var off: RoutineOff?
+}
+
+struct RoutineAnswer: Codable, Equatable, Identifiable {
+    var id = UUID().uuidString
+    var day: String
+    var block: String
+    var choice: String
+    var project = ""
+    var rating: Int?
+    var items: [String] = []
+    var note = ""
+    var at: String
+    var gone = false
+}

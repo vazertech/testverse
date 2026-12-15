@@ -523,6 +523,18 @@
     t.setHours(0, 0, 0, 0);
     return Math.round((new Date(y, (m || 1) - 1, d || 1) - t) / 864e5);
   };
+  function routineCard() {
+    const R = window.__mooRoutine;
+    if (!R || typeof R !== "object") return "";
+    const kind = { gym: "Gym day", rest: "Rest day", sunday: "Sunday · half day", office: "Office day" }[R.type] || "Your day";
+    const wait = Array.isArray(R.wait) ? R.wait : [];
+    const n = R.next || null;
+    const line = R.off ? "Off today · " + esc(R.off) : wait.length ? `${wait.length} to answer: ${esc(wait.join(", "))}`
+      : n ? `${esc(n.at)}–${esc(n.end)} ${esc(n.title)}` : "Nothing left today";
+    return `<section class="mx-dls" data-mx="routine"><div class="mx-dlh"><h2 class="v2-sec">Your day</h2></div>`
+      + `<button type="button" class="mx-card mx-strip" data-mxopen="routine"><span class="mx-ci">${IC.cal}</span><span class="mx-ct"><b>${kind}</b>`
+      + `<small>${line}</small></span>${IC.chev}</button></section>`;
+  }
   function deadlinesCard() {
     const list = window.__mooDeadlines;
     if (!Array.isArray(list)) return "";
@@ -614,6 +626,7 @@
     ].filter(Boolean).map(h => h.replace(/data-mx="[a-z]+"/, ""));
     put(after, "afterend", "insights", `<section class="mx-rail" data-mx="insights"><h2 class="v2-sec">Insights</h2><div class="mx-scroll">${cards.join("")}</div></section>`);
     if (inApp()) put(after, "afterend", "deadlines", deadlinesCard());
+    if (inApp()) put(after, "afterend", "routine", routineCard());
   }
   const M = () => window.__mooMoney || {};
   const rs = n => {
