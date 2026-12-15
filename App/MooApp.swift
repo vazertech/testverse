@@ -15,7 +15,15 @@ struct MooApp: App {
         _ = CallRing.shared
         LiveTimer.gymDone = { GymBook.shared.tickNext() }
     }
-    var body: some Scene { WindowGroup { Root() } }
+    var body: some Scene { WindowGroup { first } }
+
+    @ViewBuilder private var first: some View {
+        #if targetEnvironment(simulator)
+        if Shots.on { ShotView() } else { Root() }
+        #else
+        Root()
+        #endif
+    }
 }
 
 final class NoticeTaps: NSObject, UNUserNotificationCenterDelegate {

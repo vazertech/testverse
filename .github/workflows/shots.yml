@@ -1,0 +1,53 @@
+name: shots
+on:
+  push:
+    branches: [check]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Build for the simulator
+        run: >
+          xcodebuild -project Moo.xcodeproj -scheme Moo -configuration Debug
+          -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build
+          ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+      - name: Take the pictures
+        run: |
+          dev=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          all = [x for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')]
+          best = [x for x in all if x['name'].endswith('Pro')] or all
+          print(best[-1]['udid'])")
+          xcrun simctl boot "$dev"
+          xcrun simctl bootstatus "$dev" -b
+          app=$(ls -d build/Build/Products/Debug-iphonesimulator/*.app | head -1)
+          xcrun simctl install "$dev" "$app"
+          id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+          h=$((10#$(date -u +%H))); off=$((13 - h))
+          if [ $off -ge 0 ]; then tz="Etc/GMT-$off"; else tz="Etc/GMT+$((-off))"; fi
+          mkdir shots
+          shoot() {
+            xcrun simctl terminate "$dev" "$id" >/dev/null 2>&1 || true
+            SIMCTL_CHILD_MOO_SHOT="$1" SIMCTL_CHILD_TZ="$tz" xcrun simctl launch "$dev" "$id"
+            sleep "${3:-5}"
+            xcrun simctl io "$dev" screenshot "shots/$2.png"
+          }
+          xcrun simctl ui "$dev" appearance light
+          shoot day day 12
+          for s in answer focus bath bed cancel event time week busy busyend covered offevent done dayoffend; do shoot $s $s; done
+          xcrun simctl ui "$dev" appearance dark
+          for s in day answer cancel; do shoot $s $s-dark; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
+          retention-days: 3

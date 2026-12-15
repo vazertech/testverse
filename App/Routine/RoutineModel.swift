@@ -58,26 +58,40 @@ enum RTime {
 }
 
 enum Routine {
-    static let fixed: Set<String> = ["game", "call", "bed", "wind"]
+    static let fixed: Set<String> = ["game", "call", "bed", "wind", "event"]
+    static let kept: Set<String> = ["wake", "bath", "meal", "wind", "bed"]
     static func reasonName(_ r: String) -> String { offReasons.first(where: { $0.0 == r })?.1 ?? r }
     static let offReasons = [("unwell", "Unwell", "thermometer.medium"), ("hospital", "Hospital", "cross.case.fill"),
                              ("outside", "Outside", "car.fill"), ("activity", "Activity", "figure.hiking"),
                              ("family", "Family", "person.3.fill"), ("rest", "Rest", "bed.double.fill"),
                              ("other", "Other", "ellipsis.circle.fill")]
     static let workNames = ["assigned": "Assigned work", "team": "Team time", "focus": "Focus work", "mixed": "Mixed work"]
-    static let morning = ["Glass of water", "Bathroom", "Brush", "Salt water gargle", "Face wash", "Skincare", "Shower"]
-    static let night = ["Brush", "Floss", "Face wash", "Night skincare", "Phone down"]
+    static let morning = ["Glass of water", "Bathroom", "Brush", "Salt water gargle", "Shower", "Face wash", "Moisturiser", "Sunscreen"]
+    static let night = ["Floss", "Brush", "Face wash", "Moisturiser", "Phone down"]
+    static let oldMorning = ["Glass of water", "Bathroom", "Brush", "Salt water gargle", "Face wash", "Skincare", "Shower"]
+    static let oldNight = ["Brush", "Floss", "Face wash", "Night skincare", "Phone down"]
     static let meals = ["breakfast": "5 egg omelette, 2 roti, 1 banana", "lunch": "3 roti, dal, sabzi, 1 katori curd",
                         "snack": "2 banana, 30 g peanuts", "shake": "1 scoop whey, 300 ml milk",
                         "dinner": "1 katori rice, 2 roti, 100 g paneer", "late": "40 g roasted chana, 10 almonds"]
     static let choices: [String: [(String, String)]] = [
         "wake": [("up", "I'm up")], "bath": [("done", "Done")],
-        "meal": [("planned", "Ate as planned"), ("other", "Ate something else"), ("none", "Not eating")],
-        "work": [("done", "Done"), ("other", "Did something else"), ("none", "Didn't")],
-        "brk": [("done", "Done"), ("none", "Skipped")], "game": [("done", "Done"), ("over", "Ran over"), ("none", "Didn't play")],
-        "gym": [("going", "Going"), ("done", "Done"), ("tomorrow", "Tomorrow"), ("skip", "Skip today")],
-        "call": [("done", "Done"), ("long", "Ran long"), ("none", "Not today")], "wind": [("done", "Done")], "bed": [("bed", "Going to bed")],
+        "meal": [("planned", "Ate as planned"), ("other", "Something else"), ("none", "Not eating")],
+        "work": [("done", "Done"), ("other", "Did something else")],
+        "brk": [("done", "Done")], "game": [("done", "Done"), ("over", "Ran over")],
+        "gym": [("going", "Going"), ("done", "Done"), ("tomorrow", "Tomorrow")],
+        "call": [("done", "Done"), ("long", "Ran long")], "wind": [("done", "Done")], "bed": [("bed", "Going to bed")],
+        "event": [("done", "Done")],
     ]
+    static func cancelChoice(_ kind: String) -> String { ["gym", "wake", "bath", "wind", "bed"].contains(kind) ? "skip" : "none" }
+    static func answerName(_ kind: String, _ choice: String) -> String {
+        if let c = choices[kind]?.first(where: { $0.0 == choice }) { return c.1 }
+        return choice == "none" || choice == "skip" ? "Cancelled" : choice
+    }
+    static func span(_ mins: Int) -> String {
+        let h = mins / 60, m = mins % 60
+        if h == 0 { return "\(m) min" }
+        return m == 0 ? "\(h) h" : "\(h) h \(m) min"
+    }
 
     static func b(_ id: String, _ at: String, _ mins: Int, _ kind: String, _ title: String, ring: Bool = false,
                   meal: String = "", work: String = "", items: String = "", rate: String = "", group: String = "") -> RBlock {
@@ -242,6 +256,14 @@ struct RoutineOff: Codable, Equatable {
     var keep = true
 }
 
+struct RoutineEvent: Codable, Equatable, Identifiable {
+    var id = "ev-" + UUID().uuidString.prefix(8).lowercased()
+    var name: String
+    var at: String
+    var mins: Int
+    var covers: [String] = []
+}
+
 struct RoutineDay: Codable, Equatable {
     var type: String?
     var moves: [String: String] = [:]
@@ -249,6 +271,7 @@ struct RoutineDay: Codable, Equatable {
     var shift = 0
     var sunStart = ""
     var off: RoutineOff?
+    var events: [RoutineEvent]?
 }
 
 struct RoutineAnswer: Codable, Equatable, Identifiable {

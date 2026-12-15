@@ -55,7 +55,15 @@ final class RoutineAlarms: ObservableObject {
         return Array(list.prefix(40))
     }
 
+    func again(_ day: String, _ block: RBlock) -> Date? {
+        guard enabled, day == RTime.today() || day == RTime.add(RTime.today(), 1) else { return nil }
+        return rings().first { $0.day == day && $0.block.id == block.id }?.at
+    }
+
     private func setAll() async {
+        #if targetEnvironment(simulator)
+        if Shots.on { return }
+        #endif
         let store = RoutineStore.shared
         clearNotes()
         await clearAlarms()
@@ -70,7 +78,7 @@ final class RoutineAlarms: ObservableObject {
         var made: [String] = []
         for r in rings() {
             let id = UUID()
-            let title = Self.title(r.block, store: store, again: r.n)
+            let title = Self.title(r.block, store: store, again: r.n, day: r.day)
             let alert = AlarmPresentation.Alert(
                 title: LocalizedStringResource(stringLiteral: title),
                 stopButton: AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.fill"),
@@ -87,10 +95,12 @@ final class RoutineAlarms: ObservableObject {
         ids = made
     }
 
-    static func title(_ b: RBlock, store: RoutineStore, again: Int) -> String {
+    static func title(_ b: RBlock, store: RoutineStore, again: Int, day: String) -> String {
         var t = b.title
         if b.kind == "meal", let m = store.settings.meals[b.meal], !m.isEmpty { t += " · " + m }
         if b.kind == "bed" { t = "Bed · lights out by " + RTime.hhmm((RTime.mins(b.at) ?? 0) + 15) }
+        if b.kind == "wake", let tip = store.tip(b, day) { t = "Good morning · " + tip.line }
+        if b.kind == "gym", let tip = store.tip(b, day) { t += " · " + tip.line }
         return again > 0 ? b.title + " · not answered yet" : t
     }
 
@@ -109,7 +119,7 @@ final class RoutineAlarms: ObservableObject {
         var made = notes
         for r in rings() {
             let id = "routine.ring.\(r.day).\(r.block.id).\(r.n)"
-            add(id, at: r.at, title: Self.title(r.block, store: RoutineStore.shared, again: r.n), body: "Tap to answer",
+            add(id, at: r.at, title: Self.title(r.block, store: RoutineStore.shared, again: r.n, day: r.day), body: "Tap to answer",
                 open: "routine/\(r.day)/\(r.block.id)", loud: true)
             made.append(id)
         }
@@ -125,10 +135,12 @@ final class RoutineAlarms: ObservableObject {
                 guard let at = RTime.moment(day, b.at) else { continue }
                 let end = at.addingTimeInterval(Double(b.mins) * 60)
                 let proj = b.project.isEmpty ? "" : " · " + b.project
+                let focus = store.tip(b, day).map { " · " + $0.line } ?? ""
+                let span = "\(b.at)–\(b.endClock)" + focus
                 switch b.kind {
                 case "work":
                     if b.of.isEmpty {
-                        list.append((at, "routine.s.\(day).\(b.id)", b.title + proj, "\(b.at)–\(b.endClock)", "routine/\(day)/\(b.id)"))
+                        list.append((at, "routine.s.\(day).\(b.id)", b.title + proj, span, "routine/\(day)/\(b.id)"))
                     }
                     for m in [30, 60] where b.mins >= m + 20 {
                         list.append((at.addingTimeInterval(Double(m) * 60), "routine.u.\(day).\(b.id).\(m)", "Stand up · 2 min",
@@ -140,10 +152,11 @@ final class RoutineAlarms: ObservableObject {
                 case "wind":
                     list.append((at, "routine.s.\(day).\(b.id)", "PC off by " + RTime.hhmm((RTime.mins(b.at) ?? 0) + 10),
                                  "Night routine, then bed", "routine/\(day)/\(b.id)"))
-                case "call", "bath", "brk":
-                    list.append((at, "routine.s.\(day).\(b.id)", b.title, "\(b.at)–\(b.endClock)", "routine/\(day)/\(b.id)"))
+                case "event":
+                    list.append((at, "routine.s.\(day).\(b.id)", b.title, span, "routine/\(day)/\(b.id)"))
+                    list.append((end, "routine.e.\(day).\(b.id)", b.title + " done?", "Tap to mark it", "routine/\(day)/\(b.id)"))
                 default:
-                    list.append((at, "routine.s.\(day).\(b.id)", b.title, "\(b.at)–\(b.endClock)", "routine/\(day)/\(b.id)"))
+                    list.append((at, "routine.s.\(day).\(b.id)", b.title, span, "routine/\(day)/\(b.id)"))
                 }
             }
         }

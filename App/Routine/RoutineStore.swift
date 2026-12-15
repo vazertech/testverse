@@ -25,6 +25,8 @@ final class RoutineStore: ObservableObject {
 
     init() {
         if let data = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(Saved.self, from: data) { saved = s }
+        if saved.settings.morning == Routine.oldMorning { saved.settings.morning = Routine.morning }
+        if saved.settings.night == Routine.oldNight { saved.settings.night = Routine.night }
     }
 
     var settings: RoutineSettings { saved.settings }
@@ -67,6 +69,7 @@ final class RoutineStore: ObservableObject {
             let group = Set(list.filter { $0.group == "sun" }.map { $0.id })
             Routine.flow(&list, group: group, from: d.sunStart)
         }
+        for e in d.events ?? [] { list.append(RBlock(id: e.id, at: e.at, mins: e.mins, kind: "event", title: e.name)) }
         return list.filter { $0.mins > 0 }.sorted { $0.start < $1.start }
     }
 
@@ -77,10 +80,19 @@ final class RoutineStore: ObservableObject {
     }
 
     func isOff(_ b: RBlock, _ day: String) -> Bool {
+        if b.kind == "event" { return false }
+        if covering(b, day) != nil { return true }
         guard let off = dayData(day).off else { return false }
         let from = off.from.isEmpty ? 0 : RTime.rel(off.from)
-        return b.start >= from && (b.kind == "work" || b.kind == "gym" || !off.keep)
+        return b.start >= from && (!Routine.kept.contains(b.kind) || !off.keep)
     }
+
+    func covering(_ b: RBlock, _ day: String) -> RoutineEvent? {
+        (dayData(day).events ?? []).first { $0.covers.contains(b.key) }
+    }
+
+    func bedTime(_ day: String) -> String { blocks(day).first { $0.id == "bed" }?.at ?? "00:45" }
+    func tip(_ b: RBlock, _ day: String) -> RTip? { RoutineTips.tip(b, day: day, bed: bedTime(day)) }
 
     func toAnswer(_ now: Date = Date()) -> [RBlock] {
         let day = RTime.today(now), ans = answers(day), cur = RTime.nowRel(now)
@@ -88,8 +100,10 @@ final class RoutineStore: ObservableObject {
     }
 
     func next(_ now: Date = Date()) -> RBlock? {
-        let day = RTime.today(now), cur = RTime.nowRel(now)
-        return blocks(day).first { $0.end > cur && !isOff($0, day) }
+        let day = RTime.today(now), cur = RTime.nowRel(now), ans = answers(day)
+        return blocks(day).first { b in
+            b.end > cur && !isOff(b, day) && (ans[b.key] == nil || ans[b.key]?.choice == "going")
+        }
     }
 
     private func change(_ day: String, _ fn: (inout RoutineDay) -> Void) {
@@ -125,12 +139,12 @@ final class RoutineStore: ObservableObject {
 
     func move(_ day: String, _ block: RBlock, to at: String, every: Bool, push: Bool) {
         guard RTime.mins(at) != nil else { return }
-        let list = blocks(day), to = RTime.rel(at)
+        let list = blocks(day), to = RTime.rel(at), own = block.kind == "event"
         var new = [block.id: RTime.clock(to)]
         if push {
-            let walls = list.filter { Routine.fixed.contains($0.kind) }.map { ($0.start, $0.end) }.sorted { $0.0 < $1.0 }
+            let walls = list.filter { Routine.fixed.contains($0.kind) && $0.id != block.id }.map { ($0.start, $0.end) }.sorted { $0.0 < $1.0 }
             var cursor = to + block.mins
-            for x in list where x.id != block.id && x.start >= block.start && !Routine.fixed.contains(x.kind) && x.of.isEmpty {
+            for x in list where x.id != block.id && x.start >= block.start && !Routine.fixed.contains(x.kind) && x.of.isEmpty && !isOff(x, day) {
                 if x.start >= cursor { break }
                 var t = cursor
                 for w in walls where t < w.1 && t + x.mins > w.0 { t = w.1 }
@@ -138,14 +152,66 @@ final class RoutineStore: ObservableObject {
                 cursor = t + x.mins
             }
         }
-        if every {
+        if own {
+            let t = new.removeValue(forKey: block.id) ?? at
+            change(day) { d in
+                if let i = d.events?.firstIndex(where: { $0.id == block.id }) { d.events?[i].at = t }
+            }
+        }
+        if every && !own {
             saved.settings.times.merge(new) { $1 }
             change(day) { d in for k in new.keys { d.moves[k] = nil } }
         } else {
             change(day) { $0.moves.merge(new) { $1 } }
         }
-        send("/api/routine/change", ["what": "move", "day": day, "block": block.id, "at": at, "scope": every ? "every" : "today", "push": push])
+        send("/api/routine/change", ["what": "move", "day": day, "block": block.id, "at": at, "scope": every && !own ? "every" : "today", "push": push])
         write()
+    }
+
+    func cancel(_ day: String, _ block: RBlock) {
+        if block.kind == "event" { removeEvent(day, block.id); return }
+        answer(day, block, Routine.cancelChoice(block.kind))
+    }
+
+    func saveEvent(_ day: String, _ ev: RoutineEvent) {
+        var e = ev
+        e.name = String(ev.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        e.mins = max(5, min(ev.mins, 960, 1440 - RTime.rel(ev.at)))
+        guard !e.name.isEmpty, RTime.mins(e.at) != nil else { return }
+        change(day) { d in
+            var list = (d.events ?? []).filter { $0.id != e.id }
+            list.append(e)
+            d.events = list
+        }
+        send("/api/routine/change", ["what": "event", "day": day, "id": e.id, "name": e.name, "at": e.at, "minutes": e.mins, "covers": e.covers])
+        Haptic.done()
+        write()
+        if let b = blocks(day).first(where: { $0.id == e.id }), let end = RTime.moment(day, b.at)?.addingTimeInterval(Double(b.mins) * 60), end <= Date() {
+            answer(day, b, "done", at: b.endClock)
+        }
+    }
+
+    func removeEvent(_ day: String, _ id: String) {
+        change(day) { d in d.events = (d.events ?? []).filter { $0.id != id } }
+        send("/api/routine/change", ["what": "event_off", "day": day, "id": id])
+        write()
+    }
+
+    func uncover(_ day: String, _ block: RBlock) {
+        guard var e = covering(block, day) else { return }
+        e.covers.removeAll { $0 == block.key }
+        saveEvent(day, e)
+    }
+
+    func endDay(_ day: String, from block: RBlock?, reason: String, note: String, keep: Bool) {
+        var from = ""
+        if day == RTime.today() {
+            let cur = RTime.nowRel(), ans = answers(day)
+            let open = blocks(day).first { $0.end > cur && ans[$0.key] == nil && $0.kind != "event" }
+            from = RTime.clock(min(cur, open?.start ?? cur))
+        }
+        if let b = block, !(keep && Routine.kept.contains(b.kind)), b.kind == "event" || answers(day)[b.key] == nil { cancel(day, b) }
+        setOff([day], reason: reason, note: note, from: from, keep: keep)
     }
 
     func shift(_ day: String, by minutes: Int) {
@@ -167,8 +233,8 @@ final class RoutineStore: ObservableObject {
             saved.settings.focusProject = p
             send("/api/routine/settings", ["focus_project": p])
         } else {
-            change(day) { $0.projects[block.id] = p }
-            send("/api/routine/change", ["what": "project", "day": day, "block": block.id, "project": p])
+            change(day) { $0.projects[block.key] = p }
+            send("/api/routine/change", ["what": "project", "day": day, "block": block.key, "project": p])
         }
         if !p.isEmpty && !saved.settings.projects.contains(p) {
             saved.settings.projects.append(p)
@@ -215,7 +281,7 @@ final class RoutineStore: ObservableObject {
     }
 
     struct WeekDay: Identifiable { var id: String { day }; let day: String; let type: String; let off: RoutineOff?
-        let answered: Int; let rings: Int; let work: [String: Int]; let sleep: Int?; let focus: [Int] }
+        let answered: Int; let rings: Int; let work: [String: Int]; let events: Int; let sleep: Int?; let focus: [Int] }
 
     func week(ending day: String = RTime.today()) -> [WeekDay] {
         (0..<7).reversed().map { i in
@@ -227,9 +293,10 @@ final class RoutineStore: ObservableObject {
                 let k = (Routine.workNames[b.work] ?? "Work") + ((b.work == "focus" || b.work == "mixed") && !p.isEmpty ? " · " + p : "")
                 work[k, default: 0] += b.mins
             }
-            let rings = list.filter { $0.ring && $0.of.isEmpty }
+            let rings = list.filter { $0.ring && $0.of.isEmpty && (ans[$0.id] != nil || !isOff($0, d)) }
+            let events = list.filter { $0.kind == "event" }.map { $0.mins }.reduce(0, +)
             return WeekDay(day: d, type: type(d), off: dayData(d).off, answered: rings.filter { ans[$0.id] != nil }.count,
-                           rings: rings.count, work: work, sleep: ans["wake"]?.rating,
+                           rings: rings.count, work: work, events: events, sleep: ans["wake"]?.rating,
                            focus: list.filter { $0.rate == "focus" && $0.of.isEmpty }.compactMap { ans[$0.id]?.rating })
         }
     }
@@ -261,7 +328,7 @@ final class RoutineStore: ObservableObject {
         let day = RTime.today(), n = next(), wait = toAnswer(), off = dayData(day).off
         var card: [String: Any] = ["day": day, "type": type(day), "wait": wait.map { $0.title }]
         if let n { card["next"] = ["title": n.title, "at": n.at, "end": n.endClock, "kind": n.kind] }
-        if let off { card["off"] = off.reason }
+        if let off { card["off"] = Routine.reasonName(off.reason).lowercased() }
         guard let data = try? JSONSerialization.data(withJSONObject: card), let json = String(data: data, encoding: .utf8) else { return }
         TabState.shared.tellRoutine(json)
     }
