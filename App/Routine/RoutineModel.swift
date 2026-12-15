@@ -85,9 +85,9 @@ enum Routine {
     }
 
     static func morningPart() -> [RBlock] {
-        [b("wake", "10:00", 5, "wake", "Wake up", ring: true, rate: "sleep"),
-         b("bath", "10:05", 25, "bath", "Morning routine", items: "morning"),
-         b("breakfast", "10:30", 20, "meal", "Breakfast", ring: true, meal: "breakfast")]
+        [b("wake", "09:30", 10, "wake", "Wake up · slow start", ring: true, rate: "sleep"),
+         b("bath", "09:40", 35, "bath", "Morning routine", items: "morning"),
+         b("breakfast", "10:15", 25, "meal", "Breakfast", ring: true, meal: "breakfast")]
     }
     static func nightPart(mixed: Bool = true) -> [RBlock] {
         var out = [b("call", "22:00", 60, "call", "Regular call"), b("late", "23:00", 5, "meal", "Late snack", meal: "late")]
@@ -123,9 +123,9 @@ enum Routine {
         case "office":
             let s = RTime.mins(office.start) ?? 600, e = RTime.mins(office.end) ?? 1110, tr = office.travel
             let leave = s - tr, wake = leave - 90, home = e + tr
-            var out = [b("wake", RTime.hhmm(wake), 5, "wake", "Wake up", ring: true, rate: "sleep"),
-                       b("bath", RTime.hhmm(wake + 5), 40, "bath", "Morning routine", items: "morning"),
-                       b("breakfast", RTime.hhmm(wake + 45), 20, "meal", "Breakfast", ring: true, meal: "breakfast"),
+            var out = [b("wake", RTime.hhmm(wake), 10, "wake", "Wake up · slow start", ring: true, rate: "sleep"),
+                       b("bath", RTime.hhmm(wake + 10), 40, "bath", "Morning routine", items: "morning"),
+                       b("breakfast", RTime.hhmm(wake + 50), 20, "meal", "Breakfast", ring: true, meal: "breakfast"),
                        b("go", RTime.hhmm(leave), tr, "brk", "Travel to office", ring: true),
                        b("aw1", RTime.hhmm(s), 120, "work", "Assigned work", work: "assigned"),
                        b("team", RTime.hhmm(s + 120), 60, "work", "Team time", work: "team"),
