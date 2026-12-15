@@ -246,6 +246,7 @@ struct Root: View {
         .sheet(isPresented: cover("goal")) { GoalPlanSheet().presentationDragIndicator(.visible) }
         .sheet(isPresented: cover("here")) { HereSheet().presentationDragIndicator(.visible) }
         .sheet(isPresented: cover("deadlines")) { DeadlinesView().presentationDragIndicator(.visible) }
+        .sheet(isPresented: cover("alarmask")) { AlarmAnswerSheet().presentationDragIndicator(.visible) }
         .fullScreenCover(isPresented: cover("video")) { VideoCall() }
         .fullScreenCover(isPresented: covers(["gymstart", "gymlive"])) { GymCover() }
         .fullScreenCover(isPresented: cover("pulsechat")) { PulseChatView() }

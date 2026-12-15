@@ -41,6 +41,7 @@ struct SetupView: View {
                     NavigationLink("Mic test") {
                         WebPage(path: "/mictest.html").navigationTitle("Mic test").navigationBarTitleDisplayMode(.inline)
                     }
+                    NavigationLink("Alarm test") { AlarmTestView() }
                 }
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
