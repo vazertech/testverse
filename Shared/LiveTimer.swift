@@ -18,6 +18,7 @@ struct LiveTimerAttributes: ActivityAttributes {
         var chars: Int = 5
         var accent: String = "green"
         var gym: GymNow? = nil
+        var day: DayNow? = nil
     }
 
     var name: String { LiveTimer.name(kind) }
@@ -28,7 +29,13 @@ struct LiveTimerAttributes: ActivityAttributes {
 enum LiveTimer {
     typealias State = LiveTimerAttributes.ContentState
 
-    static let kinds = ["countdown", "rest", "focus", "interval", "stopwatch", "gym"]
+    static let kinds = ["countdown", "rest", "focus", "interval", "stopwatch", "gym", "day"]
+
+    static let dayKey = "routine.live.now", dayShown = "routine.live.shown"
+    @MainActor static var dayAct: (@MainActor (String, Bool) async -> Void)?
+    static var dayNow: DayNow? {
+        UserDefaults.standard.data(forKey: dayKey).flatMap { try? JSONDecoder().decode(DayNow.self, from: $0) }
+    }
 
     static var gymOn: Bool { UserDefaults.standard.bool(forKey: "gym.live.on") }
 
@@ -41,6 +48,7 @@ enum LiveTimer {
         case "interval": return "Intervals"
         case "stopwatch": return "Stopwatch"
         case "gym": return "Workout"
+        case "day": return "Your day"
         default: return "Timer"
         }
     }
@@ -52,6 +60,7 @@ enum LiveTimer {
         case "interval": return "bolt.heart"
         case "stopwatch": return "stopwatch"
         case "gym": return "dumbbell.fill"
+        case "day": return "calendar"
         default: return "hourglass"
         }
     }
@@ -159,6 +168,11 @@ enum LiveTimer {
             }
             let zero = Date(timeIntervalSince1970: 0)
             return ActivityContent(state: State(line: "", after: "", start: zero, end: zero, chars: 4, accent: acc, gym: g), staleDate: nil)
+
+        case "day":
+            guard let n = dayNow, !(n.gym && gymOn) else { return nil }
+            let s = State(line: n.line, after: n.over, start: n.start, end: n.end, chars: chars(n.end.timeIntervalSince(now)), accent: acc, day: n)
+            return ActivityContent(state: s, staleDate: n.end > now ? n.end : now)
 
         default:
             return nil
@@ -284,6 +298,9 @@ enum LiveTimer {
     }
 
     @available(iOSApplicationExtension, unavailable)
+    @MainActor static func settled() async { await queue?.value }
+
+    @available(iOSApplicationExtension, unavailable)
     @MainActor static func sweep() {
         let before = queue
         queue = Task { @MainActor in
@@ -306,11 +323,13 @@ enum LiveTimer {
         }
         if let a = mine.first {
             await a.update(c)
+            if kind == "day" { UserDefaults.standard.set(c.state.day?.tag ?? "", forKey: dayShown) }
             for x in mine.dropFirst() { await x.end(nil, dismissalPolicy: .immediate) }
         } else if start && ActivityAuthorizationInfo().areActivitiesEnabled {
             do {
                 _ = try Activity<LiveTimerAttributes>.request(attributes: LiveTimerAttributes(kind: kind), content: c, pushType: nil)
                 UserDefaults.standard.removeObject(forKey: whyKey)
+                if kind == "day" { UserDefaults.standard.set(c.state.day?.tag ?? "", forKey: dayShown) }
             } catch {
                 UserDefaults.standard.set(String(describing: error), forKey: whyKey)
             }

@@ -40,11 +40,14 @@ struct BlockSheet: View {
     }
     private var given: RoutineAnswer? { store.answers(day)[block.key] }
     private var open: Bool { given == nil || given?.choice == "going" }
+    private var on: RoutineOn? { store.onNow(day, block) }
+    private var fresh: RBlock { store.blocks(day).first { $0.id == block.id } ?? block }
+    private var rates: Bool { given?.choice == "done" && RoutineStore.asksStars(block) }
     private var phase: Routine.Phase { store.phase(day, block) }
     private var lastNight: Bool { block.kind == "bed" && phase == .over }
     private var asksTime: Bool {
         guard open, !ahead, !lastNight else { return false }
-        return block.kind == "wake" || (lateBy > 20 && (phase != .start || block.kind == "bed"))
+        return block.kind == "wake" || (lateBy > 20 && (phase == .over || block.kind == "bed"))
     }
     private var pressed: String? {
         guard let t = store.dayData(day).started?[block.id], RTime.rel(t) >= block.start - 60 else { return nil }
@@ -79,7 +82,9 @@ struct BlockSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     head
-                    if let a = given { answered(a) }
+                    if let on { RtOnFace(on: on, titled: !on.instead.isEmpty).rtCard(26) }
+                    if let a = given, a.choice != "going" || on == nil { answered(a) }
+                    if rates { howItWent }
                     if open {
                         if let e = store.covering(block, day) { instead(e) } else if writing && block.kind == "meal" {
                             if asksTime { RtTimePicker(title: "When", at: $when) }
@@ -94,14 +99,18 @@ struct BlockSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Paper.page)
-            .safeAreaInset(edge: .bottom) { if open && store.covering(block, day) == nil { buttons } }
+            .safeAreaInset(edge: .bottom) {
+                if on != nil || (open && store.covering(block, day) == nil) { buttons } else if rates {
+                    RtButton(title: "OK") { close() }.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 8).background(Paper.page)
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { close() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if open { Button { sheet = "time" } label: { Image(systemName: "clock") }.accessibilityLabel("Change the time") }
+                    if open && on == nil { Button { sheet = "time" } label: { Image(systemName: "clock") }.accessibilityLabel("Change the time") }
                 }
             }
             .sheet(item: Binding(get: { sheet.map { Named(name: $0) } }, set: { sheet = $0?.name })) { s in
@@ -120,6 +129,7 @@ struct BlockSheet: View {
                 Button("Cancel", role: .cancel) { typed = "" }
             }
             .onAppear(perform: prepare)
+            .onDisappear { saveStars() }
         }
         .modifier(RtMaybeStatus(full: full, plain: sheet != "cancel" && sheet != "why"))
     }
@@ -132,16 +142,17 @@ struct BlockSheet: View {
         picked = Set(block.items == "morning" ? store.settings.morning : block.items == "night" ? store.settings.night : [])
         if block.items == "morning", store.dayData(day).late?.short == true { picked = Set(Routine.quickItems(store.settings.morning)) }
         let now = block.kind == "wake" || block.kind == "bed" || lateBy < 60
+        if rates { rating = given?.rating }
         when = pressed.flatMap { RTime.moment(day, $0) } ?? (now ? Date() : planned ?? Date())
     }
 
     private var head: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(block.at + " to " + block.endClock).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            Text(fresh.at + " to " + fresh.endClock).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             Text(block.title).font(.largeTitle.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
             if block.kind == "bed", day == RTime.today(), let s = store.sleepDelayed() {
                 Text("Sleep delayed by " + Routine.span(max(0, RTime.nowRel() - RTime.rel(s.since)))).font(.title3).foregroundStyle(Color.orange)
-            } else if let l = store.startedLine(day, block) {
+            } else if on == nil, given == nil, let l = store.startedLine(day, block) {
                 Text(l).font(.title3.monospacedDigit()).foregroundStyle(.secondary)
             } else if store.isLate(day, block) {
                 Text(Routine.span(max(1, RTime.nowRel() - block.start)) + " late").font(.title3.monospacedDigit()).foregroundStyle(Color.orange)
@@ -168,13 +179,27 @@ struct BlockSheet: View {
         }
     }
 
+    private var howItWent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(block.rate == "focus" ? "How focused were you?" : "How was the workout?").font(.body.weight(.medium))
+            Stars(value: $rating)
+        }
+    }
+
+    private func saveStars() {
+        guard rates, let n = rating, n != given?.rating else { return }
+        store.rate(day, block, n)
+    }
+
     private func answered(_ a: RoutineAnswer) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let ran = store.ranLine(day, block)
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(RoutinePage.short(a, block)).font(.title3.weight(.medium))
+                Text(rates ? Routine.answerName(block.kind, a.choice) : RoutinePage.short(a, block)).font(.title3.weight(.medium))
                 Spacer(minLength: 8)
-                Text(a.at).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                if ran == nil { Text(a.at).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
             }
+            if let ran { Text(ran).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
             if a.block == "bed", let l = store.dayData(RTime.add(day, 1)).late {
                 Text("Up at " + l.wake + (l.short ? ", quick face wash, then work" : "")).font(.subheadline).foregroundStyle(.secondary)
             }
@@ -211,7 +236,7 @@ struct BlockSheet: View {
             }
             if asksBed { RtBedAsk(night: night, at: $bedAt) }
             if let b = bed { nightCard(b) }
-        } else if begun && phase != .start && !block.rate.isEmpty {
+        } else if begun && phase == .over && !block.rate.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text(block.rate == "focus" ? "How focused were you?" : "How was the workout?")
                     .font(.body.weight(.medium))
@@ -238,7 +263,7 @@ struct BlockSheet: View {
         }
         if wokeLate > 20 && !quickDay { Toggle("Move today by " + Routine.span(wokeLate), isOn: $shiftDay).tint(.green) }
         if writing {
-            TextField("What did you do?", text: $note, axis: .vertical).focused($typing).rtCard(18)
+            TextField(phase == .over ? "What did you do?" : "What are you doing?", text: $note, axis: .vertical).focused($typing).rtCard(18)
         }
     }
 
@@ -316,7 +341,17 @@ struct BlockSheet: View {
 
     private var buttons: some View {
         VStack(spacing: 10) {
-            if writing {
+            if let on, !writing {
+                RtButton(title: "Done", action: finished)
+                let other = block.kind == "work" && on.instead.isEmpty
+                if store.canAdd(on) || other {
+                    HStack(spacing: 10) {
+                        if store.canAdd(on) { RtButton(title: "+15 min", strong: false) { store.more(day, id: block.id) } }
+                        if other { RtButton(title: "Doing something else", strong: false) { write() } }
+                    }
+                }
+                if open { quiet("I haven't started yet") { store.unstart(day, block); Haptic.tap() } }
+            } else if writing {
                 if block.kind == "meal" { RtEatenLine(eaten: eaten) }
                 RtButton(title: "Save") { pick("other") }.disabled(block.kind == "meal" && eaten.isEmpty)
                 quiet("Back") { withAnimation { writing = false; note = "" }; typing = false }
@@ -347,13 +382,19 @@ struct BlockSheet: View {
         .background(Paper.page)
     }
 
+    private func finished() {
+        if given == nil && !block.items.isEmpty {
+            store.answer(day, fresh, "done", project: project, items: Array(picked).sorted())
+        } else { store.finish(day, fresh) }
+        if !rates { close() }
+    }
+
     private func press(_ c: String) {
         switch c {
         case "start":
-            store.start(day, id: block.id)
+            withAnimation { store.start(day, id: block.id) }
             Haptic.done()
             quietPC()
-            close()
         case "other": write()
         default: pick(c)
         }
@@ -396,7 +437,7 @@ struct BlockSheet: View {
         }
         store.answer(day, block, choice, project: project, rating: star, items: Array(picked).sorted(), note: text, at: at, asleep: settle)
         if choice == "bed" && (push != nil || store.dayData(next).late != nil) && store.answers(next)["wake"] == nil { store.lateStart(next, push) }
-        close()
+        if on != nil { withAnimation { writing = false }; typing = false } else { close() }
     }
 
     private func close() {

@@ -540,13 +540,35 @@
         + `<button type="button" data-mxopen="${to}/why" aria-label="Delay ${what}">Delay</button>`
         + `<button type="button" data-mxopen="${to}/cancel" aria-label="Cancel ${what}">Cancel</button></div></div>`;
     }).join("") + (open.length > 3 ? `<button type="button" class="mx-askmore" data-mxopen="routine">${open.length - 3} more waiting</button>` : "");
-    const line = R.night ? esc(R.night) : R.off ? "Off today · " + esc(R.off) : n ? `${esc(n.at)}–${esc(n.end)} ${esc(n.title)}`
+    const run = (Array.isArray(R.on) ? R.on : []).filter(o => o && ok(o.id) && Number(o.start) && Number(o.end));
+    const on = run.map(o => {
+      const to = `routine/${R.day}/${o.id}`, what = esc(o.title), sub = [o.note, o.line].filter(Boolean).map(esc).join(" · ");
+      const btn = `<button type="button" class="on" data-mxopen="${to}/done" aria-label="Done: ${what}">Done</button>`
+        + (o.more ? `<button type="button" data-mxopen="${to}/more" aria-label="15 minutes more for ${what}">+15 min</button>` : "");
+      return `<div class="mx-ask mx-on" data-mxrun="${Number(o.start)}|${Number(o.end)}"><div role="button" tabindex="0" class="mx-ontop" data-mxopen="${to}" aria-label="${what}: open">`
+        + `<span class="mx-onh"><em>On now</em></span><span class="mx-onm"><b>${what}</b><strong></strong></span><small>${sub}</small><span class="mx-onbar"><i></i></span></div>`
+        + `<div class="mx-askb${o.more ? " two" : " one"}">${btn}</div></div>`;
+    }).join("");
+    const line = R.night ? esc(R.night) : R.off ? "Off today · " + esc(R.off) : n ? `${run.length ? "Next " : ""}${esc(n.at)}–${esc(n.end)} ${esc(n.title)}`
       : wait.length ? `${wait.length} waiting` : "Nothing left today";
     return `<section class="mx-dls" data-mx="routine"><div class="mx-dlh"><h2 class="v2-sec">Your day</h2>`
-      + `<button type="button" class="mx-dladd mx-dlbell" data-mxopen="alarms">${BELL}<span>Alarms</span></button></div>`
+      + `<button type="button" class="mx-dladd mx-dlbell" data-mxopen="alarms">${BELL}<span>Alarms</span></button></div>${on}`
       + `<button type="button" class="mx-card mx-strip" data-mxopen="routine"><span class="mx-ci">${IC.cal}</span><span class="mx-ct"><b>${kind}</b>`
       + `<small>${line}</small></span>${IC.chev}</button>${ask}</section>`;
   }
+  function dayTick() {
+    document.querySelectorAll("[data-mxrun]").forEach(c => {
+      const [a, b] = c.dataset.mxrun.split("|").map(Number), now = Date.now(), over = now >= b;
+      const s = over ? Math.floor((now - b) / 1000) : Math.ceil((b - now) / 1000), h = Math.floor(s / 3600), z = x => String(x).padStart(2, "0");
+      const t = c.querySelector("strong"), w = c.querySelector("em"), i = c.querySelector(".mx-onbar i");
+      c.classList.toggle("over", over);
+      if (t) t.textContent = (over ? "+" : "") + (h ? `${h}:${z(Math.floor(s % 3600 / 60))}:${z(s % 60)}` : `${Math.floor(s / 60)}:${z(s % 60)}`);
+      if (w) w.textContent = over ? "Time's up" : "On now";
+      if (i) i.style.width = Math.min(100, Math.max(2, (now - a) / Math.max(1, b - a) * 100)) + "%";
+    });
+  }
+  setInterval(() => { if (!document.hidden) dayTick(); }, 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) dayTick(); });
   function deadlinesCard() {
     const list = window.__mooDeadlines;
     if (!Array.isArray(list)) return "";
@@ -638,7 +660,7 @@
     ].filter(Boolean).map(h => h.replace(/data-mx="[a-z]+"/, ""));
     put(after, "afterend", "insights", `<section class="mx-rail" data-mx="insights"><h2 class="v2-sec">Insights</h2><div class="mx-scroll">${cards.join("")}</div></section>`);
     if (inApp()) put(after, "afterend", "deadlines", deadlinesCard());
-    if (inApp()) put(after, "afterend", "routine", routineCard());
+    if (inApp()) { put(after, "afterend", "routine", routineCard()); dayTick(); }
   }
   const M = () => window.__mooMoney || {};
   const rs = n => {

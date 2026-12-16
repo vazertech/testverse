@@ -301,6 +301,23 @@ html.v2.ios-app .mx-askb button { min-height: 42px; padding: 0 10px; border: 0; 
   color: var(--ink); font: 600 15px/1 var(--sans); cursor: pointer; }
 html.v2.ios-app .mx-askb button.on { background: var(--ink); color: var(--bg, #fff); }
 html.v2.ios-app .mx-askb button:active { opacity: .7; }
+
+html.v2.ios-app .mx-on { padding: 16px; }
+html.v2.ios-app .mx-ontop { cursor: pointer; }
+html.v2.ios-app .mx-ontop > * { display: block; }
+html.v2.ios-app .mx-onh em { display: inline-flex; align-items: center; gap: 7px; font: 600 13.5px/1.2 var(--sans); color: var(--mx-acc); }
+html.v2.ios-app .mx-onh em::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+html.v2.ios-app .mx-ontop .mx-onm { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-top: 6px; }
+html.v2.ios-app .mx-onm b { font: 600 18px/1.25 var(--sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.v2.ios-app .mx-onm strong { flex: none; font: 600 30px/1 var(--sans); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+html.v2.ios-app .mx-on small { margin-top: 4px; font: 400 13.5px/1.35 var(--sans); color: var(--muted); font-variant-numeric: tabular-nums; }
+html.v2.ios-app .mx-onbar { height: 6px; margin-top: 12px; border-radius: 3px; background: rgba(120,120,128,.16); overflow: hidden; }
+html.v2.ios-app .mx-onbar i { display: block; height: 100%; width: 2%; border-radius: 3px; background: var(--mx-acc); }
+html.v2.ios-app .mx-on .mx-askb.two { grid-template-columns: 1.4fr 1fr; }
+html.v2.ios-app .mx-on .mx-askb.one { grid-template-columns: 1fr; }
+html.v2.ios-app .mx-on.over .mx-onh em, html.v2.ios-app .mx-on.over strong { color: #E8730C; }
+html.v2.ios-app .mx-on.over .mx-onbar i { background: #E8730C; }
+html.v2.ios-app .mx-on + .mx-strip { margin-top: 10px; }
 html.v2.ios-app .mx-askmore { display: block; width: 100%; margin-top: 4px; padding: 10px; border: 0; background: none; color: var(--muted); font: 500 14px/1.2 var(--sans); cursor: pointer; }
 html.v2.ios-app .mx-dlg { border-radius: 18px; background: var(--soft, #F2F2F7); overflow: hidden; }
 html.v2.ios-app .mx-dl, html.v2.ios-app .mx-dlmore { display: grid; grid-template-columns: 62px minmax(0, 1fr) 16px; align-items: center; gap: 12px;

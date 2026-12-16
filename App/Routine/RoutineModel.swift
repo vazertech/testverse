@@ -87,8 +87,37 @@ enum Routine {
     ]
     enum Phase: String { case start, on, over }
     static func phase(_ b: RBlock, begun: Bool, cur: Int, ring: RoutineRinging) -> Phase {
+        if begun { return cur >= b.end + grace(b) ? .over : .on }
         let last = stays.contains(b.kind) ? max(b.end, b.start + ring.every * ring.times + 15) : b.end
-        return cur >= last ? .over : begun ? .on : .start
+        return cur >= last ? .over : .start
+    }
+    static func grace(_ b: RBlock) -> Int { b.kind == "meal" || RoutinePlan.isSmall(b) ? 0 : 30 }
+    static func until(_ b: RBlock, from: Int) -> Int {
+        if RoutinePlan.isSmall(b) || (b.kind == "meal" && from < b.start) { return from + b.mins }
+        return max(b.end, from + min(b.mins, 15))
+    }
+    static func starts(_ kind: String, _ choice: String) -> Bool {
+        switch kind {
+        case "gym": return choice == "going"
+        case "meal": return choice == "planned" || choice == "other"
+        case "work": return choice == "other"
+        default: return false
+        }
+    }
+    static func icon(_ b: RBlock) -> String {
+        switch b.kind {
+        case "wake": return "sun.max.fill"
+        case "bath": return "shower.fill"
+        case "meal": return "fork.knife"
+        case "work": return b.work == "focus" ? "brain.head.profile" : b.work == "team" ? "person.2.fill" : "laptopcomputer"
+        case "brk": return "cup.and.saucer.fill"
+        case "game": return "gamecontroller.fill"
+        case "gym": return "dumbbell.fill"
+        case "call": return "phone.fill"
+        case "wind", "bed": return "moon.stars.fill"
+        case "habit": return presetIcon(b.title)
+        default: return "calendar"
+        }
     }
     static func buttons(_ kind: String, _ p: Phase) -> [(String, String)] {
         switch (kind, p) {
@@ -101,12 +130,10 @@ enum Routine {
         case ("gym", .over): return [("done", "Went"), ("tomorrow", "Tomorrow")]
         case ("bed", .over): return [("bed", "Went to bed")]
         case ("bed", _): return [("bed", "Going to bed")]
-        case ("habit", .over): return [("done", "Done")]
-        case ("habit", _): return [("done", "Start")]
         case ("work", .start): return [("start", "Start"), ("other", "Doing something else")]
         case ("work", .on): return [("done", "Done"), ("other", "Doing something else")]
         case ("work", .over): return [("done", "Done"), ("other", "Did something else")]
-        case ("bath", .start), ("wind", .start): return [("start", "Start"), ("done", "Done already")]
+        case ("bath", .start), ("wind", .start), ("habit", .start): return [("start", "Start"), ("done", "Done already")]
         case ("game", .over): return [("done", "Done"), ("over", "Ran over")]
         case ("call", .over): return [("done", "Done"), ("long", "Ran long")]
         case (_, .start): return [("start", "Start")]
@@ -372,6 +399,25 @@ struct RoutineDay: Codable, Equatable {
     var begun: [String: String]?
     var started: [String: String]?
     var stopped: [String: [String]]?
+    var finished: [String: String]?
+}
+
+struct RoutineOn: Equatable, Identifiable {
+    var day: String
+    var block: RBlock
+    var from: Int
+    var until: Int
+    var note = ""
+    var instead = ""
+    var id: String { block.id }
+    var tag: String { day + "|" + block.id + "|" + String(from) }
+    var start: Date { RTime.moment(day, RTime.clock(from)) ?? Date() }
+    var end: Date { start.addingTimeInterval(Double(until - from) * 60) }
+    var title: String { instead.isEmpty ? block.kind == "gym" ? block.title.components(separatedBy: " · ")[0] : block.title : instead }
+    var line: String {
+        let by = from - block.start
+        return "Started " + RTime.clock(from) + (by >= 5 ? ", " + Routine.span(by) + " late" : "") + ", until " + RTime.clock(until)
+    }
 }
 
 struct RoutineAnswer: Codable, Equatable, Identifiable {

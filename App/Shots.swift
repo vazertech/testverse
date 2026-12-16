@@ -12,6 +12,30 @@ enum Shots {
     }
 }
 
+struct LockShot: View {
+    let n: DayNow
+    @ObservedObject private var look = Look.shared
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        VStack(spacing: 16) {
+            ForEach([false, true], id: \.self) { over in
+                DayFace(n: over ? late : n, over: over, acc: look.accent.color)
+                    .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(scheme == .dark ? Color.black : Color.white))
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 14).padding(.top, 90)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.gray.opacity(0.35).ignoresSafeArea())
+    }
+    private var late: DayNow {
+        var x = n
+        x.start = Date().addingTimeInterval(-6000)
+        x.end = Date().addingTimeInterval(-400)
+        return x
+    }
+}
+
 struct ShotView: View {
     @State private var view: AnyView?
 
@@ -93,6 +117,22 @@ struct ShotView: View {
             if Shots.name.hasPrefix("started") { store.start(day, id: "f1") } else { store.stop(day, id: "f1") }
             if Shots.name == "workwhy" { return nav(RtWhy(day: day, block: find("f1")) {}) }
             return Shots.name.hasSuffix("day") ? AnyView(RoutinePage()) : AnyView(BlockSheet(day: day, block: find("f1"), full: true))
+        case "on", "onsheet", "onover", "onoversheet", "onwait", "onlist", "ondone", "onlock", "oninstead":
+            store.answer(day, lunch, "planned", at: lunch.at)
+            let over = Shots.name.hasPrefix("onover"), from = over ? cur - 96 : cur - 34
+            store.move(day, focus, to: RTime.clock(max(0, from - 4)), every: false, push: false)
+            store.start(day, id: "f1", at: RTime.moment(day, RTime.clock(from)) ?? Date())
+            if Shots.name == "oninstead" { store.answer(day, find("f1"), "other", note: "Fixing the server") }
+            if Shots.name == "onwait", let snack = store.blocks(day).first(where: { $0.id == "snack" }) {
+                store.move(day, snack, to: RTime.clock(cur - 6), every: false, push: false)
+            }
+            if Shots.name == "ondone" { store.finish(day, find("f1")) }
+            if Shots.name == "onlock", let o = store.on().first { return AnyView(LockShot(n: store.liveCard(o))) }
+            if Shots.name == "onlist" { return AnyView(RoutinePage().defaultScrollAnchor(.center)) }
+            return ["on", "onover", "onwait"].contains(Shots.name) ? AnyView(RoutinePage()) : AnyView(BlockSheet(day: day, block: find("f1"), full: true))
+        case "onmeal", "onmealsheet":
+            store.answer(day, lunch, "planned")
+            return Shots.name == "onmeal" ? AnyView(RoutinePage()) : AnyView(BlockSheet(day: day, block: find("lunch"), full: true))
         case "done": return AnyView(BlockSheet(day: day, block: find("wake"), full: true))
         case "dayoffend":
             store.endDay(day, from: lunch, reason: "unwell", note: "", keep: true)

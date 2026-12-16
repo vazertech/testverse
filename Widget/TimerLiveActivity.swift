@@ -8,12 +8,15 @@ struct TimerLiveActivity: Widget {
         ActivityConfiguration(for: LiveTimerAttributes.self) { context in
             if context.attributes.kind == "gym", let g = context.state.gym {
                 GymCard(p: TimerParts(context: context), g: g)
+            } else if let n = context.state.day {
+                DayCard(p: TimerParts(context: context), n: n)
             } else {
                 TimerCard(p: TimerParts(context: context))
             }
         } dynamicIsland: { context in
             let p = TimerParts(context: context)
             if context.attributes.kind == "gym", let g = context.state.gym { return GymIsland.make(p, g) }
+            if let n = context.state.day { return DayIsland.make(p, n) }
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     TimerButtons(p: p)
@@ -377,5 +380,59 @@ enum GymIsland {
         }
         .keylineTint(p.acc)
         .widgetURL(LiveTimer.url("gym"))
+    }
+}
+
+struct DayCard: View {
+    let p: TimerParts
+    let n: DayNow
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        DayFace(n: n, over: p.context.isStale, acc: p.acc)
+            .activityBackgroundTint(scheme == .dark ? Color.black : Color.white)
+            .activitySystemActionForegroundColor(scheme == .dark ? Color.white : Color.black)
+            .widgetURL(n.url)
+    }
+}
+
+enum DayIsland {
+    static func make(_ p: TimerParts, _ n: DayNow) -> DynamicIsland {
+        let over = p.context.isStale, tone: Color = over ? Color.orange : p.acc
+        return DynamicIsland {
+            DynamicIslandExpandedRegion(.leading, priority: 1) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label { Text(n.title) } icon: { Image(systemName: n.icon) }
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(tone).lineLimit(1)
+                    Text(over ? n.over : n.line).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .padding(.leading, 4)
+                .dynamicIsland(verticalPlacement: .belowIfTooWide)
+            }
+            DynamicIslandExpandedRegion(.trailing) {
+                DayTime(n: n, over: over, size: 28).padding(.trailing, 4)
+            }
+            DynamicIslandExpandedRegion(.bottom) {
+                VStack(spacing: 10) {
+                    DayLeftBar(n: n, over: over, acc: p.acc)
+                    DayButtons(n: n, acc: p.acc)
+                }
+                .padding(.horizontal, 4)
+                .padding(.top, 4)
+            }
+        } compactLeading: {
+            Image(systemName: n.icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(tone)
+        } compactTrailing: {
+            if over { Text("Time's up").font(.system(size: 13, weight: .semibold)).foregroundStyle(tone) } else {
+                DayTime(n: n, over: false, size: 15)
+            }
+        } minimal: {
+            if over { Image(systemName: n.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(tone) } else {
+                ProgressView(timerInterval: LiveTimer.range(n.start, n.end), countsDown: true) { EmptyView() } currentValueLabel: { EmptyView() }
+                    .progressViewStyle(.circular).tint(tone)
+            }
+        }
+        .keylineTint(tone)
+        .widgetURL(n.url)
     }
 }

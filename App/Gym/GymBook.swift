@@ -439,6 +439,7 @@ final class GymBook: ObservableObject {
             d.removeObject(forKey: "gym.live.now")
             shown = nil
             LiveTimer.show("gym", start: false)
+            RoutineStore.shared.live()
             return
         }
         let was = d.bool(forKey: "gym.live.on")
@@ -447,6 +448,10 @@ final class GymBook: ObservableObject {
         d.set(raw, forKey: "gym.live.now")
         d.set(true, forKey: "gym.live.on")
         if !was { LiveTimer.show("rest", start: false) }
+        if !was {
+            d.removeObject(forKey: LiveTimer.dayShown)
+            LiveTimer.show("day", start: false)
+        }
         LiveTimer.show("gym", start: start || !was)
     }
 

@@ -46,6 +46,7 @@ struct RtButton: View {
     let title: String
     var strong = true
     var sub = ""
+    var tall = false
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
 
@@ -57,7 +58,7 @@ struct RtButton: View {
             }
             .foregroundStyle(!enabled ? Color.secondary : strong ? Paper.page : Color.primary)
             .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: strong ? 54 : 48)
+            .frame(maxWidth: .infinity, minHeight: strong || tall ? 54 : 48)
             .background(Capsule().fill(strong && enabled ? Color.primary : RtFill.chip))
             .contentShape(Capsule())
         }
@@ -270,18 +271,21 @@ struct RoutinePage: View {
     }
 
     @ViewBuilder private var nowCard: some View {
-        let late = store.sleepDelayed(now), rings = store.toAnswer(now)
+        let late = store.sleepDelayed(now), rings = store.toAnswer(now), run = store.on(now)
         let wait = late == nil ? rings : rings.filter { $0.id != "bed" }
+        if let o = run.first { onCard(o, Array(run.dropFirst())) }
         if let late {
             sleepCard(late.bed, late.since)
             if !wait.isEmpty { VStack(alignment: .leading, spacing: 14) { ForEach(wait) { waiting($0) } }.rtCard(26) }
+        } else if !run.isEmpty {
+            if !wait.isEmpty { VStack(alignment: .leading, spacing: 18) { ForEach(wait) { waiting($0) } }.rtCard(26) }
         } else if let a = store.inBed(now), wait.isEmpty {
             goodNight(a)
         } else if let b = wait.first ?? store.next(now) {
-            let due = !wait.isEmpty, on = b.start <= RTime.nowRel(now), going = store.startedLine(day, b)
+            let due = !wait.isEmpty, on = b.start <= RTime.nowRel(now), soon = b.start - RTime.nowRel(now)
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(due ? sinceLine(b) : going ?? (on ? "Now, until " + b.endClock : "Next, at " + b.at))
+                    Text(due ? sinceLine(b) : on ? "Now, until " + b.endClock : "Next, at " + b.at + (soon <= 90 ? ", in " + Routine.span(soon) : ""))
                         .font(.subheadline.weight(.medium).monospacedDigit())
                         .foregroundStyle(due ? Color.orange : Color.secondary)
                     Text(b.title).font(.title3.weight(.semibold))
@@ -289,6 +293,8 @@ struct RoutinePage: View {
                 }
                 if due || on { RtButton(title: store.step(day, b, now).title) { go(b) } } else if b.kind == "wake" {
                     RtButton(title: "I'm up already", strong: false) { open = b }                    // 0.87
+                } else if soon <= 60 && store.step(day, b, now).direct {
+                    RtButton(title: store.step(day, b, now).title + " now", strong: false) { go(b) }
                 }
                 if due { later(b) }
                 ForEach(Array(wait.dropFirst())) { w in waiting(w).padding(.top, 6) }
@@ -298,9 +304,38 @@ struct RoutinePage: View {
         }
     }
 
+    private func onCard(_ o: RoutineOn, _ others: [RoutineOn]) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Button { open = o.block } label: { RtOnFace(on: o).contentShape(Rectangle()) }.buttonStyle(.plain)
+            if let t = store.tip(o.block, day), o.instead.isEmpty { Text(t.line).foregroundStyle(.secondary) }
+            HStack(spacing: 10) {
+                RtButton(title: "Done") { finish(o) }
+                if store.canAdd(o) { RtButton(title: "+15 min", strong: false, tall: true) { store.more(day, id: o.block.id) } }
+            }
+            ForEach(others) { x in
+                HStack(spacing: 12) {
+                    RtRing(part: RtOnFace.part(x, now), tone: look.accent.color)
+                    Text(x.title).font(.body.weight(.medium))
+                    Spacer(minLength: 8)
+                    RtChip(title: "Done", on: false) { finish(x) }
+                }
+            }
+            Text(store.thenLine(o)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            RtClock(now: now)
+        }
+        .rtCard(26)
+    }
+
+    private func finish(_ o: RoutineOn) {
+        store.finish(day, o.block)
+        now = Date()
+        if RoutineStore.asksStars(o.block), store.answers(day)[o.block.key]?.choice == "done" { open = o.block }
+    }
+
     private func go(_ b: RBlock) {
         guard store.step(day, b, now).direct else { open = b; return }
         store.start(day, id: b.id)
+        now = Date()
         Haptic.done()
         Task { await RoutineSync.shared.hush(day, b.key) }
     }
@@ -369,34 +404,36 @@ struct RoutinePage: View {
     }
 
     private var timeline: some View {
-        let ans = store.answers(day)
+        let ans = store.answers(day), run = isToday ? store.on(now) : []
         return VStack(alignment: .leading, spacing: 26) {
             ForEach(parts) { p in
                 VStack(alignment: .leading, spacing: 4) {
                     RtHeading(text: p.id).padding(.bottom, 4)
-                    ForEach(p.list) { b in row(b, ans[b.key]) }
+                    ForEach(p.list) { b in row(b, ans[b.key], run.first { $0.id == b.id }) }
                 }
             }
         }
     }
 
-    private func row(_ b: RBlock, _ a: RoutineAnswer?) -> some View {
+    private func row(_ b: RBlock, _ a: RoutineAnswer?, _ on: RoutineOn?) -> some View {
         let off = a == nil && store.isOff(b, day)
         let cur = RTime.nowRel(now)
-        let here = isToday && !off && b.start <= cur && cur < b.end
-        let quiet = off || (a != nil && a?.choice != "going")
+        let ended = a != nil || store.dayData(day).finished?[b.id] != nil
+        let due = isToday && !off && !ended && on == nil && b.start <= cur && store.phase(day, b, now) == .start && cur < max(b.end, b.start + 120)
+        let here = on != nil || due
+        let quiet = off || (ended && on == nil)
         return Button { open = b } label: {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text(b.at).font(.subheadline.monospacedDigit())
-                    .foregroundStyle(here ? look.accent.color : Color.secondary)
+                    .foregroundStyle(on != nil ? look.accent.color : due ? Color.orange : Color.secondary)
                     .frame(width: 46, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(b.title).font(here ? Font.body.weight(.semibold) : Font.body).strikethrough(off)
-                    let sub = subLine(b, a, off)
-                    if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(.secondary).lineLimit(b.rate == "sleep" ? 2 : 1).multilineTextAlignment(.leading) }
+                    let sub = on.map(onLine) ?? subLine(b, a, off, due)
+                    if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(due ? Color.orange : Color.secondary).lineLimit(b.rate == "sleep" ? 2 : 1).multilineTextAlignment(.leading) }
                 }
                 Spacer(minLength: 8)
-                trail(b, a)
+                trail(b, a, on, ended)
             }
             .padding(.vertical, 9)
             .opacity(quiet ? 0.45 : 1)
@@ -404,7 +441,13 @@ struct RoutinePage: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            if a == nil && !off && b.of.isEmpty {
+            if let on {
+                Button { finish(on) } label: { Label("Done", systemImage: "checkmark") }
+                if store.canAdd(on) { Button { store.more(day, id: b.id) } label: { Label("15 min more", systemImage: "plus") } }
+                if a == nil || a?.choice == "going" {
+                    Button { store.unstart(day, b) } label: { Label("Not started yet", systemImage: "arrow.uturn.backward") }
+                }
+            } else if a == nil && !off && b.of.isEmpty {
                 if isToday && store.step(day, b, now).direct && !store.begun(day, b) {
                     Button { go(b) } label: { Label(store.step(day, b, now).title, systemImage: "play") }
                 }
@@ -415,9 +458,16 @@ struct RoutinePage: View {
         }
     }
 
-    @ViewBuilder private func trail(_ b: RBlock, _ a: RoutineAnswer?) -> some View {
-        if let a {
-            Image(systemName: a.choice == "none" || a.choice == "skip" ? "xmark" : "checkmark").font(.footnote.weight(.semibold))
+    private func onLine(_ o: RoutineOn) -> String {
+        let left = o.until - RTime.nowRel(now)
+        return "Started " + RTime.clock(o.from) + (left > 0 ? ", " + Routine.span(left) + " left" : left == 0 ? ", time's up" : ", " + Routine.span(-left) + " over")
+    }
+
+    @ViewBuilder private func trail(_ b: RBlock, _ a: RoutineAnswer?, _ on: RoutineOn?, _ ended: Bool) -> some View {
+        if let on {
+            RtRing(part: RtOnFace.part(on, now), tone: on.end > now ? look.accent.color : Color.orange)
+        } else if ended {
+            Image(systemName: a?.choice == "none" || a?.choice == "skip" ? "xmark" : "checkmark").font(.footnote.weight(.semibold))
         } else {
             HStack(spacing: 6) {
                 if !b.ring { Image(systemName: "bell.slash").font(.footnote).accessibilityLabel("Doesn't ring") }
@@ -427,17 +477,18 @@ struct RoutinePage: View {
         }
     }
 
-    private func subLine(_ b: RBlock, _ a: RoutineAnswer?, _ off: Bool) -> String {
+    private func subLine(_ b: RBlock, _ a: RoutineAnswer?, _ off: Bool, _ due: Bool) -> String {
         if let a {
             if a.choice == "bed" { return "In bed at " + a.at }
             let slept = b.kind == "wake" ? store.slept(day).map { ", " + Routine.span($0) } ?? "" : ""
-            return Self.short(a, b) + slept
+            return Self.short(a, b) + slept + (store.ranLine(day, b).map { ", " + $0 } ?? "")
         }
+        if let l = store.ranLine(day, b) { return l }
         if let e = store.covering(b, day) { return "Instead: " + e.name }
         if off { return "" }
         var parts: [String] = []
-        if let l = store.startedLine(day, b) { parts.append(l) } else if store.isLate(day, b, now), store.phase(day, b, now) == .start {
-            parts.append("Not started yet")
+        if let l = store.startedLine(day, b) { parts.append(l) } else if due {
+            parts.append(b.start >= RTime.nowRel(now) - 1 ? "Starts now" : Routine.notYet(b.kind))
         }
         if !b.project.isEmpty { parts.append(b.project) }
         if b.kind == "meal", let m = store.settings.meals[b.meal], !m.isEmpty { parts.append(m) }

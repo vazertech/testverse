@@ -14,6 +14,7 @@ struct MooApp: App {
         UNUserNotificationCenter.current().setNotificationCategories([PlannedCalls.categories()])
         _ = CallRing.shared
         LiveTimer.gymDone = { GymBook.shared.tickNext() }
+        LiveTimer.dayAct = { tag, more in await RoutineStore.shared.liveButton(tag, more: more) }
     }
     var body: some Scene { WindowGroup { first } }
 
@@ -272,7 +273,7 @@ struct Root: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
         .onChange(of: phase) { _, p in
             if p == .active { link.start() } else { link.stop() }
-            if p == .active { RoutineStore.shared.settleDay(); RoutineAlarms.shared.reschedule(); Task { await RoutineStore.shared.flush() } }
+            if p == .active { RoutineStore.shared.settleDay(); RoutineStore.shared.closeOver(); RoutineStore.shared.live(); RoutineAlarms.shared.reschedule(); Task { await RoutineStore.shared.flush() } }
             if p == .active { RoutineSync.shared.start() } else if p == .background { RoutineSync.shared.stop() }
             if p == .active { PulseStore.shared.start() } else { PulseStore.shared.stop() }
             if p == .active { SlackStore.shared.start() } else if p == .background { SlackStore.shared.stop() }
@@ -408,10 +409,12 @@ enum MooRoute {
             link.tab = "deadlines"
         case "routine":
             if parts.count > 3, parts[3] == "start", RoutineStore.shared.startNow(parts[1], id: parts[2]) { return }
+            if parts.count > 3, parts[3] == "more" { RoutineStore.shared.more(parts[1], id: parts[2]); return }
+            if parts.count > 3, parts[3] == "done", RoutineStore.shared.doneNow(parts[1], id: parts[2]) { return }
             if parts.count > 2 {
                 RoutineStore.shared.askDay = parts[1]
                 RoutineStore.shared.askBlock = parts[2]
-                RoutineStore.shared.askWhat = parts.count > 3 && parts[3] != "start" ? parts[3] : ""
+                RoutineStore.shared.askWhat = parts.count > 3 && ["why", "cancel"].contains(parts[3]) ? parts[3] : ""
                 link.tab = "routineask"
             } else { link.tab = "routine" }
         case "alarms":

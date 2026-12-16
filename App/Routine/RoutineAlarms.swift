@@ -251,8 +251,9 @@ final class RoutineAlarms: ObservableObject {
         for day in [today, RTime.add(today, 1)] {
             let ans = store.answers(day)
             for b in store.blocks(day) where !(b.ring && Routine.stays.contains(b.kind)) && !store.isOff(b, day) && ans[b.key] == nil {
-                guard let at = RTime.moment(day, b.at) else { continue }
-                let end = at.addingTimeInterval(Double(b.mins) * 60)
+                let on = store.onNow(day, b, now)
+                guard store.dayData(day).finished?[b.id] == nil, let at = on?.start ?? RTime.moment(day, b.at) else { continue }
+                let end = on?.end ?? at.addingTimeInterval(Double(b.mins) * 60)
                 let proj = b.project.isEmpty ? "" : " · " + b.project
                 let focus = store.tip(b, day).map { " · " + $0.line } ?? ""
                 let span = "\(b.at)–\(b.endClock)" + focus
@@ -261,11 +262,12 @@ final class RoutineAlarms: ObservableObject {
                     if b.of.isEmpty && !b.ring {
                         list.append((at, "routine.s.\(day).\(b.id)", b.title + proj, span, "routine/\(day)/\(b.id)"))
                     }
-                    for m in [30, 60] where b.mins >= m + 20 {
+                    for m in [30, 60] where Int(end.timeIntervalSince(at) / 60) >= m + 20 {
                         list.append((at.addingTimeInterval(Double(m) * 60), "routine.u.\(day).\(b.id).\(m)", "Stand up · 2 min",
                                      "Look away, stretch, water", ""))
                     }
-                    list.append((end, "routine.e.\(day).\(b.id)", "How did " + b.title + " go?", "Tap to mark it", "routine/\(day)/\(b.key)"))
+                    list.append((end, "routine.e.\(day).\(b.id)", on == nil ? "How did " + b.title + " go?" : b.title + ": time's up",
+                                 on == nil ? "Tap to mark it" : "Done, or 15 min more?", "routine/\(day)/\(b.id)"))
                 case "game":
                     list.append((end, "routine.e.\(day).\(b.id)", "Game time is up", "Gym or work next", "routine/\(day)/\(b.id)"))
                 case "wind":
@@ -356,6 +358,7 @@ struct RoutineRingStart: LiveActivityIntent {
         await MainActor.run { RoutineStore.shared.start(d, id: b) }
         await RoutineAlarms.shared.apply()
         if b == "bed" { await MainActor.run { RoutineAlarms.shared.goodNight(d) } }
+        await LiveTimer.settled()
         await RoutineSync.shared.hush(d, b)
         await RoutineStore.shared.flush()
         return .result()
