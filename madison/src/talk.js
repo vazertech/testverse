@@ -46,14 +46,14 @@ const STRESS = W("so|very|really|too|always|never|every|best|most|bahu?t|bohot|s
 const MOOD = [
   ["love", W("love (?:you|u)|pya+r|miss(?:ed|ing)? (?:you|u)|meri? jaan|mere jaan|adore", "प्यार|मेरी जान|याद आ")],
   ["excited", W("ya+y+|wo+w+|amazing|congrat\\w*|badhai|can'?t wait|wa+h|maza aa\\w*|finally|party", "वाह|बधाई|मज़ा आ")],
-  ["surprised", W("no way|omg|really|seriously|sach mein|sachi|arr?e+", "सच में|सच्ची|अरे")],
   ["shy", W("sharma\\w*|blush\\w*|aww+|aise mat dekh\\w*|sharam", "शर्म")],
   ["playful", W("ha(?:ha)+h?|he(?:he)+|lol|teas\\w*|pagal|buddhu|shaitan|naughty|dramebaaz|chalu|hmph", "हाहा|हेहे|पागल|बुद्धू|शैतान")],
-  ["worried", W("worr\\w*|tension|fikar|careful|dhyaa?n|are you ok(?:ay)?|kya hua|theek ho|sab theek|stress\\w*|bimar|sick|hurt", "चिंता|टेंशन|फ़िक्र|ध्यान|क्या हुआ|ठीक हो|बीमार")],
+  ["worried", W("worr\\w*|darr?\\w*|scared|not (?:okay|ok|well|feeling)|theek nahin?|hospital|tension|fikar|careful|dhyaa?n|are you ok(?:ay)?|kya hua|theek ho|sab theek|stress\\w*|bimar|sick|hurt", "चिंता|डर |डर ल|ठीक नहीं|तबीयत|टेंशन|फ़िक्र|ध्यान|क्या हुआ|ठीक हो|बीमार")],
   ["sad", W("sad|udaa?s|dukh\\w*|sorry|bura laga|akel\\w*|lonely|cry\\w*|rona", "उदास|दुख|सॉरी|बुरा लगा|अकेल")],
   ["tired", W("sleepy|neend|tired|thak\\w*|yawn", "नींद|थक")],
   ["pouty", W("naraz|gussa|kutti|ignor\\w*|bhool gaye|forgot me|jao main", "नाराज़|नाराज|गुस्सा|भूल गए")],
   ["happy", W("happy|khush\\w*|great|mast|accha laga|achha laga|badhiya|proud|glad|nice|perfect|maza", "खुश|अच्छा लगा|बढ़िया|मस्त|मज़ा")],
+  ["surprised", /(?<![\p{L}])(?:no way|omg)(?![\p{L}])|^\W*(?:arr?e+|what|kya|really|seriously|sach ?(?:mein|me|i)?|sacchi|अरे|सच(?: में)?|सच्ची|क्या)\s*[!?？]/iu],
 ];
 export const mood = text => { const hit = MOOD.find(([, re]) => re.test(text)); return hit ? [hit[0]] : []; };
 
@@ -72,6 +72,9 @@ const HEARD = [
   [W("hello|hi+|hey+|good morning|namaste", "हेलो|हाय|नमस्ते"), "happy", "wave"],
 ];
 
+const SMALL = { soft: [["smile", 3, 2], ["brows", 2, 1.1], ["glance", 1, 1.3]], happy: [["grin", 3, 1.9], ["scrunch", 2, 1], ["brows", 2, 1.1]], love: [["melt", 3, 2], ["smile", 2, 2.2], ["bite", 1, 1.3]], playful: [["scrunch", 3, 1.1], ["smirk", 3, 1.6], ["onebrow", 2, 1.4], ["wink", 1, .5], ["glance", 1, 1.2]],
+  excited: [["grin", 3, 1.8], ["brows", 2, 1], ["scrunch", 1.5, 1]], shy: [["bite", 3, 1.5], ["glance", 2, 1.4], ["melt", 1, 1.8]], surprised: [["brows", 3, 1.1], ["onebrow", 2, 1.3]], pouty: [["puff", 2, 1.2], ["glance", 2, 1.5], ["eyeroll", 1, 1]], annoyed: [["eyeroll", 2, 1], ["onebrow", 2, 1.4], ["puff", 1, 1.1]],
+  worried: [["press", 2, 1.3], ["melt", 1, 1.6]], sad: [["press", 2, 1.5], ["melt", 1, 1.8]], tired: [["melt", 1, 2]] };
 const pickW = (list, rnd) => { let s = list.reduce((a, [, w]) => a + w, 0) * rnd(); for (const [n, w] of list) if ((s -= w) <= 0) return n; return list[0][0]; };
 
 export class Talk {
@@ -79,9 +82,9 @@ export class Talk {
     this.rnd = rnd; this.seg = null; this.plan = []; this.last = {}; this.recent = []; this.free = 0; this.bits = []; this.state = ""; this.since = 0; this.hello = false; this.stanceAt = -1e9;
     this.head = [0, 0, 0]; this.face = {}; this.gaze = null; this.lean = 0; this.leanTo = 0; this.nodAt = 0; this.log = [];
   }
-  bit(kind, now, p = {}) { this.bits.push({ kind, t0: now, dur: { nod: 520, nods: 950, shake: 1000, tilt: 1600, lift: 700, flash: 520, away: 1100, dip: 900 }[kind] || 800, amp: 1, ...p }); }
+  bit(kind, now, p = {}) { this.bits.push({ kind, t0: now, dur: { nod: 520, nods: 950, shake: 1000, tilt: 1600, lift: 700, flash: 520, beat: 560, away: 1100, dip: 900 }[kind] || 800, amp: 1, ...p }); }
   bitsNow(now) {
-    const h = this.head = [0, 0, 0], f = this.face = {}; this.gaze = null;
+    const h = this.head = [0, 0, 0], f = this.face = {}, fa = (n, v) => { f[n] = (f[n] || 0) + v; }; this.gaze = null; this.push = 0;
     this.bits = this.bits.filter(b => now < b.t0 + b.dur);
     for (const b of this.bits) {
       const u = (now - b.t0) / b.dur; if (u < 0) continue;
@@ -92,6 +95,10 @@ export class Talk {
       else if (b.kind === "tilt") { h[2] += 5.5 * a * e * (b.side || 1); h[0] += .8 * a * e; }
       else if (b.kind === "lift") h[0] -= 3 * a * e;
       else if (b.kind === "dip") h[0] += 5 * a * e;
+      else if (b.kind === "beat") {
+        if (b.how === "lift") h[0] -= 4.6 * a * s; else if (b.how === "turn") { h[1] += 4.4 * a * e * b.side; h[2] += 2.6 * a * e * b.side; h[0] += 1.6 * a * s; } else h[0] += 6.4 * a * s * s; this.push += a * s;
+        if (b.fam === "cross") { fa("browDown", .34 * a * e); fa("noseSneer", .10 * a * e); } else if (b.fam === "low") fa("browInnerUp", .34 * a * e); else { fa("browInnerUp", .24 * a * e); fa(b.side > 0 ? "browOuterUpLeft" : "browOuterUpRight", .40 * a * e); fa(b.side > 0 ? "browOuterUpRight" : "browOuterUpLeft", .26 * a * e); fa("eyeWide", .16 * a * e); }
+      } else if (b.kind === "glow") { fa("mouthSmile", .24 * a * e); fa("cheekSquint", .24 * a * e); fa("eyeSquint", .06 * a * e); }
       if (b.brow) { f.browOuterUp = (f.browOuterUp || 0) + .34 * b.brow * e; f.browInnerUp = (f.browInnerUp || 0) + .22 * b.brow * e; }
       if (b.look) this.gaze = [b.look[0] * e, b.look[1] * e];
     }
@@ -112,20 +119,27 @@ export class Talk {
     this.stanceAt = now; M.stance(all[Math.floor(this.rnd() * all.length)], { mirror: this.rnd() < .4, time: 2.2 });
   }
 
-  read(F, M, now) {
+  read(F, M, now, lips) {
     const seg = F.seg, tr = seg.tr; this.plan = []; if (!tr) return;
-    const sum = seg.sum || 1; let at = 0, busyTill = Math.max(0, (this.free - now) / 1000 - .5), n = 0;
+    const sum = seg.sum || 1, rd = seg.exact ? seg.read : null, lean = seg.read?.how.lean || [], secs = (seg.read?.T || 0) / 100, per = secs ? sum / secs : 1; let at = 0, busyTill = Math.max(0, (this.free - now) / 1000 - .5), n = 0;
     tr.sentences.forEach((s, i) => {
       const L = seg.est[i], T = at, text = s.text || ""; at += L; const beat = s.beats?.at(-1) || {}, e = beat.emotion || F.e, fam = this.family(e), words = text.split(/\s+/).filter(Boolean).length;
-      const when = m => T + clamp((m && m.index || 0) / Math.max(1, text.length), 0, .92) * Math.max(.2, L - .35), add = (t, f, lead = 0) => this.plan.push({ at: t, lead, f });
+      const when = m => (rd && m ? lips.when(rd, i, text, m.index) : null) ?? T + clamp((m && m.index || 0) / Math.max(1, text.length), 0, .92) * Math.max(.2, L - .35), add = (t, f, lead = 0) => this.plan.push({ at: t, lead, f });
       const q = ASKS.test(text), yes = YES.exec(text), no = !yes && NO.exec(text), st = STRESS.exec(text);
       if (yes) add(when(yes), N => this.bit("nods", N, { amp: fam === "low" ? .6 : 1 }), .1);
       else if (no) add(when(no), N => this.bit("shake", N, { amp: .85 }), .1);
-      else if (T > 0 || n) add(T, N => this.bit("lift", N, { amp: .6 + .5 * this.rnd() }), .15);
+      else if (!lean.length && (T > 0 || n)) add(T, N => this.bit("lift", N, { amp: .6 + .5 * this.rnd() }), .15);
       if (q) add(T + L * .55, N => this.bit("tilt", N, { side: this.rnd() < .5 ? 1 : -1, amp: 1, brow: 1.1, dur: Math.max(1200, L * 700) }));
-      if (st && !(yes && st.index < 4)) add(when(st), N => this.bit("nod", N, { amp: .7, brow: fam === "low" ? .3 : .8 }), .12);
+      if (lean.length) { /* the words she leans on say it themselves, below */ } else if (st && !(yes && st.index < 4)) add(when(st), N => this.bit("nod", N, { amp: .7, brow: fam === "low" ? .3 : .8 }), .12);
       else if (!q && words > 4) add(T + L * (.4 + .3 * this.rnd()), N => this.bit("nod", N, { amp: .5 }));
       if (words > 7 && this.rnd() < .45) add(T + .1, N => this.bit("away", N, { look: [(this.rnd() < .5 ? -1 : 1) * (6 + 4 * this.rnd()), 2 + 3 * this.rnd()], dur: 700 + 500 * this.rnd() }));
+      const K = (.72 + .5 * A.EMOTIONS[e][1]) * (fam === "low" ? .75 : 1) * (1 + .12 * (seg.act?.[i] || 0)), mine = lean.filter(q => q[0] / 100 * per >= T - .05 && q[0] / 100 * per < T + L - .05); let side = this.rnd() < .5 ? 1 : -1;
+      mine.forEach((q, k) => { side = -side; const z = this.rnd(), sd = side; add(q[0] / 100 * per, N => this.bit("beat", N, { amp: K * q[1], how: yes && k === 0 ? "nod" : z < .5 ? "nod" : z < .72 || q && L < 1.2 ? "lift" : "turn", side: sd, fam, dur: 470 + 190 * this.rnd() }), .2); });
+      const small = (SMALL[e] || []).filter(([x]) => x !== this.small && (x !== "wink" || this.ok("wink", now + T * 1000, 40)));
+      if (small.length && !(s.accents || []).length && T - (this.smallAt ?? -9) > 2.6 && this.rnd() < .8) {
+        const x = pickW(small, this.rnd), d = small.find(z => z[0] === x)[2], t = mine.length ? mine.at(-1)[0] / 100 * per : T + L * .6; this.small = x; this.smallAt = t; if (x === "wink") this.last.wink = now + T * 1000;
+        add(t, N => { if (x === "glance") this.bit("away", N, { look: [(this.rnd() < .5 ? -1 : 1) * (9 + 4 * this.rnd()), -2 + 5 * this.rnd()], dur: d * 1000 }); F.acc.push({ name: x, t0: N, dur: d * 1000 * (.85 + .3 * this.rnd()), peak: .85 + .2 * this.rnd() }); }, .15);
+      }
       const want = []; let hit = null;
       for (const [names, re, o] of SAY) { const m = re.exec(text); if (!m || (fam === "low" && !o.low) || this.rnd() > (o.p ?? 1)) continue; const free = names.filter(k => M.D.emotes[k] && this.ok(k, now + T * 1000, o.every)); if (!free.length) continue; hit = [free[0] === this.recent[0] && free[1] || free[0], when(m), 1]; break; }
       if (!hit) for (const g of s.accents || []) if (CUE[g.name] && this.ok(CUE[g.name], now, 18) && this.rnd() < .7) { hit = [CUE[g.name], T + .2, 1]; break; }
@@ -147,6 +161,13 @@ export class Talk {
         this.plan.push({ at: t, lead, hand: name, f: (N, M) => this.play(M, name, N, { size }) });
       }
     });
+    const ph = seg.read?.how.ph || []; this.smallAt = -9;
+    ph.forEach((q, k) => {
+      const t = q[1] / 100 * per, gap = ((ph[k + 1]?.[0] ?? seg.read.T + 60) - q[1]) / 100, fam = this.family(F.e);
+      if (this.rnd() < .7) this.plan.push({ at: t, lead: .03, f: (N, M) => M._blink() });
+      if (gap > .25) this.plan.push({ at: t, lead: .05, f: N => { const w = !LOW.has(F.e) && !CROSS.has(F.e); if (w) this.bit("glow", N, { amp: .9 + .3 * this.rnd(), dur: 700 + Math.min(900, gap * 900) }); if (this.rnd() < .4) this.bit("tilt", N, { amp: .7, side: this.rnd() < .5 ? 1 : -1, dur: 1500 }); } });
+      if (q[2] > 2.2 && fam !== "cross") this.plan.push({ at: t, lead: .3, f: N => this.bit("lift", N, { amp: .7, brow: .9, dur: 760 }) });
+    });
     this.plan.forEach(p => { p.u = p.at / sum; p.by = p.at; }); this.plan.sort((a, b) => (a.by - a.lead) - (b.by - b.lead));
   }
 
@@ -163,12 +184,12 @@ export class Talk {
     else if (state === "idle" && was === "speaking") this.nodAt = now + 2500;
   }
 
-  tick(now, dt, { F, M, audio, state, quiet }) {
+  tick(now, dt, { F, M, audio, state, quiet, lips }) {
     const live = audio && !audio.paused && !audio.ended, st = live ? "speaking" : state === "opening" ? "listening" : state === "speaking" ? this.state === "speaking" || !this.state ? "speaking" : "thinking" : state || "idle";
     if (st !== this.state) this.turn(st, F, M, now);
     if (this.note) { this.heard(this.note, F, M, now); this.note = null; }
     const age = now - this.since;
-    if (live && F.seg && F.seg !== this.seg) {
+    if (live && F.seg && !F.seg.hold && F.seg !== this.seg) {
       this.seg = F.seg; const kind = /desk-prompts\/([a-z]+)-/.exec(F.seg.src || audio.currentSrc || audio.src || "")?.[1], p = PROMPT[kind];
       if (!this.hello && kind !== "think" && kind !== "soft" && kind !== "ack") { this.hello = true; if (!/namast|नमस्/i.test(F.seg.tr?.sentences?.[0]?.text || "")) { this.play(M, "wave", now); } }
       else if (p === "wave" && this.ok("wave", now, 8)) this.play(M, "wave", now);
@@ -177,7 +198,7 @@ export class Talk {
       else if (p === "soft") this.bit("tilt", now, { amp: 1, dur: 1800, side: 1 });
       else if (p === "nod") this.bit("nods", now, { amp: .8 });
       if (!quiet) this.stance(M, F.e, now);
-      this.read(F, M, now); if (quiet) this.plan = this.plan.filter(p => !p.hand);
+      this.read(F, M, now, lips); if (quiet) this.plan = this.plan.filter(p => !p.hand);
     }
     if (live && this.plan.length && this.seg === F.seg) {
       const D = isFinite(audio.duration) && audio.duration > 0 ? audio.duration : this.seg.sum, t = audio.currentTime;

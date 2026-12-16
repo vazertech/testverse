@@ -5,7 +5,8 @@ struct CallFace: Equatable {
     struct Slot: Equatable, Identifiable {
         let key: String; let name: String; let items: [Item]
         var id: String { key }
-        var canBeEmpty: Bool { key != "outfit" && key != "nails" }
+        var canBeEmpty: Bool { key != "outfit" }
+        var empty: String { key == "nails" ? "Her own" : "Nothing on" }
     }
     struct Room: Equatable {
         var open = false, bare = false
@@ -78,7 +79,7 @@ struct CallDrawer: View {
                 .pickerStyle(.segmented).bare()
             } footer: {
                 Text(!desk.face.why.isEmpty ? desk.face.why
-                     : desk.face.momo ? "Drag moves her, pinch zooms, two fingers turn her. Double tap puts her back."
+                     : desk.face.momo ? "Drag turns her, pinch zooms. Double tap puts her back."
                      : "Her pictures. Pinch to zoom.")
             }
 
@@ -264,19 +265,19 @@ struct Wardrobe: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(s.name).font(.headline).foregroundStyle(.white)
                 Spacer()
-                Text(room.why.isEmpty ? room.worn(s)?.name ?? "Nothing on" : room.why)
+                Text(room.why.isEmpty ? room.worn(s)?.name ?? s.empty : room.why)
                     .font(.subheadline).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
             }
             .padding(.horizontal, 20)
-            ScrollViewReader { to in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        if s.canBeEmpty { card(s, nil) }
-                        ForEach(s.items) { card(s, $0) }
+            HStack(spacing: 0) {
+                if s.canBeEmpty { card(s, nil).padding(.leading, 16) }
+                ScrollViewReader { to in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) { ForEach(s.items) { card(s, $0) } }
+                            .padding(.leading, s.canBeEmpty ? 10 : 16).padding(.trailing, 16)
                     }
-                    .padding(.horizontal, 16)
+                    .onChange(of: s.key, initial: true) { _, _ in if let on = room.worn(s) { to.scrollTo(s.key + "." + on.key, anchor: .center) } }
                 }
-                .onChange(of: s.key, initial: true) { _, _ in to.scrollTo(s.key + "." + (room.choice[s.key] ?? "none"), anchor: .center) }
             }
         }
         .padding(.vertical, 16)

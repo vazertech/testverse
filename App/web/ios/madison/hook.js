@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-  const ME = "momo3d", SRC = "/ios/madison/momo.js?v=93", $ = id => document.getElementById(id);
+  const ME = "momo3d", SRC = "/ios/madison/momo.js?v=95", $ = id => document.getElementById(id);
   let asked = false, why = "", tries = 0;
   const need = () => {
     if (asked) return; asked = true;
@@ -95,6 +95,7 @@
         read(b);
         return new Response(a, { status: r.status, statusText: r.statusText, headers: r.headers });
       }
+      if (r.ok && /\/api\/desk\/voice\/sessions\/[^/?]+\/hello/.test(url)) r.clone().json().then(t => { if (t?.url) K.emit({ type: "line", url: t.url, text: String(t.text || "") }); }).catch(() => {});
       if (r.ok && /\/api\/desk\/voice\/sessions\/[^/?]+\/transcribe/.test(url)) r.clone().json().then(t => { if (t && t.accepted === true && t.text) K.emit({ type: "heard", text: String(t.text) }); }).catch(() => {});
     } catch (_) {}
     return r;
@@ -102,7 +103,7 @@
 
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function () {
-    if (this instanceof HTMLAudioElement) K.playing = this;
+    if (this instanceof HTMLAudioElement && !/\/sfx-/.test(this.src)) K.playing = this;
     return play.apply(this, arguments);
   };
 
@@ -151,7 +152,7 @@
       const s = face.dataset.style;
       if (s !== ME && s !== "photo") return wear(K.get("kosmos.video.model") === "photo" || why ? "photo" : ME);
       document.documentElement.classList.toggle("kosmos-" + ME, s === ME);
-      if (s === ME) { need(); face.setAttribute("aria-label", "Momo, live. One finger moves her, two turn her."); }
+      if (s === ME) { need(); face.setAttribute("aria-label", "Momo, live. One finger turns her, two bring her closer."); }
       K.tell();
     };
     const css = document.createElement("style");

@@ -7,6 +7,7 @@ import { clamp, smooth, bell, NOD, MOVE, POSE, Feel } from "./feel.js";
 import { Talk } from "./talk.js";
 import { Stage } from "./stage.js";
 import { Closet } from "./closet.js";
+import { Lips } from "./lips.js";
 import { MomoFace } from "./momo/momo_face.js";
 import { applyMomoLook, addHook } from "./momo/momo_look.js";
 import { momoTone } from "./momo/momo_tone.js";
@@ -23,23 +24,23 @@ const V3 = THREE.Vector3;
 const SMILE = { mouthSmile: .55, cheekSquint: .32, momoSmileWide: .22, momoNasolabial: .12, eyeSquint: .10, mouthDimple: .08 };
 const FACE = {
   soft: { mouthSmile: .62, cheekSquint: .26, mouthDimple: .14, eyeSquint: .05 },
-  happy: { mouthSmile: 1.05, momoSmileWide: .62, cheekSquint: .75, eyeSquint: .26, mouthUpperUp: .42, mouthLowerDown: .12, momoNasolabial: .32, browInnerUp: .12, browOuterUp: .14, jaw: .03 },
-  love: { mouthSmile: .86, momoSmileWide: .26, cheekSquint: .5, eyeSquint: .2, browInnerUp: .34, momoNasolabial: .16 },
+  happy: { mouthSmile: 1.05, momoSmileWide: .62, cheekSquint: .75, eyeSquint: .38, mouthUpperUp: .42, mouthLowerDown: .12, momoNasolabial: .32, browInnerUp: .12, browOuterUp: .14, jaw: .03 },
+  love: { mouthSmile: .86, momoSmileWide: .26, cheekSquint: .5, eyeSquint: .28, browInnerUp: .34, momoNasolabial: .16 },
   shy: { mouthSmile: .74, cheekSquint: .38, mouthPress: .18, mouthRollLower: .12, browInnerUp: .26, eyeBlink: .10, down: 6, pitch: 3.5 },
   playful: { mouthSmileLeft: 1.05, mouthSmileRight: .66, momoSmileWideLeft: .4, cheekSquint: .46, eyeSquint: .18, browOuterUpLeft: .55, browInnerUp: .06, mouthDimple: .16 },
   excited: { mouthSmile: 1, momoSmileWide: .5, cheekSquint: .5, eyeWide: .30, mouthUpperUp: .30, browInnerUp: .42, browOuterUp: .45, momoNasolabial: .26, jaw: .08 },
-  surprised: { eyeWide: .62, browInnerUp: .70, browOuterUp: .68, mouthFunnel: .14, jaw: .13, pitch: -1.5 },
+  surprised: { eyeWide: .66, browInnerUp: .86, browOuterUp: .95, mouthFunnel: .14, jaw: .13, pitch: -1.5 },
   tired: { eyeBlink: .34, browInnerUp: .16, mouthFrown: .08, mouthShrugLower: .08, down: 3, pitch: 2.5 },
   worried: { browInnerUp: 1, browDown: .16, eyeWide: .14, mouthStretch: .28, mouthPress: .26, mouthFrown: .20 },
   sad: { browInnerUp: 1.2, browDown: .12, eyeBlink: .18, mouthFrown: .50, mouthShrugLower: .40, mouthPress: .10, down: 6, pitch: 4 },
   hurt: { browInnerUp: 1, browDown: .24, eyeSquint: .20, eyeBlink: .14, mouthFrown: .42, mouthShrugLower: .42, mouthPress: .20, mouthStretch: .14, down: 5, pitch: 3.5 },
   crying: { browInnerUp: 1, browDown: .34, eyeSquint: .42, eyeBlink: .24, cheekSquint: .20, mouthFrown: .60, mouthShrugLower: .55, mouthStretch: .30, noseSneer: .16, down: 7, pitch: 5 },
   pouty: { mouthPucker: .52, mouthShrugLower: .55, mouthFrown: .14, browInnerUp: .36, browDown: .16, down: 2 },
-  annoyed: { browDown: .95, eyeSquint: .36, mouthPress: .45, mouthFrown: .26, noseSneer: .14 },
+  annoyed: { browDown: 1.2, eyeSquint: .36, mouthPress: .45, mouthFrown: .26, noseSneer: .14 },
   angry: { browDown: 1.3, eyeSquint: .46, noseSneer: .38, mouthPress: .55, mouthFrown: .40, pitch: 2 },
 };
 const ACCENT = {
-  grin: [{ mouthSmile: .40, momoSmileWide: .30, cheekSquint: .30, mouthUpperUp: .22, momoNasolabial: .12 }, .25, .8],
+  grin: [{ mouthSmile: .42, momoSmileWide: .46, cheekSquint: .34, eyeSquint: .12, mouthUpperUp: .30, momoNasolabial: .12 }, .25, .8],
   smile: [SMILE, .5, .8],
   giggle: [{ mouthSmile: .35, momoSmileWide: .2, cheekSquint: .40, eyeSquint: .24, jaw: .06 }, .12, .5],
   laugh: [{ mouthSmile: .40, momoSmileWide: .35, cheekSquint: .50, eyeSquint: .34, mouthUpperUp: .25, jaw: .16 }, .10, .6],
@@ -50,8 +51,31 @@ const ACCENT = {
   eyeroll: [{ browOuterUp: .25, eyeBlink: .12, mouthPress: .15, up: 12 }, .2, .3],
   sniffle: [{ noseSneer: .35, mouthUpperUp: .10, mouthShrugLower: .15 }, .08, .25],
 };
+Object.assign(ACCENT, {
+  brows: [{ browInnerUp: .34, browOuterUp: .50, eyeWide: .18, mouthSmile: .10 }, .18, .5],
+  onebrow: [{ browOuterUpLeft: .72, browInnerUp: .10, browDownRight: .22, mouthSmileLeft: .22, mouthDimpleLeft: .18 }, .22, .5],
+  scrunch: [{ noseSneer: .40, cheekSquint: .42, eyeSquint: .22, mouthSmile: .26, momoNasolabial: .12 }, .16, .4],
+  melt: [{ browInnerUp: .46, eyeBlink: .20, mouthSmile: .24, cheekSquint: .16, down: 1 }, .5, .9],
+  bite: [{ mouthRollLower: .42, mouthSmile: .22, cheekSquint: .20, browInnerUp: .20 }, .3, .5],
+  puff: [{ cheekPuff: .30, mouthPucker: .30, mouthShrugLower: .34, browDown: .24, mouthFrown: .10 }, .25, .5],
+  press: [{ mouthPress: .40, mouthRollLower: .16, browInnerUp: .34, mouthFrown: .12 }, .3, .6],
+});
+const VARY = {
+  soft: [{ browInnerUp: .20, browOuterUp: .16, mouthSmile: .16, tilt: 2.5 }, { cheekSquint: .30, eyeSquint: .14, mouthSmile: .26, momoSmileWide: .10 }, { browOuterUpLeft: .34, mouthSmileLeft: .22, mouthDimpleLeft: .16, turn: 3, tilt: -1.5 }, { eyeWide: .14, browOuterUp: .20, mouthSmile: .12, pitch: -1.5 }],
+  happy: [{ eyeSquint: .12, cheekSquint: .16, noseSneer: .12, tilt: 3 }, { browInnerUp: .26, browOuterUp: .34, eyeWide: .14, pitch: -2 }, { mouthUpperUp: -.34, momoSmileWide: -.42, browInnerUp: .12, tilt: -3, pitch: 1.5 }, { browOuterUpRight: .36, turn: -3, tilt: 1.5 }],
+  love: [{ eyeBlink: .13, browInnerUp: .20, mouthSmile: .08, tilt: -4 }, { cheekSquint: .24, eyeSquint: .10, momoSmileWide: .16, tilt: 2 }, { browInnerUp: .34, mouthRollLower: .12, down: 2, pitch: 2 }],
+  playful: [{ noseSneer: .30, cheekSquint: .24, eyeSquint: .14, tilt: 4 }, { browOuterUpRight: .52, browOuterUpLeft: -.40, mouthSmileRight: .36, mouthSmileLeft: -.34, turn: -4 }, { browInnerUp: .28, browOuterUp: .34, eyeWide: .18, pitch: -2 }, { browDown: .30, eyeSquint: .16, mouthDimple: .12, pitch: 5, up: 4 }],
+  excited: [{ eyeWide: .22, browOuterUp: .20, pitch: -2.5 }, { eyeSquint: .24, cheekSquint: .30, noseSneer: .14, browOuterUp: -.22, eyeWide: -.28, tilt: 3 }],
+  surprised: [{ mouthSmile: .44, cheekSquint: .18 }, { browDown: .30, eyeSquint: .26, eyeWide: -.50, browInnerUp: -.40, browOuterUpRight: -.50, tilt: 4, turn: -3 }, {}],
+  shy: [{ browInnerUp: .16, turn: 5, tilt: -2 }, { mouthRollLower: .16, cheekSquint: .16, turn: -5, tilt: 2 }],
+  worried: [{ eyeSquint: .14, tilt: 3.5 }, { mouthPress: .12, browDown: .10, pitch: 1.5 }, { eyeWide: .14, browOuterUp: .14, pitch: -1.5 }],
+  sad: [{}, { mouthRollLower: .14, turn: 3 }, { mouthSmile: .16, browInnerUp: .10, tilt: -3 }], hurt: [{}, { turn: 5, mouthRollLower: .12 }], tired: [{}, { mouthSmile: .20, tilt: 3 }],
+  pouty: [{ mouthPucker: -.30, mouthFrown: .22, eyeSquint: .24, turn: -6 }, { noseSneer: .14, browInnerUp: .16, tilt: 3 }, {}],
+  annoyed: [{ browOuterUpLeft: .44, browDownLeft: -.50, tilt: -3.5, turn: 2 }, { eyeBlink: .14, pitch: -2 }, {}], angry: [{}, { eyeWide: .18, pitch: 2 }],
+};
 const MOUTH = /^mouth(Frown|Shrug|Press|Stretch|Pucker|Roll|Upper|Funnel)/;
-const MAX = { jawOpen: .42, eyeSquint: .6, noseSneer: .4, mouthUpperUp: .5, eyeWide: .7 };
+const TIP = [-.10, -.22, -.30, -.30];
+const MAX = { jawOpen: .42, eyeSquint: .6, noseSneer: .4, mouthUpperUp: .58, eyeWide: .75, browInnerUp: 1.25, browOuterUp: 1.3, browDown: 1.35, mouthSmile: 1.12, momoSmileWide: 1.1 };
 
 const LOOKS = {
   studio: { name: "Soft studio", bg: ["#7d766f", "#4d4742"], tint: [1, 1, 1], exp: 1 },
@@ -83,12 +107,12 @@ const astc = parser => ({
 
 class Momo {
   constructor() {
-    this.hidden = true; this.ready = false; this.stage = new Stage(K); this.talk = new Talk();
+    this.hidden = true; this.ready = false; this.stage = new Stage(K); this.talk = new Talk(); this.lips = new Lips(K);
     this.voice = { v: 0, round: 0, hum: false, at: 0 }; this.lip = { j: 0, r: 0, h: 0, w: 0, peak: 0, want: 0 };
     this.feel = new Feel(); this.look = K.get("kosmos.momo.look") || "studio"; this.bright = parseFloat(K.get("kosmos.momo.bright") || "1") || 1;
     this.touchKick = null; this.last = 0; this.raf = 0; this.step = 0; this.q = { level: 0, sum: 0, n: 0, was: 0, done: false };
-    this.loop = this.loop.bind(this);
-    K.on(ev => { if (ev.type === "heard") this.talk.note = ev.text; else this.feel.event(ev); });
+    this.tq = new THREE.Quaternion(); this.tx = new V3(1, 0, 0); this.loop = this.loop.bind(this);
+    K.on(ev => { if (ev.type === "heard") this.talk.note = ev.text; else if (ev.type === "line") this.lips.event({ ...ev, type: "audio" }); else { this.lips.event(ev); this.feel.event(ev); } });
     this.stage.bind({ on: e => this.here(e), top: () => this.box?.top || 1.7, tap: (x, y, long) => this.tap(x, y, long), twice: () => { if (this.stage.room) this.closet?.go(this.closet.tab); else this.stage.reset(); }, down: () => { try { K.touch?.onTouchStart?.(); } catch (_) {} } });
     document.addEventListener("visibilitychange", () => { if (!document.hidden && !this.hidden) this.start(); });
     this.mood();
@@ -96,7 +120,7 @@ class Momo {
   }
   async mood() { try { const r = await fetch("/api/mood", { cache: "no-store" }); if (r.ok) this.feel.setMood(await r.json()); } catch (_) {} }
 
-  speak(v, round = 0, hum = false) { this.voice = { v: +v || 0, round: +round || 0, hum: !!hum, at: performance.now() }; }
+  speak(v, round = 0, hum = false) { this.voice = { v: +v || 0, round: +round || 0, hum: !!hum, at: performance.now() }; this.lips.meter(+v || 0); }
   set(name) { this.feel.cue(String(name || ""), performance.now()); }
   blink() { this.moves?._blink(); }
   touch(kind, side = "left") {
@@ -275,6 +299,7 @@ class Momo {
     const mv = this.moves = new MomoMoves(root, cfg.moves, { face, contact, seed: (Math.random() * 1e9) | 0 });
     mv.mood = "none"; this.box = { top: 0, low: 0 };
     root.updateMatrixWorld(true);
+    this.tongue = ["tongue02", "tongue03", "tongue04", "tongue05"].map(n => root.getObjectByName(n)).filter(Boolean).map(b => [b, b.quaternion.clone()]);
     const head = root.getObjectByName("head"); this.headBone = head; this.box.top = head.getWorldPosition(new V3()).y + .2;
     this.feet(); this.applyLook(); this.size(); this.frameNow(1, true);
     this.closet = new Closet(this, K);
@@ -285,6 +310,7 @@ class Momo {
     if (gone()) return;
     this.draw(1 / 60);
     root.traverse(o => { for (const l of Object.values(o.geometry?.morphAttributes || {})) for (const a of l) if (a.isBufferAttribute) a.array = new a.array.constructor(0); });
+    this.lips.start(n => this.fetched(n));
     this.ready = true; this.note.hidden = true; document.getElementById("face").style.background = "";
     K.tell?.();
   }
@@ -358,13 +384,21 @@ class Momo {
   }
 
   pose(dt, now) {
-    const F = this.feel, M = this.moves; F.tick(dt, now, K.playing);
+    const F = this.feel, M = this.moves; F.tick(dt, now, K.playing, this.lips);
     const T = this.talk, quiet = document.body.classList.contains("quiet"), room = !!this.stage.room;
-    T.tick(now, dt, { F, M, audio: K.playing, state: document.getElementById("face")?.dataset.state, quiet: quiet || room }); if (room) { M.auto = false; this.closet?.tick(now); }
-    const w = {}, X = { jaw: 0, down: 0, up: 0, pitch: 0 }, head = [0, 0, 0]; let chest = 0;
+    T.tick(now, dt, { F, M, audio: K.playing, state: document.getElementById("face")?.dataset.state, quiet: quiet || room, lips: this.lips }); if (room) { M.auto = false; this.closet?.tick(now); }
+    const w = {}, X = { jaw: 0, down: 0, up: 0, pitch: 0, turn: 0, tilt: 0 }, head = [0, 0, 0]; let chest = 0;
     const add = (keys, k) => { if (k) for (const n in keys) if (n in X) X[n] += keys[n] * k; else w[n] = (w[n] || 0) + keys[n] * k; };
-    const s = F.x, own = M.busy && M.em.e.face.length ? .35 : 1, up = x => Math.min(1, .35 + x);
-    add(FACE[F.e], F.w * up(s) * own); if (F.from !== F.e) add(FACE[F.from], (1 - F.w) * up(s) * own);
+    const s = F.x, own = M.busy && M.em.e.face.length ? .5 : 1, up = x => Math.min(1.05, .42 + x * .9), burst = 1 + .18 * bell(clamp((now - F.tc - 250) / 1300, 0, 1), .25, .65);
+    const C = K.playing && !K.playing.paused ? this.lips.read(K.playing) : null, en = this.en = (this.en || 0) + ((C ? clamp(C.loud[Math.min(C.T - 1, Math.max(0, Math.round((K.playing.currentTime || 0) * 100)))] * 9, 0, 1) : .55) - (this.en || 0)) * (1 - Math.exp(-dt / .28));
+    add(FACE[F.e], F.w * up(s) * own * burst * (.86 + .26 * en));
+    const speaks = !!K.playing && !K.playing.paused && !K.playing.ended, V = this.vary || (this.vary = { e: "", i: -1, n: -1, t: 0, on: [] }), list = VARY[F.e] || [];
+    if (F.e !== V.e || (speaks && F.seg?.tr && F.seg.i !== V.i && now - V.t > 1100) || now - V.t > (speaks ? 4600 : 7500)) {
+      const c = list.map((_, i) => i).filter(i => F.e !== V.e || i !== V.n); V.n = c.length ? c[Math.floor(Math.random() * c.length)] : -1; V.e = F.e; V.i = F.seg?.i ?? -1; V.t = now; if (V.n >= 0 && !V.on.some(v => v.k === list[V.n])) V.on.push({ k: list[V.n], w: 0 });
+    }
+    for (const v of V.on) { v.w += ((v.k === list[V.n] ? 1 : 0) - v.w) * (1 - Math.exp(-dt / .24)); add(v.k, v.w * up(s) * own * (quiet ? .5 : 1)); } V.on = V.on.filter(v => v.w > .004 || v.k === list[V.n]);
+    const n1 = (a, b) => Math.sin(now * a + b) * .6 + Math.sin(now * a * 2.3 + b * 3) * .4, live = speaks ? 1 : .55;
+    add({ browInnerUp: .07 * n1(.0011, 1), browOuterUpLeft: .08 * n1(.0009, 2), browOuterUpRight: .08 * n1(.00083, 5), mouthSmileLeft: .06 * n1(.0007, 3), mouthSmileRight: .06 * n1(.00076, 7), cheekSquint: .05 * n1(.0006, 4) }, live);
     const nod = F.w * (NOD[F.e] ?? 1) + (1 - F.w) * (NOD[F.from] ?? 1), posture = (e, k) => { const p = POSE[e]; if (p) { head[1] += p[0] * k; head[2] += p[1] * k; } };
     posture(F.e, F.w * s * 1.6); if (F.from !== F.e) posture(F.from, (1 - F.w) * s * 1.6);
     for (const g of F.acc) {
@@ -377,25 +411,35 @@ class Momo {
     const jt = clamp((v - .05) * .5, 0, .30), rt = talking ? smooth((this.voice.round - .5) / .45) * .85 : 0, to = (a, b, tau) => a + (b - a) * (1 - Math.exp(-dt / tau));
     if (v > L.peak + .06) { if (!L.rise) { L.rise = true; L.want = Math.random() * 2 - 1; } L.peak = v; } else if (v < L.peak - .08) { L.rise = false; L.peak = v; }
     L.j = to(L.j, jt, jt > L.j ? .035 : .06); L.r = to(L.r, rt, .07); L.h = to(L.h, talking && this.voice.hum ? 1 : 0, .04); L.w = to(L.w, talking ? L.want : 0, .07);
-    const j = L.j, r = L.r, open = clamp(j / .3, 0, 1), on = clamp(j / .05, 0, 1), hum = L.h, wide = Math.max(0, L.w) * (1 - r), slim = Math.max(0, -L.w);
-    for (const k in w) if (MOUTH.test(k)) w[k] *= 1 - .7 * clamp(j / .14, 0, 1); else if (/^mouth(Smile|Dimple)|^momoSmile/.test(k)) w[k] *= 1 - .38 * open;
-    X.jaw *= 1 - on;
+    const Q = this.lips.at(K.playing, now, dt), qm = Q ? Q.on : 0, say = Q ? Q.on * Q.talk : 0, ql = 1 - qm, shut = Q ? Q.shut * qm : 0, tuck = Q ? Q.tuck * qm : 0;
+    const j = L.j * ql, r = L.r, open = clamp((j + (Q ? Q.jaw * qm : 0)) / .3, 0, 1), on = clamp(j / .05, 0, 1), hum = L.h * ql, wide = Math.max(0, L.w) * (1 - r), slim = Math.max(0, -L.w);
+    const beat = clamp((j + (Q ? Q.beat * qm : 0)) / .3, 0, 1);
+    const part = 1 - Math.max(shut, tuck * .7), ring = Q ? clamp((Q.puc + Q.fun) * 1.3, 0, 1) * qm : 0;
+    for (const k in w) if (MOUTH.test(k)) w[k] *= (1 - .7 * clamp(j / .14, 0, 1)) * (1 - .85 * say) * part; else if (/^mouth(Smile|Dimple)|^momoSmile/.test(k)) w[k] *= (1 - .38 * open) * (1 - .25 * say) * (1 - .55 * ring) * (/Wide/.test(k) ? part : 1);
+    X.jaw *= (1 - on) * (1 - say);
+    if (Q) {
+      const J = Q.jaw * qm * (1 - .3 * tuck) + X.jaw; X.jaw = 0; w.mouthLowerDown = (w.mouthLowerDown || 0) * (1 - say);
+      add({ jawOpen: J, mouthClose: J * Math.max(shut, .75 * tuck), mouthLowerDown: Q.low * qm * part * (1 - tuck), mouthUpperUp: Q.up * qm * part + .24 * tuck, mouthStretch: Q.wide * .8 * qm * (1 - .6 * shut), mouthFunnel: Q.fun * qm * part, mouthPucker: Q.puc * qm * (1 - .35 * shut),
+        mouthPress: .20 * shut, mouthRollLower: .09 * shut + .50 * tuck, mouthRollUpper: .07 * shut, tongueOut: Q.out * .36 * qm }, 1);
+    }
+    const tip = Q ? Q.tip * qm : 0; if (tip > 0 || this.tipped) { this.tipped = tip > 0; for (const [i, [b, q]] of this.tongue.entries()) b.quaternion.copy(q).multiply(this.tq.setFromAxisAngle(this.tx, TIP[i] * tip)); }
     add({ jawOpen: j * (1 - .35 * r) * (1 - hum) + X.jaw, mouthLowerDown: (.03 + .10 * open) * on * (1 - .7 * r), mouthUpperUp: (.06 + .16 * open) * on * (1 - .7 * r), mouthStretch: .26 * wide * on,
       mouthFunnel: (.46 * r + .10 * slim) * on, mouthPucker: (.50 * r + .12 * slim) * on, mouthPress: .4 * hum, mouthRollLower: .22 * hum, mouthClose: 0 }, 1);
-    const ts = now / 1000; head[0] += -2.2 * j * nod * 2 + (talking ? 1.1 * Math.sin(ts * 2.1) * open * nod : 0); head[1] += 1.6 * Math.sin(ts * 1.3) * open; head[2] += 1.1 * Math.sin(ts * .9 + 1) * open;
+    const ts = now / 1000; head[0] += -2.2 * (j + (Q ? Q.beat * qm : 0)) * nod * 2 + (talking ? 1.1 * Math.sin(ts * 2.1) * beat * nod : 0); head[1] += 1.6 * Math.sin(ts * 1.3) * beat; head[2] += 1.1 * Math.sin(ts * .9 + 1) * beat;
     if (talking) w.browInnerUp = (w.browInnerUp || 0) + .16 * clamp((v - .5) * 2, 0, 1);
     add(T.face, 1); for (let i = 0; i < 3; i++) head[i] += T.head[i];
-    if (T.state === "listening") add({ browInnerUp: .10, browOuterUp: .08, mouthSmile: .10 }, clamp((now - T.since) / 700, 0, 1));
+    if (T.state === "listening") add({ browInnerUp: .16, browOuterUp: .16, mouthSmile: .14, eyeWide: .06 }, clamp((now - T.since) / 700, 0, 1));
     if (this.lids) { const u = (now - this.lids.t0) / this.lids.dur; if (u > 1) this.lids = null; else add({ eyeBlink: this.lids.k, cheekSquint: .3 * this.lids.k }, bell(u, .22, .4)); }
     if (this.touchKick) { const C = this.touchKick, u = (now - C.t0) / 900; if (u > 1) this.touchKick = null; else { const k = bell(u, .2, .5) * C.k; head[2] += 6 * C.side * k; head[1] += 3 * C.side * k; head[0] -= 5 * C.up * k; } }
-    head[0] += X.pitch;
-    this.H = (this.H || [0, 0, 0]).map((a, i) => to(a, head[i], .09));
+    head[0] += X.pitch; head[1] += X.turn; head[2] += X.tilt;
+    this.H = (this.H || [0, 0, 0]).map((a, i) => to(a, head[i], .075)); this.P = to(this.P || 0, T.push || 0, .12);
     const out = {};
-    for (const n in w) for (const k of this.keys(n)) out[k] = Math.max(0, Math.min(MAX[n] ?? 1, (out[k] || 0) + w[n]));
+    for (const n in w) for (const k of this.keys(n)) out[k] = (out[k] || 0) + w[n];
+    for (const k in out) { const m = MAX[k.replace(/(Left|Right)$/, "")] ?? 1, v = out[k] / m; out[k] = m * Math.max(0, v < .86 ? v : 1 - .14 * Math.exp(-(v - .86) / .3)); }
     const e = this.eye || (this.eye = new V3()), G = this.glance && now < this.glance.until ? this.glance : T.gaze ? { x: T.gaze[0], y: T.gaze[1] } : null;
-    M.extraFace = out; M.talk = clamp(j / .08, 0, 1) * .8; M.shoes = this.wr.shoePose || {}; M.eye = this.cam.getWorldPosition(e); M.look = [G ? G.x : 0, (G ? G.y : 0) - X.down + X.up];
+    M.extraFace = out; M.talk = Math.max(clamp(j / .08, 0, 1) * .8, say * .95); M.shoes = this.wr.shoePose || {}; M.eye = this.cam.getWorldPosition(e); M.look = [G ? G.x : 0, (G ? G.y : 0) - X.down + X.up];
     M.energy = (.85 + .4 * A.EMOTIONS[F.e][1]) * (quiet ? .6 : 1);
-    M.extraTurn = { neck1: this.H.map(x => x * .25), neck2: this.H.map(x => x * .25), head: this.H.map(x => x * .5), spine4: [-.5 * chest + T.lean * .6, 0, 0], spine3: [T.lean * .4, 0, 0] };
+    M.extraTurn = { neck1: this.H.map(x => x * .25), neck2: this.H.map(x => x * .25), head: this.H.map(x => x * .5), spine4: [-.5 * chest + T.lean * .6 + 1.5 * this.P, this.H[1] * .12, this.H[2] * .14], spine3: [T.lean * .4 + .8 * this.P, this.H[1] * .08, 0] };
     M.update(dt);
     const b = F.body; this.blush.value.set(clamp(b.blush * .75 + b.flush * .4 + (F.e === "shy" || F.e === "love" ? .12 * s : 0), 0, .8), clamp(b.redness * .5, 0, .5));
     this.holder.updateMatrixWorld(true); this.springs.update(dt); this.nodes.update(dt); this.face.update();

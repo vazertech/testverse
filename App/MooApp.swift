@@ -1,3 +1,4 @@
+import AVFoundation
 import Network
 import SwiftUI
 import UserNotifications
@@ -822,6 +823,12 @@ final class DeskPage: ObservableObject {
         web?.evaluateJavaScript("window.KosmosCall?.set(...\(s))", completionHandler: nil)
     }
 
+    func lag() {
+        let s = AVAudioSession.sharedInstance(), air = s.currentRoute.outputs.contains { [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .airPlay, .carAudio].contains($0.portType) }
+        let late = min(0.4, max(s.outputLatency, air ? 0.15 : 0.01))
+        web?.evaluateJavaScript("if (window.KosmosFace) KosmosFace.outLag = \(late)", completionHandler: nil)
+    }
+
     func take(pictures d: [String: String]) {
         Task.detached(priority: .userInitiated) {
             let got = d.compactMapValues { Data(base64Encoded: $0).flatMap { UIImage(data: $0) } }
@@ -1047,6 +1054,7 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         if let v = d["deskDrive"] as? NSNumber { DeskPage.shared.drive = v.boolValue }
         if let v = d["deskPrefs"] as? NSNumber { DeskPage.shared.prefsOpen = v.boolValue }
         if let f = d["momo"] as? [String: Any] { DeskPage.shared.face = CallFace(f) }
+        if d["lag"] != nil { DeskPage.shared.lag() }
         if let p = d["thumbs"] as? [String: String] { DeskPage.shared.take(pictures: p) }
         if d["tabs"] != nil || d["call"] != nil || d["me"] != nil { TabState.shared.take(d) }
         if let p = d["pulse"] as? [String: Any] { PulseStore.shared.handle(p) }

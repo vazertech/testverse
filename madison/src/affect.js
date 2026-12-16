@@ -215,7 +215,7 @@ function runBody(body, sent, dur, dt = 0.1) {
 }
 
 export function plan(parsed, { prev = null, now = null, base = ["soft", 0.35], residue = false, fallbackMood = null,
-  durs = null } = {}) {
+  durs = null, step = STEP_S } = {}) {
   now = now === null ? Date.now() / 1000 : Number(now);
   const st = prev ? decay(prev, now, base) : fresh(base);
   const start = JSON.parse(JSON.stringify(st));
@@ -237,6 +237,7 @@ export function plan(parsed, { prev = null, now = null, base = ["soft", 0.35], r
     if (emo) {
       target = emo;
       want = { crying: 0.8, angry: 0.75 }[emo] ?? (how === "tag" ? 0.65 : 0.45);
+      if (s.want) want = s.want;
       if (emo === cur) want = Math.min(1, Math.max(want, x + 0.1));
     } else if ((gestures.length && PULL[gestures[0]]) || cues.includes("blush")) {
       target = gestures.length ? PULL[gestures[0]] : "shy";
@@ -248,8 +249,8 @@ export function plan(parsed, { prev = null, now = null, base = ["soft", 0.35], r
     if (residue && EMOTIONS[target][0] > 0.3) want = Math.min(want, 0.5);
     const dur = Number(durs && i < durs.length ? durs[i] : estimate(s.text));
     const path = route(cur, target).slice(1);
-    const steps = (path.length ? path : [cur]).slice(0, Math.max(1, Math.floor(dur / STEP_S)));
-    const beats = steps.map((e, k) => ({ at: r3(k / steps.length), emotion: e,
+    const steps = (path.length ? path : [cur]).slice(0, Math.max(1, Math.floor(dur / step)));
+    const beats = steps.map((e, k) => ({ at: r3(step < STEP_S ? Math.min(k / steps.length, k * .85 / dur) : k / steps.length), emotion: e,
       intensity: r3(e === target ? want : Math.max(0.45, Math.min(want, x))) }));
     cur = beats[beats.length - 1].emotion; x = beats[beats.length - 1].intensity;
     const fam = EMOTIONS[beats[0].emotion][2];

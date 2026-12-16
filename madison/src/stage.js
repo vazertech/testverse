@@ -8,7 +8,8 @@ export class Stage {
   read() {
     let v = {}; try { v = JSON.parse(this.K.get("kosmos.momo.view") || "{}") || {}; } catch (_) {}
     const n = (x, a, b, d = 0) => (Number.isFinite(x) ? clamp(x, a, b) : d);
-    return { m: VIEWS[v.m] ? v.m : "waist", z: n(v.z, .4, 6, 1), x: n(v.x, -1, 1), y: n(v.y, -1.2, 1.2), t: n(v.t, -Math.PI, Math.PI) };
+    const z = n(v.z, .4, 6, 1), k = Math.max(0, 1 - 1 / z);
+    return { m: VIEWS[v.m] ? v.m : "waist", z, x: n(v.x, -.3 * k, .3 * k), y: n(v.y, -1.2 * k, 1.2 * k), t: n(v.t, -Math.PI, Math.PI) };
   }
   keep() { clearTimeout(this.saving); this.saving = setTimeout(() => { if (!this.room) this.K.set("kosmos.momo.view", JSON.stringify({ ...this.v, t: wrapPi(this.v.t) })); this.K.tell?.(); }, 400); }
   pick(m) { if (!VIEWS[m]) return; this.spin = 0; this.v = { m, z: 1, x: 0, y: 0, t: TAU * Math.round(this.v.t / TAU) }; this.keep(); }
@@ -41,6 +42,7 @@ export class Stage {
     const v = this.v, asp = this.now?.asp || .46, [V0, cy0] = this.base(top, asp);
     v.z = clamp(v.z, V0 / 2.9, V0 / .24); const V = V0 / v.z, w = Math.max(.12, .30 - V * asp * .12);
     v.x = clamp(v.x, -w, w); v.y = clamp(cy0 + v.y, Math.min(.35, cy0), Math.max(top - .03, cy0)) - cy0;
+    if (!this.room) { const k = Math.max(0, V0 - V) / 2; v.x = clamp(v.x, -k * asp, k * asp); v.y = clamp(v.y, -k, k); }
   }
 
   bind({ on, top, tap, twice, down }) {
@@ -60,13 +62,12 @@ export class Stage {
       if (P.size === 1) {
         const o = this.one; if (!o || o.id !== e.pointerId) return;
         if (!o.moved) { if (Math.hypot(p.x - o.x, p.y - o.y) < 9) return; o.moved = true; return; }
-        if (this.room) {
-          const t = performance.now(), dt = Math.max(4, t - o.t); o.t = t; v.t -= dx * .0105; o.vx += (-dx * .0105 / dt * 1000 - o.vx) * .4; v.y += dy * m; this.hold(H);
-        } else { v.x -= dx * m; v.y += dy * m; this.hold(H); }
+        const t = performance.now(), dt = Math.max(4, t - o.t); o.t = t; v.t -= dx * .0105; o.vx += (-dx * .0105 / dt * 1000 - o.vx) * .4;
+        if (this.room) { v.y += dy * m; this.hold(H); }
         return;
       }
       const g = this.g, n = two(); if (!g) return;
-      const z0 = v.z, turn = wrapPi(n.a - g.a), r = n.d / g.d, mx = n.x - g.x, my = n.y - g.y; g.turn += turn; g.slide += mx; g.grow = (g.grow || 1) * r;
+      const z0 = v.z, call = !this.room, turn = call ? 0 : wrapPi(n.a - g.a), r = n.d / g.d, mx = call ? 0 : n.x - g.x, my = call ? 0 : n.y - g.y; g.turn += turn; g.slide += mx; g.grow = (g.grow || 1) * r;
       if (!g.mode && (Math.abs(g.turn) > .14 || Math.abs(g.slide) > 26)) g.mode = Math.abs(Math.log(g.grow)) > .16 ? "zoom" : "turn";
       else if (!g.mode && Math.abs(Math.log(g.grow)) > .10) g.mode = "zoom";
       v.z *= r; this.hold(H); const V1 = m * innerHeight, V2 = V1 * z0 / v.z, k = (V1 - V2) / innerHeight;
@@ -82,7 +83,7 @@ export class Stage {
           const t = e.timeStamp || performance.now(), l = this.last, gap = this.room ? 300 : 320; this.last = { t, x: e.clientX, y: e.clientY };
           if (l && t - l.t < gap && Math.hypot(l.x - e.clientX, l.y - e.clientY) < 40) { this.last = null; clearTimeout(this.wait); twice(); }
           else { clearTimeout(this.wait); const x = e.clientX, y = e.clientY, long = t - o.at > 600; this.wait = setTimeout(() => tap(x, y, long), gap + 10); }
-        } else if (o && this.room && Math.abs(o.vx) > .6 && performance.now() - o.t < 60) this.spin = clamp(o.vx, -9, 9);
+        } else if (o && Math.abs(o.vx) > .6 && performance.now() - o.t < 60) this.spin = clamp(o.vx, -9, 9);
         this.one = this.g = null; this.keep();
       } else { this.g = null; const [id, q] = [...P.entries()][0]; this.one = { id, x: q.x, y: q.y, at: 0, moved: true, vx: 0, t: performance.now() }; }
     };
