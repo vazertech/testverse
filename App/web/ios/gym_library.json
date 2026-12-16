@@ -4991,5 +4991,333 @@
 "Note: Keep your back straight as you perform this exercise."
 ],
 "tips": []
+},
+{
+"id": "k01",
+"title": "Dumbbell Shoulder Press",
+"muscle": "shoulders",
+"also": [
+"triceps"
+],
+"equip": "dumbbell",
+"kind": "compound",
+"pic": "0038",
+"steps": [
+"Sit on a bench with the back upright, a dumbbell in each hand at shoulder height, palms forward.",
+"Brace your stomach and keep your back on the pad.",
+"Press both dumbbells up until your arms are straight, without knocking them together.",
+"Lower them slowly to ear height and repeat."
+],
+"tips": [
+"Elbows a little in front of you, not straight out to the sides.",
+"Standing works too, with less weight."
+]
+},
+{
+"id": "k02",
+"title": "Arnold Press",
+"muscle": "shoulders",
+"also": [
+"triceps"
+],
+"equip": "dumbbell",
+"kind": "compound",
+"pic": "0038",
+"steps": [
+"Sit upright with a dumbbell in each hand in front of your shoulders, palms facing you.",
+"Press up and turn your palms forward as the weights rise.",
+"Finish with your arms straight and palms forward.",
+"Turn them back the same way as you lower."
+],
+"tips": [
+"Take less weight than on a normal shoulder press.",
+"Slow on the way down."
+]
+},
+{
+"id": "k03",
+"title": "Overhead Press: Barbell (Standing)",
+"muscle": "shoulders",
+"also": [
+"triceps",
+"abs"
+],
+"equip": "barbell",
+"kind": "compound",
+"pic": "0004",
+"steps": [
+"Stand with the bar on your upper chest, hands just wider than your shoulders.",
+"Squeeze your glutes and brace your stomach.",
+"Press the bar straight up, moving your head back a little to let it pass.",
+"Lock out over the middle of your feet, then lower to the upper chest."
+],
+"tips": [
+"Don't lean back to get the last reps."
+]
+},
+{
+"id": "k04",
+"title": "Shoulder Press: Machine",
+"muscle": "shoulders",
+"also": [
+"triceps"
+],
+"equip": "machine",
+"kind": "compound",
+"pic": "0004",
+"steps": [
+"Set the seat so the handles are at shoulder height.",
+"Sit with your back flat on the pad.",
+"Press up until your arms are nearly straight.",
+"Lower until the handles are back at your shoulders."
+],
+"tips": [
+"Good when no bench or bar is free."
+]
+},
+{
+"id": "k05",
+"title": "Face Pull: Cable",
+"muscle": "shoulders",
+"also": [
+"traps"
+],
+"equip": "cable",
+"kind": "isolation",
+"pic": "0035",
+"steps": [
+"Set a rope at face height and take a step back.",
+"Pull the rope towards your face, elbows high and wide.",
+"Finish with your hands beside your ears and squeeze your upper back.",
+"Let it go back slowly."
+],
+"tips": [
+"Light weight, 12 to 20 reps.",
+"Good for the rear shoulders and posture."
+]
+},
+{
+"id": "k06",
+"title": "Reverse Fly: Machine",
+"muscle": "shoulders",
+"also": [
+"traps"
+],
+"equip": "machine",
+"kind": "isolation",
+"pic": "0035",
+"steps": [
+"Sit facing the pad, handles at shoulder height.",
+"With a slight bend in the elbows, open your arms out and back.",
+"Stop when your arms are in line with your shoulders.",
+"Return slowly without letting the weights touch."
+],
+"tips": [
+"Think of moving your elbows, not your hands."
+]
+},
+{
+"id": "k07",
+"title": "Chest Fly: Machine (Pec Deck)",
+"muscle": "chest",
+"also": [
+"shoulders"
+],
+"equip": "machine",
+"kind": "isolation",
+"pic": "0057",
+"steps": [
+"Set the seat so the handles are at chest height.",
+"Sit with your back flat on the pad, elbows slightly bent.",
+"Bring the handles together in front of your chest and squeeze.",
+"Open slowly until you feel a stretch in the chest."
+],
+"tips": [
+"Don't let the weights drop at the end."
+]
+},
+{
+"id": "k08",
+"title": "Chest Press: Machine (Seated)",
+"muscle": "chest",
+"also": [
+"triceps",
+"shoulders"
+],
+"equip": "machine",
+"kind": "compound",
+"pic": "0066",
+"steps": [
+"Set the seat so the handles are level with the middle of your chest.",
+"Keep your shoulder blades back on the pad.",
+"Press until your arms are nearly straight.",
+"Come back slowly until your hands are beside your chest."
+],
+"tips": [
+"An easy swap when the bench is taken."
+]
+},
+{
+"id": "k09",
+"title": "Lat Pulldown: Wide Grip",
+"muscle": "lats",
+"also": [
+"biceps"
+],
+"equip": "cable",
+"kind": "compound",
+"pic": "0096",
+"steps": [
+"Take the bar a bit wider than your shoulders, thighs under the pads.",
+"Lean back slightly with your chest up.",
+"Pull the bar to your upper chest, elbows down towards your pockets.",
+"Let it up slowly until your arms are straight."
+],
+"tips": [
+"Once you can do 8 clean pull-ups, do those instead."
+]
+},
+{
+"id": "k10",
+"title": "Dumbbell Row (One Arm)",
+"muscle": "lats",
+"also": [
+"biceps",
+"traps"
+],
+"equip": "dumbbell",
+"kind": "compound",
+"pic": "0024",
+"steps": [
+"Put one knee and hand on a bench, back flat.",
+"Let the dumbbell hang straight down from your shoulder.",
+"Pull it to your hip, elbow close to your body.",
+"Lower it all the way and repeat, then change sides."
+],
+"tips": [
+"Don't twist your body to lift it."
+]
+},
+{
+"id": "k11",
+"title": "Assisted Pull-up: Machine",
+"muscle": "lats",
+"also": [
+"biceps"
+],
+"equip": "machine",
+"kind": "compound",
+"pic": "0087",
+"steps": [
+"Set the help: more weight on the stack makes it easier.",
+"Kneel on the pad and take the bar wider than your shoulders.",
+"Pull until your chin is over the bar.",
+"Lower slowly until your arms are straight."
+],
+"tips": [
+"Take a little less help each week."
+]
+},
+{
+"id": "k12",
+"title": "Goblet Squat",
+"muscle": "quads",
+"also": [
+"glutes",
+"hamstrings"
+],
+"equip": "dumbbell",
+"kind": "compound",
+"pic": "0130",
+"steps": [
+"Hold one dumbbell upright against your chest with both hands.",
+"Stand with your feet a bit wider than your hips, toes slightly out.",
+"Sit down between your knees, chest up.",
+"Push the floor away to stand."
+],
+"tips": [
+"The easiest squat to learn."
+]
+},
+{
+"id": "k13",
+"title": "Hip Thrust: Barbell",
+"muscle": "glutes",
+"also": [
+"hamstrings"
+],
+"equip": "barbell",
+"kind": "compound",
+"pic": "0109",
+"steps": [
+"Sit with your upper back on the edge of a bench, the bar over your hips on a pad.",
+"Feet flat, knees bent to about 90 degrees at the top.",
+"Push through your heels until your body is level from shoulders to knees.",
+"Squeeze your glutes for a second, then lower."
+],
+"tips": [
+"Chin down, ribs down: don't arch your back."
+]
+},
+{
+"id": "k14",
+"title": "Bulgarian Split Squat: Dumbbell",
+"muscle": "quads",
+"also": [
+"glutes",
+"hamstrings"
+],
+"equip": "dumbbell",
+"kind": "compound",
+"pic": "0132",
+"steps": [
+"Stand a big step in front of a bench, the top of your back foot on it.",
+"Hold a dumbbell in each hand.",
+"Lower straight down until your back knee is near the floor.",
+"Push through your front heel to stand. Finish the reps, then change legs."
+],
+"tips": [
+"Start with no weight until your balance is good."
+]
+},
+{
+"id": "k15",
+"title": "Plank",
+"muscle": "abs",
+"also": [
+"obliques"
+],
+"equip": "body",
+"kind": "isometric",
+"pic": "0113",
+"steps": [
+"Rest on your forearms and toes, elbows under your shoulders.",
+"Make a straight line from head to heels.",
+"Squeeze your stomach and glutes and keep breathing.",
+"Hold it, then rest."
+],
+"tips": [
+"Log the seconds as reps. Stop when your hips start to sag."
+]
+},
+{
+"id": "k16",
+"title": "Hanging Knee Raise",
+"muscle": "abs",
+"also": [
+"obliques"
+],
+"equip": "bar",
+"kind": "isolation",
+"pic": "0021",
+"steps": [
+"Hang from a pull-up bar with straight arms.",
+"Bring your knees up towards your chest without swinging.",
+"Curl your hips up a little at the top.",
+"Lower your legs slowly."
+],
+"tips": [
+"Straight legs make it harder."
+]
 }
 ]

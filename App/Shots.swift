@@ -47,7 +47,51 @@ struct ShotView: View {
         .onAppear { if view == nil { view = make() } }
     }
 
+    @MainActor private func gym() -> AnyView {
+        Shots.clean()
+        let book = GymBook.shared
+        var s = GymSaved()
+        func did(_ d: GymDay, _ ago: Double) -> GymSession {
+            let start = Date().addingTimeInterval(-ago * 86400)
+            let w: [String: Double] = ["0122": 50, "0042": 40, "0025": 45, "k01": 12.5, "0211": 20, "0198": 15, "0118": 50, "k09": 45,
+                                       "0080": 15, "0127": 100, "0018": 7, "0205": 20, "0227": 10]
+            let list = d.slots.compactMap { p -> GymEx? in
+                guard let l = GymLibrary.byID[p.lib] else { return nil }
+                let reps = p.lib == "0042" ? p.hi : p.lo
+                return GymEx(lib: p.lib, name: l.title, part: p.part,
+                             sets: (0..<p.sets).map { GymSet(kg: w[p.lib] ?? 0, reps: reps, done: start.addingTimeInterval(Double($0) * 180)) }, rest: p.rest)
+            }
+            var x = GymSession(start: start, parts: ["legs", "chest", "back", "shoulders", "biceps", "triceps"], place: "Gym", minutes: d.minutes,
+                               intensity: "steady", exercises: list)
+            x.day = d.id
+            x.end = start.addingTimeInterval(3900)
+            x.sync.done = true
+            return x
+        }
+        s.sessions = [did(GymPlan.days[0], 5), did(GymPlan.days[1], 2)]
+        for x in s.sessions { for e in x.exercises { s.last[e.lib] = e.sets.last } }
+        book.pretend(s)
+        let next = book.planned(book.nextDay)
+        switch Shots.name {
+        case "gymhome": return AnyView(GymHome())
+        case "gymplan": return AnyView(NavigationStack { GymPlanView() })
+        case "gymplanb": return AnyView(NavigationStack { GymPlanView(start: "full_b") }.defaultScrollAnchor(.bottom))
+        case "gymsetup": return AnyView(GymSessionSetup())
+        case "gymlift": return AnyView(GymLiftSheet(lift: GymLibrary.byID["k02"] ?? GymLibrary.all[0]))
+        case "gympick": return AnyView(GymPickSheet(title: "Instead of this", part: "shoulders", muscle: "shoulders", skip: []) { _, _ in })
+        case "gymdone": return AnyView(GymDoneView(session: s.sessions[1]) {})
+        default:
+            var x = GymSession(start: Date().addingTimeInterval(-300), parts: ["legs"], place: "Gym", minutes: 60, intensity: "steady", exercises: next)
+            x.day = book.nextDay.id
+            x.current = 1
+            s.sessions.append(x)
+            book.pretend(s)
+            return AnyView(GymWorkoutView { _ in })
+        }
+    }
+
     @MainActor private func make() -> AnyView {
+        if Shots.name.hasPrefix("gym") { return gym() }
         Shots.clean()
         let store = RoutineStore.shared, day = RTime.today(), cur = RTime.nowRel()
         func find(_ id: String) -> RBlock { store.blocks(day).first { $0.id == id } ?? store.blocks(day)[0] }

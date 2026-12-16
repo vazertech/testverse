@@ -3,6 +3,7 @@ import SwiftUI
 struct GymLearnItem: Hashable {
     let lib: String
     let part: String
+    var goal: GymEx?
 }
 
 struct GymLearn: Identifiable {
@@ -550,7 +551,7 @@ struct GymWorkoutView: View {
 
     private func clock(_ s: GymSession) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { t in
-            Text(GymText.clock(t.date.timeIntervalSince(s.start)) + " · " + book.names(s.parts)).monospacedDigit()
+            Text(GymText.clock(t.date.timeIntervalSince(s.start)) + " · " + book.title(s)).monospacedDigit()
         }
     }
 
@@ -790,10 +791,14 @@ struct GymWorkoutView: View {
     private func line(_ ex: GymEx) -> String {
         if ex.skipped { return "Skipped" }
         if ex.finished { return "All \(ex.sets.count) sets done" }
+        if let lo = ex.lo, let hi = ex.hi {
+            return "\(ex.doneSets) of \(ex.sets.count) sets done · \(GymPlan.range(lo, hi)) reps · \(ex.rest) s rest"
+        }
         return "\(ex.doneSets) of \(ex.sets.count) sets done · \(ex.rest) s rest"
     }
 
     private func foot(_ ex: GymEx) -> String {
+        if ex.doneSets == 0, let up = ex.up { return "Up \(GymText.kg(up)) kg: you reached every rep last time." }
         guard ex.doneSets == 0, let first = ex.sets.first?.kg, first > 0 else { return "" }
         let climb = "Change set 1 and each set after it adds \(GymText.kg(GymBook.step(first))) kg."
         guard book.last(ex.lib) == nil, let body = BodyStore.shared.current else { return climb }
@@ -958,7 +963,9 @@ struct GymLearnView: View {
                 let it = items[i]
                 GymPickSheet(title: "Alternative", part: it.part, muscle: GymLibrary.byID[it.lib]?.muscle,
                              skip: Set(items.map(\.lib))) { l, _ in
-                    if items.indices.contains(at) { items[at] = GymLearnItem(lib: l.id, part: it.part) }
+                    guard items.indices.contains(at) else { return }
+                    if let g = it.goal, let s = GymPlan.slot(g.slot) { book.swapPlan(s, to: l.id) }
+                    items[at] = GymLearnItem(lib: l.id, part: it.part, goal: it.goal.map { book.other($0, l, pace: pace) })
                 }
             }
         }
@@ -987,14 +994,17 @@ struct GymLearnView: View {
             }
             let weighs = BodyStore.shared.current
             let kg: Double = last?.kg ?? GymBook.startKg(l, reps: pace.reps, body: weighs)
-            let plan = Array(repeating: GymSet(kg: kg, reps: last?.reps ?? pace.reps, done: nil), count: pace.sets)
+            let plan = it.goal?.sets ?? Array(repeating: GymSet(kg: kg, reps: last?.reps ?? pace.reps, done: nil), count: pace.sets)
+            let goal: String = it.goal.flatMap { g in
+                g.lo.map { "\(g.sets.count) sets × \(GymPlan.range($0, g.hi ?? $0)) reps · \(g.rest) s rest" }
+            } ?? "\(pace.sets) sets × \(last?.reps ?? pace.reps) reps · \(pace.rest) s rest"
             let note: String = lastTime(l.id) ?? newNote(kg: kg, body: last == nil ? weighs : nil)
             GymStage {
                 ExercisePicture(lib: l.id, ink: Color.white.opacity(0.92), paper: GymLook.dark, fill: true)
             } over: {
                 ZStack {
                     GymMuscleBadge(lib: l.id).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    GymNameOver(name: l.title, line: "\(pace.sets) sets × \(last?.reps ?? pace.reps) reps · \(pace.rest) s rest")
+                    GymNameOver(name: l.title, line: goal)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
             } panel: {

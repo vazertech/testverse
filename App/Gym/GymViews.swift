@@ -3,6 +3,7 @@ import SwiftUI
 enum GymRoute: Hashable {
     case part(String)
     case all
+    case plan(String)
 }
 
 struct GymHome: View {
@@ -59,6 +60,7 @@ struct GymHome: View {
                 switch r {
                 case .part(let id): GymPartView(part: id)
                 case .all: GymHistoryView()
+                case .plan(let d): GymPlanView(start: d)
                 }
             }
         }
@@ -98,7 +100,8 @@ struct GymHome: View {
             Spacer(minLength: 8)
             Menu {
                 Button { path.append(.all) } label: { Label("All workouts", systemImage: "clock.arrow.circlepath") }
-                Button { params = true } label: { Label("Training plan", systemImage: "slider.horizontal.3") }
+                Button { path.append(.plan("")) } label: { Label("Your gym plan", systemImage: "list.bullet.rectangle") }
+                Button { params = true } label: { Label("Goal and session", systemImage: "slider.horizontal.3") }
                 Button { targets = true } label: { Label("Target muscles", systemImage: "figure.arms.open") }
                 Divider()
                 Button { places.checkHere() } label: { Label("Am I at the gym?", systemImage: "location") }
@@ -142,10 +145,20 @@ struct GymHome: View {
     @ViewBuilder private var plan: some View {
         if let s = book.live {
             Button { link.tab = "gymlive" } label: {
-                planCard(title: book.names(s.parts), line: "In progress · " + GymBook.planLine(s.exercises, minutes: s.minutes),
+                planCard(title: book.title(s), line: "In progress · " + GymBook.planLine(s.exercises, minutes: s.minutes),
                          libs: s.exercises.map(\.lib), live: true)
             }
             .buttonStyle(ToolPress())
+        } else if book.onPlan {
+            let next = book.ahead(1).first, d = next?.day ?? book.nextDay, list = book.planned(d)
+            Button { path.append(.plan(d.id)) } label: {
+                planCard(title: d.name, line: (next.map { $0.when + " · " } ?? "Up next · ") + GymBook.planLine(list, minutes: d.minutes),
+                         libs: list.map(\.lib), live: false)
+            }
+            .buttonStyle(ToolPress())
+            .contextMenu {
+                if places.atGym { Button { link.tab = "gymstart" } label: { Label("Start a session", systemImage: "timer") } }
+            }
         } else if let next = book.nextPart {
             let list = book.plan(parts: [next], count: book.planCount, pace: GymPace.of(book.planPace))
             Button {
@@ -241,7 +254,7 @@ struct GymHome: View {
             Rectangle().fill(GymLook.rule).frame(height: 1).padding(.top, 16).padding(.trailing, 16)
             Button { params = true } label: {
                 HStack(spacing: 4) {
-                    Text("Training Plan Parameters").font(.system(size: 17))
+                    Text("Goal and session").font(.system(size: 17))
                     Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary)
                 }
                 .foregroundStyle(Color.primary)
@@ -366,7 +379,7 @@ struct GymSessionRow: View {
             HStack(spacing: 12) {
                 GymBodyThumb(muscles: GymText.muscles(session), size: 38)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(book.names(session.trained.isEmpty ? session.parts : session.trained))
+                    Text(book.title(session))
                         .font(.system(size: 16, weight: .medium)).lineLimit(1).foregroundStyle(Color.primary)
                     Text(GymText.sums(session)).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -717,7 +730,7 @@ struct GymParamsSheet: View {
                 }
             }
             .tint(GymLook.acc)
-            .navigationTitle("Training Plan")
+            .navigationTitle("Goal and session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
@@ -798,6 +811,10 @@ struct GymLiftSheet: View {
                         WideButton(title: mine ? "In your routine" : "Add to your routine", icon: mine ? "checkmark" : "plus",
                                    quiet: mine) { book.toggleRoutine(part, lift.id) }
                             .padding(.top, 6)
+                    }
+                    if let p = lift.pic, let near = GymLibrary.byID[p] {
+                        Text("The picture is the closest one we have: " + near.title + ".").font(.footnote).foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
                     }
                     Text("Drawings and steps: Everkinetic, CC BY-SA.").font(.caption2).foregroundStyle(.secondary)
                         .padding(.horizontal, 4)

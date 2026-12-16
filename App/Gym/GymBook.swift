@@ -9,6 +9,7 @@ struct GymLift: Codable, Identifiable, Hashable {
     var kind: String?
     var steps: [String]?
     var tips: [String]?
+    var pic: String?
 
     var gear: String {
         switch equip ?? "" {
@@ -30,6 +31,8 @@ enum GymLibrary {
     }()
 
     static let byID: [String: GymLift] = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
+    static func art(_ lib: String) -> String { byID[lib]?.pic ?? lib }
 }
 
 struct GymSet: Codable, Hashable {
@@ -46,6 +49,10 @@ struct GymEx: Codable, Identifiable, Hashable {
     var sets: [GymSet]
     var rest: Int
     var skipped = false
+    var lo: Int?
+    var hi: Int?
+    var slot: String?
+    var up: Double?
 
     var doneSets: Int { sets.filter { $0.done != nil }.count }
     var finished: Bool { skipped || (!sets.isEmpty && doneSets == sets.count) }
@@ -72,6 +79,7 @@ struct GymSession: Codable, Identifiable, Hashable {
     var exercises: [GymEx]
     var current = 0
     var sync = GymSync()
+    var day: String?
 
     var doneSets: Int { exercises.reduce(0) { $0 + $1.doneSets } }
     var volume: Double { exercises.reduce(0) { $0 + $1.volume } }
@@ -96,6 +104,8 @@ struct GymSaved: Codable {
     var targets: [String]?
     var minutes: Int?
     var pace: String?
+    var byPart: Bool?
+    var swaps: [String: String]?
 }
 
 struct GymPace: Identifiable, Hashable {
@@ -144,13 +154,17 @@ final class GymBook: ObservableObject {
         closeStale()
     }
 
+    #if targetEnvironment(simulator)
+    func pretend(_ s: GymSaved) { saved = s }
+    #endif
+
     private func save() {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .secondsSince1970
         if let d = try? enc.encode(saved) { try? d.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
     }
 
-    private func change(_ f: (inout GymSaved) -> Void) {
+    func change(_ f: (inout GymSaved) -> Void) {
         f(&saved)
         save()
         tellSoon()
@@ -379,9 +393,11 @@ final class GymBook: ObservableObject {
         }
     }
 
-    func start(parts picked: [String], minutes: Int, pace: GymPace, exercises: [GymEx], place: String, free: Bool = false) {
+    func start(parts picked: [String], minutes: Int, pace: GymPace, exercises: [GymEx], place: String, free: Bool = false,
+               day: String? = nil) {
         guard live == nil, free || !exercises.isEmpty else { return }
-        let s = GymSession(start: Date(), parts: picked, place: place, minutes: minutes, intensity: pace.id, exercises: exercises)
+        var s = GymSession(start: Date(), parts: picked, place: place, minutes: minutes, intensity: pace.id, exercises: exercises)
+        s.day = day
         change { $0.sessions.append(s) }
         GymStart.settle("picked")
         Haptic.done()
@@ -568,8 +584,8 @@ final class GymBook: ObservableObject {
         editLive { s in
             guard s.exercises.indices.contains(ex), s.exercises[ex].doneSets == 0 else { return }
             let pace = GymPace.of(s.intensity)
-            var n = exercise(l, part: s.exercises[ex].part, pace: pace)
-            n.sets = Array(repeating: n.sets.first ?? GymSet(kg: 0, reps: pace.reps), count: s.exercises[ex].sets.count)
+            var n = other(s.exercises[ex], l, pace: pace)
+            if n.lo == nil { n.sets = Array(repeating: n.sets.first ?? GymSet(kg: 0, reps: pace.reps), count: s.exercises[ex].sets.count) }
             n.id = s.exercises[ex].id
             s.exercises[ex] = n
         }
@@ -645,29 +661,38 @@ final class GymBook: ObservableObject {
         let link = MooLink.shared
         guard var s = saved.sessions.first(where: { $0.id == id }), let end = s.end else { return true }
         if s.sync.plan == nil {
-            let r = await link.postJSON("/api/gym/in", ["mode": "free", "at": GymStart.stamp(s.start)])
+            let open: [String: Any] = ["mode": "free", "name": names(s.trained.isEmpty ? s.parts : s.trained), "at": GymStart.stamp(s.start)]
+            var r = await link.postJSON("/api/gym/in", s.day.map { ["mode": "part", "slot": $0, "at": GymStart.stamp(s.start)] } ?? open)
+            if s.day != nil && r.code == 400 { r = await link.postJSON("/api/gym/in", open) }
             if r.code == 0 { return false }
-            guard r.code == 200, let plan = (r.json?["session"] as? [String: Any])?["id"] as? Int else {
+            guard r.code == 200, let ses = r.json?["session"] as? [String: Any], let plan = ses["id"] as? Int else {
                 gone(id, r.why)
                 return true
             }
-            put(id) { $0.plan = plan }
+            let hers = (ses["exercises"] as? [[String: Any]] ?? []).map { ($0["name"] as? String ?? "").lowercased() }
+            var index: [String: Int] = [:]
+            if let d = GymPlan.day(s.day), ses["slot"] as? String == d.id {
+                for (i, p) in d.slots.enumerated() where hers.indices.contains(i) && hers[i] == p.her {
+                    if let e = s.exercises.first(where: { $0.slot == p.id && $0.lib == p.lib }) { index[e.id] = i }
+                }
+            }
+            put(id) { $0.plan = plan; $0.index = index }
             s.sync.plan = plan
+            s.sync.index = index
         }
         guard let plan = s.sync.plan else { return true }
-        for e in s.exercises where e.doneSets > 0 {
-            var at = s.sync.index[e.id]
-            if at == nil {
-                let r = await link.postJSON("/api/gym/add", ["plan_id": plan, "lib": e.lib])
-                if r.code == 0 { return false }
-                guard r.code == 200, let got = r.json?["added"] as? Int else {
-                    gone(id, r.why)
-                    return true
-                }
-                put(id) { $0.index[e.id] = got }
-                at = got
+        for e in s.exercises where e.doneSets > 0 && s.sync.index[e.id] == nil {
+            let r = await link.postJSON("/api/gym/add", ["plan_id": plan, "lib": GymLibrary.art(e.lib), "name": e.name, "at": GymStart.stamp(s.start)])
+            if r.code == 0 { return false }
+            guard r.code == 200, let got = r.json?["added"] as? Int else {
+                gone(id, r.why)
+                return true
             }
-            guard let place = at else { continue }
+            put(id) { $0.index[e.id] = got }
+            s.sync.index[e.id] = got
+        }
+        for e in s.exercises where e.doneSets > 0 {
+            guard let place = s.sync.index[e.id] else { continue }
             let done = e.sets.filter { $0.done != nil }
             var sent = s.sync.sent[e.id] ?? 0
             while sent < done.count {

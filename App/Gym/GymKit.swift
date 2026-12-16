@@ -69,7 +69,7 @@ struct GymThumb: View {
     var moving = false
 
     var body: some View {
-        let photo = GymPhoto.has(lib)
+        let photo = GymPhoto.has(GymLibrary.art(lib))
         ExercisePicture(lib: lib, moving: moving)
             .padding(photo ? 0 : 4)
             .frame(width: size, height: size)

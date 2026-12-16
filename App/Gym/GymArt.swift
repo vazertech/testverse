@@ -75,11 +75,13 @@ struct ExercisePicture: View {
     var fill = false
     @State private var tense = false
 
+    private var art: String { GymLibrary.art(lib) }
+
     @MainActor @ViewBuilder private func pose(_ p: String) -> some View {
-        if GymPhoto.has(lib), let i = GymPhoto.image(lib + "-" + p) {
+        if GymPhoto.has(art), let i = GymPhoto.image(art + "-" + p) {
             Image(uiImage: i).resizable().scaledToFit().accessibilityHidden(true)
         } else {
-            SVGPicture(file: lib + "-" + p + ".svg", ink: ink, paper: paper)
+            SVGPicture(file: art + "-" + p + ".svg", ink: ink, paper: paper)
         }
     }
 
@@ -88,7 +90,7 @@ struct ExercisePicture: View {
     }
 
     @MainActor @ViewBuilder private var filled: some View {
-        if fill, GymPhoto.has(lib), let b = GymPhoto.box(lib) {
+        if fill, GymPhoto.has(art), let b = GymPhoto.box(art) {
             GeometryReader { g in
                 let w: CGFloat = b.width * 1.1, h: CGFloat = b.height * 1.08
                 let side: CGFloat = min(g.size.width * 1.6, min(g.size.width / w, g.size.height / h))

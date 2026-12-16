@@ -59,7 +59,7 @@ extension GymBook {
 
     var weekCount: Int { thisWeek.filter(\.on).count }
 
-    var perWeek: Int { saved.perWeek ?? 4 }
+    var perWeek: Int { saved.perWeek ?? (onPlan ? 3 : 4) }
 
     var planMinutes: Int { saved.minutes ?? 60 }
     var planPace: String { saved.pace ?? "steady" }
@@ -115,8 +115,7 @@ extension GymBook {
 
     func lastLine(_ s: GymSession) -> String {
         let mins = Int(((s.end ?? s.lastMove).timeIntervalSince(s.start) / 60).rounded())
-        let parts = s.trained.isEmpty ? s.parts : s.trained
-        return "\(names(parts)) · \(Self.ago(s.start)) · \(max(1, mins)) min"
+        return "\(title(s)) · \(Self.ago(s.start)) · \(max(1, mins)) min"
     }
 
     static func when(_ d: Date) -> String {
@@ -141,6 +140,7 @@ extension GymBook {
             "target": perWeek,
             "streak": streakWeeks,
             "round": "\(roundDone) of \(parts.count)",
+            "next": onPlan ? nextDay.name : "",
             "last": finished.first.map(lastLine) ?? "",
         ]
         if let s = live {
@@ -150,7 +150,7 @@ extension GymBook {
                 line = "Exercise \(s.current + 1) of \(s.exercises.count) · \(s.exercises[s.current].name)"
             }
             line += " · \(s.doneSets) of \(total) sets"
-            d["live"] = ["title": names(s.parts), "line": line, "start": s.start.timeIntervalSince1970,
+            d["live"] = ["title": title(s), "line": line, "start": s.start.timeIntervalSince1970,
                          "pct": total > 0 ? Double(s.doneSets) / Double(total) : 0] as [String: Any]
         } else {
             d["live"] = NSNull()

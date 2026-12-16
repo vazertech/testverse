@@ -492,7 +492,7 @@
       const days = (g.week || []).map(d => `<span class="${d.today ? "now" : ""}"><em>${esc(d.l)}</em><i class="${d.on ? "on" : ""}">${d.on ? GYI.check : ""}</i></span>`).join("");
       mid = `<span class="mx-num">${Number(g.done) || 0}<small>of ${Number(g.target) || 0} workouts</small></span><span class="mx-gyw">${days}</span>`
         + `<span class="mx-gyf"><span><b>Last</b> ${esc(g.last || "none yet")}</span><span><b>Streak</b> ${Number(g.streak) || 0} wk</span>`
-        + `<span><b>Round</b> ${esc(g.round || "")}</span></span>`
+        + (g.next ? `<span><b>Next</b> ${esc(g.next)}</span></span>` : `<span><b>Round</b> ${esc(g.round || "")}</span></span>`)
         + (state === "gym" ? `<span class="mx-gys" data-mxgym="start">${IC.timer}<b>Start a new session</b><i>${GYI.arrow}</i></span>` : "");
     }
     return `<div role="button" tabindex="0" class="mx-card mx-gym" data-mx="gymcard" data-mxgym="${live ? "live" : "page"}">`

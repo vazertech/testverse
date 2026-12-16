@@ -36,6 +36,7 @@ struct GymSessionSetup: View {
     @State private var minutes = 60
     @State private var pace = "steady"
     @State private var free = false
+    @State private var day = ""
     @State private var list: [GymEx] = []
     @State private var loaded = false
     @State private var adding = false
@@ -51,11 +52,12 @@ struct GymSessionSetup: View {
             top
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Pick a part, set your time, hit start. Your phone keeps every set.")
+                    Text(day.isEmpty ? "Pick a part, set your time, hit start. Your phone keeps every set."
+                         : "Your plan picked today's exercises and weights. Swap any of them.")
                         .font(.system(size: 15)).foregroundStyle(.secondary)
-                    title("Body part").padding(.top, 20)
-                    partChips
-                    if !free {
+                    dayChips
+                    if day.isEmpty { title("Body part").padding(.top, 20); partChips }
+                    if day.isEmpty && !free {
                         HStack(alignment: .firstTextBaseline) {
                             title("Exercises")
                             Spacer()
@@ -67,6 +69,7 @@ struct GymSessionSetup: View {
                         GymRuler(value: $count, range: 2...8)
                             .padding(.top, 6)
                     }
+                    if day.isEmpty {
                     title("Time").padding(.top, 24)
                     dials
                     Button {
@@ -85,6 +88,7 @@ struct GymSessionSetup: View {
                     .padding(.top, 14)
                     title("Intensity").padding(.top, 24)
                     paces
+                    }
                     if !free { exercises }
                     if GymStart.current?.state == "new" {
                         Button {
@@ -111,6 +115,7 @@ struct GymSessionSetup: View {
         .onChange(of: picked) { _, _ in rebuild() }
         .onChange(of: count) { _, _ in recount() }
         .onChange(of: pace) { _, _ in repace() }
+        .onChange(of: day) { _, _ in rebuild() }
         .sheet(isPresented: $adding) {
             GymPickSheet(title: "Add an exercise", part: picked.first ?? book.nextPart ?? book.parts.first?.id ?? "chest",
                          muscle: nil, skip: Set(list.map(\.lib))) { l, p in
@@ -123,7 +128,7 @@ struct GymSessionSetup: View {
                 let e = list[w.index]
                 GymPickSheet(title: "Alternative", part: e.part, muscle: GymLibrary.byID[e.lib]?.muscle,
                              skip: Set(list.map(\.lib))) { l, _ in
-                    if list.indices.contains(w.index) { list[w.index] = book.exercise(l, part: e.part, pace: GymPace.of(pace)) }
+                    if list.indices.contains(w.index) { list[w.index] = book.other(e, l, pace: GymPace.of(pace)) }
                 }
             }
         }
@@ -145,6 +150,16 @@ struct GymSessionSetup: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(Color.black)
+    }
+
+    private var dayChips: some View {
+        GymFlow(spacing: 8) {
+            ForEach(GymPlan.days) { d in
+                Button { free = false; day = d.id; Haptic.tap() } label: { GymChip(text: d.name, on: day == d.id) }.buttonStyle(.plain)
+            }
+            Button { day = ""; Haptic.tap() } label: { GymChip(text: "Body parts", on: day.isEmpty) }.buttonStyle(.plain)
+        }
+        .padding(.top, 14)
     }
 
     private var partChips: some View {
@@ -219,6 +234,7 @@ struct GymSessionSetup: View {
     }
 
     private func line(_ e: GymEx) -> String {
+        if e.lo != nil { return GymText.goal(e) }
         var t = "\(e.sets.count) × \(e.sets.first?.reps ?? GymPace.of(pace).reps)"
         if let l = book.last(e.lib) { t += l.kg > 0 ? " · last \(GymText.kg(l.kg)) kg" : " · body weight" } else { t += " · new" }
         return t
@@ -227,7 +243,7 @@ struct GymSessionSetup: View {
     private var exercises: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                title("Your exercises")
+                title(GymPlan.day(day)?.name ?? "Your exercises")
                 Spacer()
                 Button { adding = true } label: {
                     Text("Add").font(.system(size: 15, weight: .semibold)).foregroundStyle(acc)
@@ -246,7 +262,7 @@ struct GymSessionSetup: View {
                 HStack(spacing: 12) {
                     Button {
                         learn = GymLearn(title: "Your session", note: "Today's exercises",
-                                         items: list.map { GymLearnItem(lib: $0.lib, part: $0.part) }, start: i)
+                                         items: list.map { GymLearnItem(lib: $0.lib, part: $0.part, goal: $0.lo == nil ? nil : $0.loose) }, start: i)
                     } label: {
                         HStack(spacing: 12) {
                             GymThumb(lib: e.lib, size: 46)
@@ -337,14 +353,20 @@ struct GymSessionSetup: View {
         pace = book.planPace
         count = book.planCount
         if let n = book.nextPart { picked = [n] }
+        if book.onPlan { day = book.nextDay.id }
         rebuild()
     }
 
     private func rebuild() {
+        if let d = GymPlan.day(day) {
+            list = book.planned(d)
+            return
+        }
         list = picked.isEmpty ? [] : book.plan(parts: picked, count: count, pace: GymPace.of(pace))
     }
 
     private func recount() {
+        guard day.isEmpty else { return }
         if !free && minutes < (count - 1) * 10 {
             minutes = Self.times.first { $0 >= (count - 1) * 10 } ?? 90
         }
@@ -361,17 +383,20 @@ struct GymSessionSetup: View {
     }
 
     private func repace() {
+        guard day.isEmpty else { return }
         let p = GymPace.of(pace)
         list = list.map { e in GymLibrary.byID[e.lib].map { book.exercise($0, part: e.part, pace: p) } ?? e }
     }
 
     private func start() {
         guard can else { return }
-        book.setDefaults(minutes: minutes, pace: pace)
+        if day.isEmpty { book.setDefaults(minutes: minutes, pace: pace) }
         let place = GymStart.current?.place ?? places.places.first(where: \.isGym)?.name ?? "Gym"
-        var parts = picked
+        let d = GymPlan.day(day)
+        var parts = d == nil ? picked : []
         if !free { for e in list where !parts.contains(e.part) { parts.append(e.part) } }
-        book.start(parts: parts, minutes: minutes, pace: GymPace.of(pace), exercises: free ? [] : list, place: place, free: free)
+        book.start(parts: parts, minutes: d?.minutes ?? minutes, pace: GymPace.of(pace), exercises: free ? [] : list, place: place, free: free,
+                   day: d?.id)
         link.tab = "gymlive"
     }
 }
@@ -575,7 +600,7 @@ struct GymDoneView: View {
                     HStack(spacing: 14) {
                         GymBodyThumb(muscles: GymText.muscles(s), size: 64)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(book.names(s.trained.isEmpty ? s.parts : s.trained)).font(.system(size: 22, weight: .semibold))
+                            Text(book.title(s)).font(.system(size: 22, weight: .semibold))
                             Text(s.end == nil || title != "Workout done" ? GymText.day.string(from: s.start) : roundLine)
                                 .font(.system(size: 14.5)).foregroundStyle(.secondary)
                         }
@@ -635,6 +660,7 @@ struct GymDoneView: View {
     }
 
     private var roundLine: String {
+        if session.day != nil, let n = book.ahead(1).first { return "Next: " + n.day.name + ", " + n.when + "." }
         let n = book.parts.count, d = book.roundDone
         return d == 0 ? "Round \(book.saved.rounds - 1) complete: a new round begins." : "Round \(book.saved.rounds): \(d) of \(n) parts done."
     }
@@ -657,7 +683,7 @@ struct GymMiniBar: View {
             let line: String = ex.map { e -> String in
                 let k = min(e.sets.count, e.doneSets + 1)
                 return e.name + " · set \(k) of \(e.sets.count)"
-            } ?? book.names(s.parts)
+            } ?? book.title(s)
             Button {
                 Haptic.tap()
                 MooLink.shared.tab = "gymlive"
