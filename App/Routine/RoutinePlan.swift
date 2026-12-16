@@ -256,7 +256,7 @@ struct RoutinePlan {
 
     @discardableResult
     mutating func delay(_ id: String, to at: String, reason: String, note: String, now: String) -> Bool {
-        guard let b = blocks().first(where: { $0.id == id && $0.of.isEmpty }), move(id, to: at) else { return false }
+        guard let b = blocks().first(where: { $0.id == id && $0.of.isEmpty }), at == b.at || move(id, to: at) else { return false }
         let row = RoutineDelay(block: id, from: b.at, to: at, reason: reason, note: note, at: now)
         data.delays = Array((data.delays ?? []).suffix(49)) + [row]
         return true
@@ -314,15 +314,14 @@ struct RoutinePlan {
 extension Routine {
     typealias Ring = (day: String, block: RBlock, at: Date, n: Int)
 
-    static func rings(_ blocks: [(day: String, b: RBlock, at: Date)], repeats: [Int], now: Date, most: Int = 60) -> [Ring] {
+    static func rings(_ blocks: [(day: String, b: RBlock, at: Date)], repeats: [Int], now: Date, most: Int = 50) -> [Ring] {
         let all = blocks.sorted { $0.at < $1.at }
         var list: [Ring] = []
         for (i, r) in all.enumerated() {
             let asking = asks(r.b), after = all[(i + 1)...]
             var stop = (asking ? after.first { asks($0.b) } : after.first { $0.at > r.at })?.at ?? .distantFuture
             if !asking { stop = min(stop, r.at.addingTimeInterval(Double(r.b.mins) * 60)) }
-            let extra = r.b.kind == "brk" ? [] : repeats
-            for (n, m) in ([0] + extra).enumerated() {
+            for (n, m) in ([0] + repeats).enumerated() {
                 let t = r.at.addingTimeInterval(Double(m) * 60)
                 if n > 0 && t >= stop { break }
                 if t > now.addingTimeInterval(5) { list.append((r.day, r.b, t, n)) }
@@ -340,5 +339,30 @@ extension Routine {
         if r.block.kind == "wake" && day { return 1 }
         if r.at < now.addingTimeInterval(6 * 3600) { return 2 }
         return asks(r.block) ? 4 : 5
+    }
+}
+
+struct RoutineSet: Codable, Equatable {
+    var id = ""
+    var at: Int
+    var day: String
+    var block: String
+    var says: String
+    var key: String { "\(day)|\(block)|\(at)" }
+}
+
+extension Routine {
+    static func changes(have: [RoutineSet], want: [RoutineSet], now: Int, live: Set<String>?,
+                        open: (RoutineSet) -> Bool) -> (keep: [RoutineSet], drop: [RoutineSet], add: [RoutineSet]) {
+        var left = want, keep: [RoutineSet] = [], drop: [RoutineSet] = []
+        for h in have {
+            if h.at <= now {
+                if now - h.at < 900 && open(h) { keep.append(h) } else { drop.append(h) }
+            } else if live?.contains(h.id) ?? true, let i = left.firstIndex(where: { $0.key == h.key && $0.says == h.says }) {
+                keep.append(h)
+                left.remove(at: i)
+            } else { drop.append(h) }
+        }
+        return (keep, drop, left)
     }
 }

@@ -78,6 +78,10 @@ struct RtAlarms: View {
                     ForEach(list) { b in row(b) }
                     quiet(all ? "Only what rings" : "Show the whole day") { withAnimation { all.toggle() } }
                 }
+                if alarms.missed > 0 && alarms.state.isEmpty {
+                    Text(alarms.missed == 1 ? "The iPhone didn't take one alarm. It comes as a notice." : "The iPhone didn't take \(alarms.missed) alarms. They come as notices.")
+                        .font(.footnote).foregroundStyle(Color.orange)
+                }
                 if alarms.state == "off" {
                     Text("Alarms are off for Kosmos, so these come as notices. Turn them on in Settings, Kosmos, Alarms.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -124,6 +128,9 @@ struct RtAlarms: View {
                 Text("All off").font(.subheadline).foregroundStyle(.secondary)
             } else if let n = next {
                 Text("Next: " + n.block.title + " at " + RTime.hhmm(rtMinutes(n.at))).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                if alarms.count > 0 {
+                    Text("\(alarms.count) set on this iPhone, today and tomorrow").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -211,7 +218,7 @@ struct RtRinging: View {
                         RtChip(title: n == 0 ? "Once only" : "\(n) more", on: mine.times == n) { change { $0.times = n } }
                     }
                 }
-                Text("Waking, meals, the gym and bed ring again until you answer, and from the second ring on Stop becomes Say why. Work, breaks and the rest ring until you press Start.")
+                Text("Each alarm has Stop and one button for what it is: Start, Going, Eating now or Going to bed. Stop only makes it quiet. It rings again until you start it, cancel it or its time is over.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text("The iPhone has no ring length of its own, so Kosmos plays a tone that goes silent after that long. \"Until I stop it\" uses the phone's own alarm sound.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -470,38 +477,46 @@ struct RtWhy: View {
     @ObservedObject private var store = RoutineStore.shared
     @State private var reason = ""
     @State private var note = ""
-    @State private var add = 30
+    @State private var add = -1
     @State private var own = Date()
+    @State private var ready = false
+
+    private var due: Bool { day == RTime.today() && block.start <= RTime.nowRel() }
+    private var again: String? { RoutineAlarms.shared.again(day, block).map { RTime.hhmm(rtMinutes($0)) } }
+    private var words: String { note.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var to: String {
-        if add == 0 { return RTime.hhmm(rtMinutes(own)) }
+        if add <= 0 { return RTime.hhmm(rtMinutes(own)) }
         let from = day == RTime.today() ? max(RTime.nowRel(), block.start) : block.start
         return RTime.clock(min(1435, (from + add + 4) / 5 * 5))
     }
 
     var body: some View {
-        var p = store.plan(day)
-        p.move(block.key, to: to)
-        let after = p.blocks()
-        return ScrollView {
+        ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("What's holding it up?").font(.title2.weight(.semibold))
+                    Text(due ? Routine.notYet(block.kind) : "Do it later").font(.title2.weight(.semibold))
                     Text(block.title + ", " + block.at).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                FlowRow(spacing: 8) {
-                    ForEach(Routine.lateFor(block.kind), id: \.id) { r in RtChip(title: r.name, on: reason == r.id) { reason = r.id } }
-                }
-                if reason == "other" { TextField("What is it?", text: $note, axis: .vertical).rtCard(18) }
                 VStack(alignment: .leading, spacing: 12) {
                     RtHeading(text: "When instead")
                     FlowRow(spacing: 8) {
+                        if due { RtChip(title: again.map { "Rings at " + $0 } ?? "No new time", on: add < 0) { add = -1 } }
                         ForEach([15, 30, 60, 120], id: \.self) { n in RtChip(title: "In " + Routine.span(n), on: add == n) { add = n } }
-                        RtChip(title: "Pick a time", on: add == 0) { own = RTime.moment(day, to) ?? Date(); add = 0 }
+                        RtChip(title: "Pick a time", on: add == 0) { if add != 0 { own = RTime.moment(day, later) ?? Date(); add = 0 } }
                     }
                     if add == 0 { RtTimePicker(title: "At", at: $own) }
                 }
-                RtMoves(before: store.blocks(day), after: after, except: block.key)
+                VStack(alignment: .leading, spacing: 12) {
+                    RtHeading(text: "What's holding it up? If you want to say")
+                    FlowRow(spacing: 8) {
+                        ForEach(Routine.lateFor(block.kind).filter { $0.id != "other" }, id: \.id) { r in
+                            RtChip(title: r.name, on: reason == r.id) { reason = reason == r.id ? "" : r.id }
+                        }
+                    }
+                    TextField("Doing something else? What is it?", text: $note, axis: .vertical).rtCard(18)
+                }
+                if add >= 0 { RtMoves(before: store.blocks(day), after: after, except: block.key) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
@@ -510,19 +525,42 @@ struct RtWhy: View {
         .background(Paper.page)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 10) {
-                RtButton(title: "Move to " + to) { store.delay(day, block, to: to, reason: reason, note: note); done() }
-                RtButton(title: "Not today", strong: false) { store.cancel(day, block, reason: reason, note: note); Haptic.done(); done() }
+                RtButton(title: add >= 0 ? "Move to " + to : reason.isEmpty && words.isEmpty ? "OK" : "Save", action: save)
+                RtButton(title: "Not today", strong: false) { store.cancel(day, block, reason: why, note: words); Haptic.done(); done() }
             }
-            .disabled(reason.isEmpty)
             .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 12)
             .background(Paper.page)
         }
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { if reason.isEmpty { reason = start } }
+        .onAppear {
+            guard !ready else { return }
+            ready = true
+            reason = start
+            if !due { add = 30 }
+        }
         .toolbar {
             if let answer {
-                ToolbarItem(placement: .topBarTrailing) { Button("Answer", action: answer) }
+                ToolbarItem(placement: .topBarTrailing) { Button(store.step(day, block).title, action: answer) }
             }
         }
+    }
+
+    private var later: String {
+        if add > 0 { return to }
+        let from = day == RTime.today() ? max(RTime.nowRel(), block.start) : block.start
+        return RTime.clock(min(1435, (from + 34) / 5 * 5))
+    }
+
+    private var after: [RBlock] {
+        var p = store.plan(day)
+        p.move(block.key, to: to)
+        return p.blocks()
+    }
+
+    private var why: String { reason.isEmpty && !words.isEmpty ? "other" : reason }
+
+    private func save() {
+        if add >= 0 { store.delay(day, block, to: to, reason: why, note: words) } else { store.explain(day, block, reason: why, note: words) }
+        done()
     }
 }

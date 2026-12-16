@@ -78,13 +78,53 @@ enum Routine {
                         "dinner": "1 katori rice, 2 roti, 100 g paneer", "late": "40 g roasted chana, 10 almonds"]
     static let choices: [String: [(String, String)]] = [
         "wake": [("up", "I'm up")], "bath": [("done", "Done")],
-        "meal": [("planned", "Ate as planned"), ("other", "Something else"), ("none", "Not eating")],
-        "work": [("done", "Done"), ("other", "Did something else")],
+        "meal": [("planned", "As planned"), ("other", "Something else"), ("none", "Not eating")],
+        "work": [("done", "Done"), ("other", "Something else")],
         "brk": [("done", "Done")], "game": [("done", "Done"), ("over", "Ran over")],
         "gym": [("going", "Going"), ("done", "Done"), ("tomorrow", "Tomorrow")],
         "call": [("done", "Done"), ("long", "Ran long")], "wind": [("done", "Done")], "bed": [("bed", "Going to bed")],
         "event": [("done", "Done")], "habit": [("done", "Done")],
     ]
+    enum Phase: String { case start, on, over }
+    static func phase(_ b: RBlock, begun: Bool, cur: Int, ring: RoutineRinging) -> Phase {
+        let last = stays.contains(b.kind) ? max(b.end, b.start + ring.every * ring.times + 15) : b.end
+        return cur >= last ? .over : begun ? .on : .start
+    }
+    static func buttons(_ kind: String, _ p: Phase) -> [(String, String)] {
+        switch (kind, p) {
+        case ("wake", .over): return [("up", "I got up")]
+        case ("wake", _): return [("up", "I'm up")]
+        case ("meal", .over): return [("planned", "Ate as planned"), ("other", "Something else"), ("none", "Didn't eat")]
+        case ("meal", _): return [("planned", "Eating as planned"), ("other", "Something else"), ("none", "Not eating")]
+        case ("gym", .start): return [("going", "Going"), ("tomorrow", "Tomorrow")]
+        case ("gym", .on): return [("done", "Done")]
+        case ("gym", .over): return [("done", "Went"), ("tomorrow", "Tomorrow")]
+        case ("bed", .over): return [("bed", "Went to bed")]
+        case ("bed", _): return [("bed", "Going to bed")]
+        case ("habit", .over): return [("done", "Done")]
+        case ("habit", _): return [("done", "Start")]
+        case ("work", .start): return [("start", "Start"), ("other", "Doing something else")]
+        case ("work", .on): return [("done", "Done"), ("other", "Doing something else")]
+        case ("work", .over): return [("done", "Done"), ("other", "Did something else")]
+        case ("bath", .start), ("wind", .start): return [("start", "Start"), ("done", "Done already")]
+        case ("game", .over): return [("done", "Done"), ("over", "Ran over")]
+        case ("call", .over): return [("done", "Done"), ("long", "Ran long")]
+        case (_, .start): return [("start", "Start")]
+        default: return [("done", "Done")]
+        }
+    }
+    static func press(_ kind: String) -> (text: String, icon: String, opens: Bool) {
+        switch kind {
+        case "wake": return ("I'm up", "sun.max.fill", true)
+        case "meal": return ("Eating now", "fork.knife", true)
+        case "gym": return ("Going", "figure.walk", false)
+        case "bed": return ("Going to bed", "bed.double.fill", false)
+        default: return ("Start", "play.fill", false)
+        }
+    }
+    static func notYet(_ kind: String) -> String {
+        ["wake": "Still in bed", "meal": "Not eating yet", "gym": "Not going yet", "bed": "Not in bed yet"][kind] ?? "Not started yet"
+    }
     static let lateReasons: [(id: String, name: String, icon: String, kinds: [String])] = [
         ("call", "On a call", "phone.fill", []), ("overran", "The last thing ran over", "clock.arrow.circlepath", []),
         ("work", "Busy with work", "laptopcomputer", []), ("food", "Food isn't ready", "frying.pan.fill", ["meal"]),
@@ -99,6 +139,11 @@ enum Routine {
         (5, "Woke up fresh"), (4, "Took a while to fall asleep, a bit tired"), (3, "Slept less than planned"),
         (2, "Woke up in between or too early"), (1, "Slept too late, routine off")]
     static func sleepStar(_ n: Int?) -> String { sleepStars.first(where: { $0.stars == n })?.name ?? "" }
+    static func settle(_ stars: Int) -> Int { [4: 40, 2: 35][stars] ?? 15 }
+    static func slept(bed: String, woke: String, asleep: Int) -> Int? {
+        guard let b = RTime.mins(bed), let w = RTime.mins(woke) else { return nil }
+        return max(0, (w - b + 1440) % 1440 - asleep)
+    }
     static let quick = ["wake": 5, "bath": 10, "breakfast": 15]
     static let quickWash = "Quick face wash"
     static let enough = 450
@@ -113,6 +158,7 @@ enum Routine {
     static func presetIcon(_ name: String) -> String { presets.first(where: { $0.name == name })?.icon ?? "bell.fill" }
     static func cancelChoice(_ kind: String) -> String { ["gym", "wake", "bath", "wind", "bed"].contains(kind) ? "skip" : "none" }
     static func answerName(_ kind: String, _ choice: String) -> String {
+        if kind == "bed" && choice == "bed" { return "In bed" }
         if let c = choices[kind]?.first(where: { $0.0 == choice }) { return c.1 }
         return choice == "none" || choice == "skip" ? "Cancelled" : choice
     }
@@ -324,6 +370,8 @@ struct RoutineDay: Codable, Equatable {
     var delays: [RoutineDelay]?
     var late: RoutineLate?
     var begun: [String: String]?
+    var started: [String: String]?
+    var stopped: [String: [String]]?
 }
 
 struct RoutineAnswer: Codable, Equatable, Identifiable {
@@ -338,4 +386,5 @@ struct RoutineAnswer: Codable, Equatable, Identifiable {
     var at: String
     var gone = false
     var reason: String?
+    var asleep: Int?
 }

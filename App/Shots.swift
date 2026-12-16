@@ -87,6 +87,12 @@ struct ShotView: View {
                                        RoutineSync.Clock(mode: "break", until: Date().addingTimeInterval(540), left: 0, pc: true))
             if Shots.name == "pcon" { return nav(RtTimerPage()) }
             return AnyView(RoutinePage())
+        case "start", "started", "startday", "startedday", "workwhy":
+            store.answer(day, lunch, "planned", at: lunch.at)
+            store.move(day, focus, to: RTime.clock(max(0, cur - 12)), every: false, push: false)
+            if Shots.name.hasPrefix("started") { store.start(day, id: "f1") } else { store.stop(day, id: "f1") }
+            if Shots.name == "workwhy" { return nav(RtWhy(day: day, block: find("f1")) {}) }
+            return Shots.name.hasSuffix("day") ? AnyView(RoutinePage()) : AnyView(BlockSheet(day: day, block: find("f1"), full: true))
         case "done": return AnyView(BlockSheet(day: day, block: find("wake"), full: true))
         case "dayoffend":
             store.endDay(day, from: lunch, reason: "unwell", note: "", keep: true)
@@ -114,6 +120,13 @@ struct ShotView: View {
             }
             return AnyView(RoutinePage())
         case "early": return AnyView(RoutinePage())
+        case "lastbed":
+            store.answer(day, find("wake", day), "up", rating: 5, at: "09:40")
+            return AnyView(BlockSheet(day: last, block: find("bed", last), full: true))
+        case "slept":
+            store.answer(last, find("bed", last), "bed", at: "01:20")
+            store.answer(day, find("wake", day), "up", rating: 5, at: "09:40", asleep: 15)
+            return AnyView(BlockSheet(day: day, block: find("wake", day), full: true))
         case "up", "upplain", "quick", "quickday":
             if Shots.name != "upplain" { store.answer(last, find("bed", last), "bed", at: "03:30") }
             if Shots.name.hasPrefix("quick") {

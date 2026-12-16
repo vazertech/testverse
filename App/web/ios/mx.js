@@ -534,15 +534,16 @@
     const open = (Array.isArray(R.open) ? R.open : []).filter(o => o && ok(o.id));
     const ask = open.slice(-3).reverse().map(o => {
       const to = `routine/${R.day}/${o.id}`, what = esc(o.title);
-      return `<div class="mx-ask"><div class="mx-askh"><b>${what}</b><small>${o.late ? "Late, since" : "Since"} ${esc(o.at)}</small></div><div class="mx-askb">`
-        + `<button type="button" class="on" data-mxopen="${to}" aria-label="Answer ${what}">Answer</button>`
+      const go = esc(o.go || "Answer");
+      return `<div class="mx-ask"><div class="mx-askh"><b>${what}</b><small>${o.late ? "Delayed, since" : "Since"} ${esc(o.at)}</small></div><div class="mx-askb">`
+        + `<button type="button" class="on" data-mxopen="${to}${o.direct ? "/start" : ""}" aria-label="${go}: ${what}">${go}</button>`
         + `<button type="button" data-mxopen="${to}/why" aria-label="Delay ${what}">Delay</button>`
         + `<button type="button" data-mxopen="${to}/cancel" aria-label="Cancel ${what}">Cancel</button></div></div>`;
-    }).join("") + (open.length > 3 ? `<button type="button" class="mx-askmore" data-mxopen="routine">${open.length - 3} more to answer</button>` : "");
+    }).join("") + (open.length > 3 ? `<button type="button" class="mx-askmore" data-mxopen="routine">${open.length - 3} more waiting</button>` : "");
     const line = R.night ? esc(R.night) : R.off ? "Off today · " + esc(R.off) : n ? `${esc(n.at)}–${esc(n.end)} ${esc(n.title)}`
-      : wait.length ? `${wait.length} to answer` : "Nothing left today";
+      : wait.length ? `${wait.length} waiting` : "Nothing left today";
     return `<section class="mx-dls" data-mx="routine"><div class="mx-dlh"><h2 class="v2-sec">Your day</h2>`
-      + `<button type="button" class="mx-dladd" data-mxopen="alarms" aria-label="Alarms">${BELL}</button></div>`
+      + `<button type="button" class="mx-dladd mx-dlbell" data-mxopen="alarms">${BELL}<span>Alarms</span></button></div>`
       + `<button type="button" class="mx-card mx-strip" data-mxopen="routine"><span class="mx-ci">${IC.cal}</span><span class="mx-ct"><b>${kind}</b>`
       + `<small>${line}</small></span>${IC.chev}</button>${ask}</section>`;
   }

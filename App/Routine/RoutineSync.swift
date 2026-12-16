@@ -126,7 +126,7 @@ final class RoutineSync: ObservableObject {
 
     func hush(_ day: String, _ block: String) async {
         guard active, !pcs.isEmpty else { return }
-        _ = await MooLink.shared.relay("/relay/routine", ["hush": ["day": day, "block": block]])
+        await push(["hush": ["day": day, "block": block]])
     }
 
     func setClock(_ mode: String, minutes: Int = 0, block: String = "") async {
@@ -156,7 +156,7 @@ final class RoutineSync: ObservableObject {
             let at = (h["at"] as? NSNumber)?.doubleValue ?? 0
             if at > keep.double(forKey: "routine.sync.hush") {
                 keep.set(at, forKey: "routine.sync.hush")
-                RoutineAlarms.shared.silence(d, b)
+                RoutineAlarms.shared.silence(d, b, at: at > 0 ? Date(timeIntervalSince1970: at / 1000 - skew) : Date())
             }
         }
         if !(j["plan"] is [String: Any]) { taken = 0; dirty = true }
@@ -233,6 +233,18 @@ final class RoutineSync: ObservableObject {
     #endif
 }
 
+struct RtTimerSheet: View {
+    var body: some View {
+        NavigationStack {
+            RtTimerPage().toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { MooLink.shared.tab = "moo" } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
+                }
+            }
+        }
+    }
+}
+
 struct RtTimerPage: View {
     @ObservedObject private var sync = RoutineSync.shared
     @ObservedObject private var store = RoutineStore.shared
@@ -262,7 +274,7 @@ struct RtTimerPage: View {
         }
         .background(Paper.page)
         .safeAreaInset(edge: .bottom) {
-            RtButton(title: sync.code.isEmpty ? (sync.pcs.isEmpty ? "Connect my PC" : "Connect another PC") : "New code", strong: sync.code.isEmpty && sync.pcs.isEmpty) {
+            RtButton(title: sync.code.isEmpty ? (sync.pcs.isEmpty ? "Show the code" : "Connect another PC") : "New code", strong: sync.code.isEmpty && sync.pcs.isEmpty) {
                 asking = true
                 Task { await sync.askCode(); asking = false }
             }
@@ -312,7 +324,7 @@ struct RtTimerPage: View {
                 RtHeading(text: "Address")
                 Text((Pairing.origin ?? "").replacingOccurrences(of: "https://", with: "")).font(.body).textSelection(.enabled)
             }
-            Text("On the PC: click the break timer in the bar, click Kosmos at the bottom of its card, type both, then Connect.").font(.subheadline).foregroundStyle(.secondary)
+            Text("On the PC: click the break timer in the bar, then the small arrow beside Break now, then Kosmos. Type both there and press Connect.").font(.subheadline).foregroundStyle(.secondary)
         }
         .rtCard(26)
     }

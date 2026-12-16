@@ -62,13 +62,12 @@ jobs:
           }
           xcrun simctl ui "$dev" appearance light
           shoot day day 12
-          for s in answer bath cancel time week settings late why whypicked waits alarms alarmsown ringing add preset longer pc pcon yourpc; do shoot $s $s; done
-          for s in food foodpicked foodsearch; do shoot $s $s; done
+          for s in answer bath week settings late why whypicked waits alarms ringing start started startday startedday workwhy food; do shoot $s $s; done
           for s in night nightbed nightin; do shoot $s $s 5 3; done
           shoot early early 5 8
-          for s in up upplain quick quickday; do shoot $s $s 5 11; done
+          for s in up upplain lastbed slept quick quickday; do shoot $s $s 5 11; done
           xcrun simctl ui "$dev" appearance dark
-          for s in late alarms waits foodpicked; do shoot $s $s-dark; done
+          for s in late start waits why; do shoot $s $s-dark; done
           shoot night night-dark 5 3
           shoot up up-dark 5 11
       - uses: actions/upload-artifact@v4

@@ -290,6 +290,8 @@ html.v2.ios-app .mx-dladd { display: grid; place-items: center; width: 32px; hei
   border-radius: 50%; background: var(--soft, #F2F2F7); color: var(--ink); cursor: pointer; }
 html.v2.ios-app .mx-dladd svg { width: 18px; height: 18px; stroke-width: 2.2; }
 
+html.v2.ios-app .mx-dlbell { display: flex; align-items: center; gap: 6px; width: auto; padding: 0 13px 0 11px; border-radius: 16px; font: inherit; font-size: 14px; font-weight: 600; }
+
 html.v2.ios-app .mx-ask { margin-top: 10px; padding: 14px; border-radius: 18px; background: var(--soft, #F2F2F7); }
 html.v2.ios-app .mx-askh { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 html.v2.ios-app .mx-askh b { font: 600 16px/1.25 var(--sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

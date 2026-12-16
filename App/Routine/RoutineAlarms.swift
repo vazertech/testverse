@@ -9,14 +9,23 @@ import UserNotifications
 final class RoutineAlarms: ObservableObject {
     static let shared = RoutineAlarms()
     @Published var state = ""
+    @Published private(set) var count = 0
+    @Published private(set) var missed = 0
     private var repeats: [Int] {
         let r = RoutineStore.shared.settings.ringSet
         return r.times > 0 ? (1...r.times).map { $0 * r.every } : []
     }
 
-    private var ids: [String] {
-        get { UserDefaults.standard.stringArray(forKey: "routine.alarms") ?? [] }
-        set { UserDefaults.standard.set(newValue, forKey: "routine.alarms") }
+    private var sets: [RoutineSet] {
+        get {
+            if let d = UserDefaults.standard.data(forKey: "routine.sets"), let l = try? JSONDecoder().decode([RoutineSet].self, from: d) { return l }
+            return (UserDefaults.standard.stringArray(forKey: "routine.alarms") ?? []).compactMap { s in
+                let p = s.split(separator: "|").map(String.init)
+                guard p.count == 4, let t = Int(p[1]) else { return nil }
+                return RoutineSet(id: p[0], at: t, day: p[2], block: p[3], says: "")
+            }
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "routine.sets") }
     }
     private var notes: [String] {
         get { UserDefaults.standard.stringArray(forKey: "routine.notes") ?? [] }
@@ -31,10 +40,27 @@ final class RoutineAlarms: ObservableObject {
     func reschedule() {
         pending?.cancel()
         pending = Task { [weak self] in
+            let hold = UIApplication.shared.beginBackgroundTask(withName: "routine.alarms")
             try? await Task.sleep(nanoseconds: 400_000_000)
-            guard !Task.isCancelled else { return }
-            await self?.setAll()
+            if !Task.isCancelled { await self?.apply() }
+            UIApplication.shared.endBackgroundTask(hold)
         }
+    }
+
+    private var running: Task<Void, Never>?
+    private var dirty = false
+    func apply() async {
+        dirty = true
+        if let r = running { await r.value; return }
+        let t = Task { @MainActor in
+            while self.dirty {
+                self.dirty = false
+                await self.setAll()
+            }
+            self.running = nil
+        }
+        running = t
+        await t.value
     }
 
     func rings(now: Date = Date()) -> [(day: String, block: RBlock, at: Date, n: Int)] {
@@ -59,47 +85,100 @@ final class RoutineAlarms: ObservableObject {
         #if targetEnvironment(simulator)
         if Shots.on { return }
         #endif
-        let store = RoutineStore.shared
-        clearNotes()
-        await clearAlarms()
-        guard enabled else { return }
-        await setNotes(store)
-        guard #available(iOS 26.0, *) else { state = "old"; await setFallback(); return }
+        guard enabled else {
+            if #available(iOS 26.0, *) { for s in sets { if let id = UUID(uuidString: s.id) { try? AlarmManager.shared.cancel(id: id) } } }
+            sets = []
+            count = 0
+            missed = 0
+            setNotes(loud: [])
+            return
+        }
+        guard #available(iOS 26.0, *) else { state = "old"; setNotes(loud: rings()); return }
         let manager = AlarmManager.shared
         var auth = manager.authorizationState
         if auth == .notDetermined { auth = (try? await manager.requestAuthorization()) ?? .denied }
-        guard auth == .authorized else { state = "off"; await setFallback(); return }
+        guard auth == .authorized else { state = "off"; count = 0; setNotes(loud: rings()); return }
         state = ""
-        var made = ids
-        let start = Date()
-        for r in rings(now: start).sorted(by: { (Routine.rank($0, start), $0.at) < (Routine.rank($1, start), $1.at) }) {
-            let id = UUID(), late = r.n > 0, asks = Routine.asks(r.block)
-            let title = Self.title(r.block, store: store, again: r.n, day: r.day)
-            let alert = AlarmPresentation.Alert(
-                title: LocalizedStringResource(stringLiteral: title),
-                stopButton: !asks ? AlarmButton(text: "Start", textColor: .white, systemImageName: "play.fill")
-                    : late ? AlarmButton(text: "Say why", textColor: .white, systemImageName: "text.bubble.fill")
-                    : AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.fill"),
-                secondaryButton: late && !asks ? AlarmButton(text: "Say why", textColor: .black, systemImageName: "text.bubble.fill")
-                    : AlarmButton(text: "Answer", textColor: .black, systemImageName: "checkmark"),
-                secondaryButtonBehavior: .custom)
-            let attributes = AlarmAttributes<RoutineRing>(presentation: AlarmPresentation(alert: alert),
-                                                          metadata: RoutineRing(day: r.day, block: r.block.id), tintColor: .orange)
-            let why = RoutineRingWhy(alarmID: id.uuidString, day: r.day, block: r.block.id)
-            let quiet: any LiveActivityIntent = late && asks ? why
-                : RoutineRingStop(alarmID: id.uuidString, day: r.day, block: r.block.id)
-            let open: any LiveActivityIntent = late && !asks ? why
-                : RoutineRingAnswer(alarmID: id.uuidString, day: r.day, block: r.block.id)
-            let config = AlarmManager.AlarmConfiguration<RoutineRing>(
-                countdownDuration: nil, schedule: .fixed(r.at), attributes: attributes,
-                stopIntent: quiet,
-                secondaryIntent: open,
-                sound: Self.sound(store.settings.ringSet.secs))
-            if (try? await manager.schedule(id: id, configuration: config)) != nil {
-                made.append("\(id.uuidString)|\(Int(r.at.timeIntervalSince1970))|\(r.day)|\(r.block.id)")
-            }
+        let refused = await setAlarms()
+        missed = refused.count
+        setNotes(loud: refused)
+    }
+
+    @available(iOS 26.0, *)
+    private func setAlarms() async -> [Routine.Ring] {
+        let manager = AlarmManager.shared, store = RoutineStore.shared, now = Date()
+        let stamp = Int(now.timeIntervalSince1970), secs = store.settings.ringSet.secs
+        var ring: [String: Routine.Ring] = [:]
+        var want: [RoutineSet] = []
+        for r in rings(now: now).sorted(by: { (Routine.rank($0, now), $0.at) < (Routine.rank($1, now), $1.at) }) {
+            let says = Self.title(r.block, store: store, again: r.n, day: r.day) + "|" + Routine.press(r.block.kind).text + "|\(secs)"
+            let s = RoutineSet(at: Int(r.at.timeIntervalSince1970), day: r.day, block: r.block.id, says: says)
+            ring[s.key] = r
+            want.append(s)
         }
-        ids = made
+        let there = try? manager.alarms
+        let plan = Routine.changes(have: sets, want: want, now: stamp, live: there.map { Set($0.map { $0.id.uuidString }) }) { s in
+            guard let b = store.blocks(s.day).first(where: { $0.id == s.block }) else { return false }
+            return store.answers(s.day)[b.key] == nil && !store.begun(s.day, b) && !store.isOff(b, s.day) && b.start <= RTime.nowRel(now)
+        }
+        for d in plan.drop { if let id = UUID(uuidString: d.id) { try? manager.cancel(id: id) } }
+        var kept = plan.keep
+        sets = kept
+        let others = Set((UserDefaults.standard.stringArray(forKey: "alarmtest.ids") ?? []) + [UserDefaults.standard.string(forKey: "routine.try") ?? ""])
+        for a in there ?? [] where a.state != .alerting && !others.contains(a.id.uuidString) && !kept.contains(where: { $0.id == a.id.uuidString }) {
+            try? manager.cancel(id: a.id)
+        }
+        var refused: [Routine.Ring] = [], fails = 0
+        for s in plan.add {
+            guard let r = ring[s.key] else { continue }
+            var made: String?
+            if fails < 3 { made = try? await put(r, secs) }
+            if made == nil && fails < 3 {
+                let mine = Routine.rank(r, now)
+                let later = kept.indices.compactMap { i -> (i: Int, rank: Int, at: Int)? in
+                    guard let o = ring[kept[i].key] else { return nil }
+                    let n = Routine.rank(o, now)
+                    return n > mine ? (i, n, kept[i].at) : nil
+                }
+                let last = later.max { $0.rank == $1.rank ? $0.at < $1.at : $0.rank < $1.rank }?.i
+                if let last, let id = UUID(uuidString: kept[last].id) {
+                    try? manager.cancel(id: id)
+                    if let gone = ring[kept[last].key] { refused.append(gone) }
+                    kept.remove(at: last)
+                }
+                made = try? await put(r, secs)
+            }
+            guard let made else { refused.append(r); fails += 1; continue }
+            fails = 0
+            var set = s
+            set.id = made
+            kept.append(set)
+            sets = kept
+        }
+        sets = kept
+        UserDefaults.standard.removeObject(forKey: "routine.alarms")
+        count = kept.filter { $0.at > stamp }.count
+        return refused
+    }
+
+    @available(iOS 26.0, *)
+    private func put(_ r: Routine.Ring, _ secs: Int) async throws -> String {
+        let id = UUID(), press = Routine.press(r.block.kind)
+        let alert = AlarmPresentation.Alert(
+            title: LocalizedStringResource(stringLiteral: Self.title(r.block, store: RoutineStore.shared, again: r.n, day: r.day)),
+            stopButton: AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.fill"),
+            secondaryButton: AlarmButton(text: LocalizedStringResource(stringLiteral: press.text), textColor: .black, systemImageName: press.icon),
+            secondaryButtonBehavior: .custom)
+        let attributes = AlarmAttributes<RoutineRing>(presentation: AlarmPresentation(alert: alert),
+                                                      metadata: RoutineRing(day: r.day, block: r.block.id), tintColor: .orange)
+        let go: any LiveActivityIntent = press.opens ? RoutineRingAnswer(alarmID: id.uuidString, day: r.day, block: r.block.id)
+            : RoutineRingStart(alarmID: id.uuidString, day: r.day, block: r.block.id)
+        let config = AlarmManager.AlarmConfiguration<RoutineRing>(
+            countdownDuration: nil, schedule: .fixed(r.at), attributes: attributes,
+            stopIntent: RoutineRingStop(alarmID: id.uuidString, day: r.day, block: r.block.id),
+            secondaryIntent: go, sound: Self.sound(secs))
+        _ = try await AlarmManager.shared.schedule(id: id, configuration: config)
+        return id.uuidString
     }
 
     static let lengths = [30, 60, 120, 300, 0]
@@ -121,18 +200,30 @@ final class RoutineAlarms: ObservableObject {
         let config = AlarmManager.AlarmConfiguration<RoutineRing>(
             countdownDuration: nil, schedule: .fixed(Date().addingTimeInterval(10)), attributes: attributes,
             stopIntent: nil, secondaryIntent: nil, sound: Self.sound(RoutineStore.shared.settings.ringSet.secs))
-        return (try? await manager.schedule(id: UUID(), configuration: config)) != nil
+        let id = UUID()
+        UserDefaults.standard.set(id.uuidString, forKey: "routine.try")
+        return (try? await manager.schedule(id: id, configuration: config)) != nil
     }
 
-    func silence(_ day: String, _ block: String) {
-        RoutineStore.shared.begin(day, id: block)
-        guard #available(iOS 26.0, *) else { return }
-        for s in ids {
-            let p = s.split(separator: "|").map(String.init)
-            guard p.count == 4, p[2] == day, p[3] == block, let t = Double(p[1]), t <= Date().timeIntervalSince1970,
-                  let id = UUID(uuidString: p[0]) else { continue }
-            try? AlarmManager.shared.stop(id: id)
+    func silence(_ day: String, _ block: String, at t: Date = Date()) {
+        let store = RoutineStore.shared
+        if let b = store.blocks(day).first(where: { $0.id == block }) {
+            if Routine.stays.contains(b.kind) { store.stop(day, id: block, at: t) } else { store.start(day, id: block, at: t) }
         }
+        guard #available(iOS 26.0, *) else { return }
+        for s in sets where s.day == day && s.block == block && s.at <= Int(Date().timeIntervalSince1970) {
+            if let id = UUID(uuidString: s.id) { try? AlarmManager.shared.stop(id: id) }
+        }
+    }
+
+    func goodNight(_ day: String) {
+        guard let a = RoutineStore.shared.answers(day)["bed"], a.choice == "bed" else { return }
+        let n = UNMutableNotificationContent()
+        n.title = "In bed since " + a.at
+        n.body = RoutineStore.shared.wakeTime(after: day).map { "The alarm is at " + $0 + "." } ?? "Good night"
+        n.interruptionLevel = .passive
+        n.userInfo = ["open": "routine/\(day)/bed"]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "routine.night", content: n, trigger: nil))
     }
 
     static func title(_ b: RBlock, store: RoutineStore, again: Int, day: String) -> String {
@@ -145,45 +236,18 @@ final class RoutineAlarms: ObservableObject {
         if b.kind == "wind" { t = "PC off by " + RTime.hhmm((RTime.mins(b.at) ?? 0) + 10) + " · night routine" }
         else if b.kind == "brk" { t += " · " + Routine.span(b.mins) }
         else if !Routine.stays.contains(b.kind) { t += (b.project.isEmpty ? "" : " · " + b.project) + " · until " + b.endClock }
-        return again == 0 ? t : b.title + (Routine.asks(b) ? " · not answered yet" : " · not started yet")
+        if again > 0, store.dayData(day).started?[b.id] != nil {
+            if b.kind == "meal" { return b.title + " · what did you eat?" }
+            if b.kind == "wake" { return "Good morning · are you up?" }
+        }
+        return again == 0 ? t : b.title + " · delayed, was " + b.at
     }
 
-    private func clearAlarms() async {
-        guard #available(iOS 26.0, *) else { ids = []; return }
-        let now = Date().timeIntervalSince1970, back = UIApplication.shared.applicationState == .background
+    private func setNotes(loud: [Routine.Ring]) {
         let store = RoutineStore.shared
-        var left: [String] = []
-        for s in ids {
-            let p = s.split(separator: "|").map(String.init)
-            guard let id = UUID(uuidString: p[0]) else { continue }
-            if back, p.count == 4, let t = Double(p[1]), t <= now, t > now - 900, store.answers(p[2])[p[3]] == nil,
-               let b = store.blocks(p[2]).first(where: { $0.id == p[3] }), !store.isOff(b, p[2]), b.start <= RTime.nowRel() {
-                left.append(s)
-            } else { try? AlarmManager.shared.cancel(id: id) }
-        }
-        ids = left
-    }
-
-    private func clearNotes() {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: notes)
-        notes = []
-    }
-
-    private func setFallback() async {
-        var made = notes
-        for r in rings() {
-            let id = "routine.ring.\(r.day).\(r.block.id).\(r.n)"
-            add(id, at: r.at, title: Self.title(r.block, store: RoutineStore.shared, again: r.n, day: r.day),
-                body: r.n > 0 ? "Answer it, or say why not" : "Tap to answer",
-                open: "routine/\(r.day)/\(r.block.id)" + (r.n > 0 ? "/why" : ""), loud: true)
-            made.append(id)
-        }
-        notes = made
-    }
-
-    private func setNotes(_ store: RoutineStore) async {
         let now = Date(), today = RTime.today(now)
         var list: [(Date, String, String, String, String)] = []
+        let ringing = enabled ? rings(now: now).map { $0.at } : []
         for day in [today, RTime.add(today, 1)] {
             let ans = store.answers(day)
             for b in store.blocks(day) where !(b.ring && Routine.stays.contains(b.kind)) && !store.isOff(b, day) && ans[b.key] == nil {
@@ -217,19 +281,30 @@ final class RoutineAlarms: ObservableObject {
         }
         let horizon = now.addingTimeInterval(30 * 3600)
         var made: [String] = []
-        for n in list.filter({ $0.0 > now && $0.0 < horizon }).sorted(by: { $0.0 < $1.0 }).prefix(50) {
-            add(n.1, at: n.0, title: n.2, body: n.3, open: n.4, loud: false)
+        for r in loud.sorted(by: { $0.at < $1.at }).prefix(30) {
+            let id = "routine.ring.\(r.day).\(r.block.id).\(r.n)"
+            add(id, at: r.at, title: Self.title(r.block, store: store, again: r.n, day: r.day), body: "Tap to start it, or to say later",
+                open: "routine/\(r.day)/\(r.block.id)", how: .timeSensitive)
+            made.append(id)
+        }
+        let checks = enabled ? list.filter { n in
+            n.0 > now && n.0 < horizon && !(n.1.hasPrefix("routine.e.") && ringing.contains { abs($0.timeIntervalSince(n.0)) <= 120 })
+        } : []
+        for n in checks.sorted(by: { $0.0 < $1.0 }).prefix(50 - made.count) {
+            add(n.1, at: n.0, title: n.2, body: n.3, open: n.4, how: n.1.hasPrefix("routine.e.") ? .passive : .active)
             made.append(n.1)
         }
+        let gone = Set(notes).subtracting(made)
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: Array(gone))
         notes = made
     }
 
-    private func add(_ id: String, at: Date, title: String, body: String, open: String, loud: Bool) {
+    private func add(_ id: String, at: Date, title: String, body: String, open: String, how: UNNotificationInterruptionLevel) {
         let n = UNMutableNotificationContent()
         n.title = title
         n.body = body
-        n.sound = .default
-        if loud { n.interruptionLevel = .timeSensitive }
+        if how != .passive { n.sound = .default }
+        n.interruptionLevel = how
         if !open.isEmpty { n.userInfo = ["open": open] }
         let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: n,
@@ -256,20 +331,20 @@ struct RoutineRingAnswer: LiveActivityIntent {
         if let id = UUID(uuidString: alarmID) { try? AlarmManager.shared.stop(id: id) }
         let d = day, b = block
         await MainActor.run {
+            RoutineStore.shared.start(d, id: b)
             RoutineStore.shared.askDay = d
             RoutineStore.shared.askBlock = b
             RoutineStore.shared.askWhat = ""
-            RoutineStore.shared.begin(d, id: b)
             MooLink.shared.tab = "routineask"
         }
+        await RoutineSync.shared.hush(d, b)
         return .result()
     }
 }
 
 @available(iOS 26.0, *)
-struct RoutineRingWhy: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Say why"
-    static let openAppWhenRun = true
+struct RoutineRingStart: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Start"
     @Parameter(title: "Alarm") var alarmID: String
     @Parameter(title: "Day") var day: String
     @Parameter(title: "Block") var block: String
@@ -278,14 +353,11 @@ struct RoutineRingWhy: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         if let id = UUID(uuidString: alarmID) { try? AlarmManager.shared.stop(id: id) }
         let d = day, b = block
-        await MainActor.run {
-            RoutineStore.shared.askDay = d
-            RoutineStore.shared.askBlock = b
-            RoutineStore.shared.askWhat = "why"
-            RoutineStore.shared.begin(d, id: b)
-            MooLink.shared.tab = "routineask"
-        }
+        await MainActor.run { RoutineStore.shared.start(d, id: b) }
+        await RoutineAlarms.shared.apply()
+        if b == "bed" { await MainActor.run { RoutineAlarms.shared.goodNight(d) } }
         await RoutineSync.shared.hush(d, b)
+        await RoutineStore.shared.flush()
         return .result()
     }
 }
@@ -301,7 +373,8 @@ struct RoutineRingStop: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         if let id = UUID(uuidString: alarmID) { try? AlarmManager.shared.stop(id: id) }
         let d = day, b = block
-        await MainActor.run { RoutineStore.shared.begin(d, id: b) }
+        await MainActor.run { RoutineStore.shared.stop(d, id: b) }
+        await RoutineAlarms.shared.apply()
         await RoutineSync.shared.hush(d, b)
         return .result()
     }

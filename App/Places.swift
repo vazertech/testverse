@@ -319,6 +319,7 @@ enum Background {
                 await MooLink.shared.refresh(wait: true)
                 await MooLink.shared.flush()
                 await RoutineSync.shared.pull()
+                await RoutineAlarms.shared.apply()
                 await WidgetBoard.wait()
                 if PulseKey.ready { await PulseInbox.shared.refresh() }
                 if SlackKey.ready { await SlackStore.shared.backgroundLook() }

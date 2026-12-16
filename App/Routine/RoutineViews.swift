@@ -278,16 +278,16 @@ struct RoutinePage: View {
         } else if let a = store.inBed(now), wait.isEmpty {
             goodNight(a)
         } else if let b = wait.first ?? store.next(now) {
-            let due = !wait.isEmpty, on = b.start <= RTime.nowRel(now)
+            let due = !wait.isEmpty, on = b.start <= RTime.nowRel(now), going = store.startedLine(day, b)
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(due ? "Waiting since " + b.at : on ? "Now, until " + b.endClock : "Next, at " + b.at)
+                    Text(due ? sinceLine(b) : going ?? (on ? "Now, until " + b.endClock : "Next, at " + b.at))
                         .font(.subheadline.weight(.medium).monospacedDigit())
                         .foregroundStyle(due ? Color.orange : Color.secondary)
                     Text(b.title).font(.title3.weight(.semibold))
                     if let t = store.tip(b, day) { Text(t.line).foregroundStyle(.secondary) }
                 }
-                if due || on { RtButton(title: "Answer") { open = b } } else if b.kind == "wake" {
+                if due || on { RtButton(title: store.step(day, b, now).title) { go(b) } } else if b.kind == "wake" {
                     RtButton(title: "I'm up already", strong: false) { open = b }                    // 0.87
                 }
                 if due { later(b) }
@@ -298,6 +298,17 @@ struct RoutinePage: View {
         }
     }
 
+    private func go(_ b: RBlock) {
+        guard store.step(day, b, now).direct else { open = b; return }
+        store.start(day, id: b.id)
+        Haptic.done()
+        Task { await RoutineSync.shared.hush(day, b.key) }
+    }
+
+    private func sinceLine(_ b: RBlock) -> String {
+        store.phase(day, b, now) == .over ? "Waiting since " + b.at : store.isLate(day, b, now) ? "Delayed, since " + b.at : "Now, since " + b.at
+    }
+
     private func waiting(_ w: RBlock) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -306,7 +317,7 @@ struct RoutinePage: View {
                 Text("since " + w.at).font(.subheadline.monospacedDigit()).foregroundStyle(Color.orange)
             }
             HStack(spacing: 8) {
-                RtChip(title: "Answer", on: true) { open = w }
+                RtChip(title: store.step(day, w, now).title, on: true) { go(w) }
                 RtChip(title: "Delay", on: false) { act = Act(what: "why", block: w) }
                 RtChip(title: "Cancel", on: false) { act = Act(what: "cancel", block: w) }
             }
@@ -394,6 +405,9 @@ struct RoutinePage: View {
         .buttonStyle(.plain)
         .contextMenu {
             if a == nil && !off && b.of.isEmpty {
+                if isToday && store.step(day, b, now).direct && !store.begun(day, b) {
+                    Button { go(b) } label: { Label(store.step(day, b, now).title, systemImage: "play") }
+                }
                 Button { open = b } label: { Label("Open", systemImage: "checkmark.circle") }
                 if isToday { Button { act = Act(what: "why", block: b) } label: { Label("Delay", systemImage: "clock.arrow.circlepath") } }
                 Button { act = Act(what: "cancel", block: b) } label: { Label("Cancel", systemImage: "xmark.circle") }
@@ -414,10 +428,17 @@ struct RoutinePage: View {
     }
 
     private func subLine(_ b: RBlock, _ a: RoutineAnswer?, _ off: Bool) -> String {
-        if let a { return Self.short(a, b) }
+        if let a {
+            if a.choice == "bed" { return "In bed at " + a.at }
+            let slept = b.kind == "wake" ? store.slept(day).map { ", " + Routine.span($0) } ?? "" : ""
+            return Self.short(a, b) + slept
+        }
         if let e = store.covering(b, day) { return "Instead: " + e.name }
         if off { return "" }
         var parts: [String] = []
+        if let l = store.startedLine(day, b) { parts.append(l) } else if store.isLate(day, b, now), store.phase(day, b, now) == .start {
+            parts.append("Not started yet")
+        }
         if !b.project.isEmpty { parts.append(b.project) }
         if b.kind == "meal", let m = store.settings.meals[b.meal], !m.isEmpty { parts.append(m) }
         if b.cut > 0 { parts.append("\(b.cut) min less today") }
@@ -620,7 +641,7 @@ struct RoutineWeek: View {
         let w = d.work.values.reduce(0, +)
         if w > 0 { parts.append("Work " + Routine.span(w)) }
         if d.events > 0 { parts.append("Events " + Routine.span(d.events)) }
-        if let s = d.sleep { parts.append("Sleep " + String(repeating: "★", count: s)) }
+        if let s = d.sleep { parts.append("Sleep " + (d.slept.map { Routine.span($0) + " " } ?? "") + String(repeating: "★", count: s)) }
         if !d.focus.isEmpty { parts.append("Focus " + d.focus.map { String($0) }.joined(separator: ", ")) }
         return parts.joined(separator: " · ")
     }

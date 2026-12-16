@@ -471,9 +471,18 @@
     }
     if (document.documentElement.dataset.tab !== "settings") return;
     document.querySelectorAll('#uiPage [data-act="panel-pc"] small').forEach(s => {
-      const t = "Break timer code, Wake and Sleep, today's time and apps";
+      const t = "Wake and Sleep, today's time and apps";
       if (s.textContent !== t) s.textContent = t;
     });
+    const pcg = document.querySelector('#uiPage [data-act="panel-pc"]'), g = pcg && pcg.closest(".v2-group");
+    const sec = g && g.previousElementSibling;
+    if (sec && sec.matches("h2.v2-sec") && !document.querySelector("#uiPage [data-ios-day]")) {
+      const chev = SVG('<path d="m9.5 6 6 6-6 6"/>');
+      const row = (to, ic, name, sub) => `<button type="button" class="v2-item" data-mxopen="${to}">${SVG(ic)}<span><b>${name}</b><small>${sub}</small></span>${chev}</button>`;
+      sec.insertAdjacentHTML("beforebegin", '<h2 class="v2-sec" data-ios-day>Alarms and break timer</h2><div class="v2-group">'
+        + row("alarms", '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.8H4.4z"/><path d="M10 20.6a2.1 2.1 0 0 0 4 0"/>', "Alarms", "What rings, when, and for how long")
+        + row("timer", '<circle cx="12" cy="13.4" r="7.4"/><path d="M12 13.4V9.2M9.6 2.9h4.8"/>', "Break timer on my PC", "Get the code to connect it") + "</div>");
+    }
     document.querySelectorAll("#uiPage h2.v2-sec").forEach(h => {
       const next = h.nextElementSibling;
       if (h.textContent.trim() === "Notifications" && next && next.classList.contains("v2-push") && h.style.display !== "none") {

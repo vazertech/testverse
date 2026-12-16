@@ -262,6 +262,7 @@ struct Root: View {
         .sheet(isPresented: cover("routine")) { RoutinePage().presentationDragIndicator(.visible) }
         .sheet(isPresented: cover("routineask")) { RoutineAsk().presentationDragIndicator(.visible) }
         .sheet(isPresented: cover("alarms")) { NavigationStack { RtAlarms(close: true) }.presentationDragIndicator(.visible) }
+        .sheet(isPresented: cover("timer")) { RtTimerSheet().presentationDragIndicator(.visible) }
         .fullScreenCover(isPresented: cover("video")) { VideoCall() }
         .fullScreenCover(isPresented: covers(["gymstart", "gymlive"])) { GymCover() }
         .fullScreenCover(isPresented: cover("pulsechat")) { PulseChatView() }
@@ -271,7 +272,7 @@ struct Root: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
         .onChange(of: phase) { _, p in
             if p == .active { link.start() } else { link.stop() }
-            if p == .active { RoutineAlarms.shared.reschedule(); Task { await RoutineStore.shared.flush() } }
+            if p == .active { RoutineStore.shared.settleDay(); RoutineAlarms.shared.reschedule(); Task { await RoutineStore.shared.flush() } }
             if p == .active { RoutineSync.shared.start() } else if p == .background { RoutineSync.shared.stop() }
             if p == .active { PulseStore.shared.start() } else { PulseStore.shared.stop() }
             if p == .active { SlackStore.shared.start() } else if p == .background { SlackStore.shared.stop() }
@@ -376,7 +377,7 @@ enum StatusBar {
 
 @MainActor
 enum MooRoute {
-    private static let free: Set<String> = ["moo", "setup", "tools", "widgets", "gymstart", "gymlive", "body", "goal", "reels", "routine", "alarms"]
+    private static let free: Set<String> = ["moo", "setup", "tools", "widgets", "gymstart", "gymlive", "body", "goal", "reels", "routine", "alarms", "timer"]
 
     static func open(_ url: URL) {
         guard url.scheme == "mooapp", let key = url.host else { return }
@@ -406,14 +407,17 @@ enum MooRoute {
             if !sub.isEmpty && sub != "new" { Deadlines.shared.openId = sub }
             link.tab = "deadlines"
         case "routine":
+            if parts.count > 3, parts[3] == "start", RoutineStore.shared.startNow(parts[1], id: parts[2]) { return }
             if parts.count > 2 {
                 RoutineStore.shared.askDay = parts[1]
                 RoutineStore.shared.askBlock = parts[2]
-                RoutineStore.shared.askWhat = parts.count > 3 ? parts[3] : ""
+                RoutineStore.shared.askWhat = parts.count > 3 && parts[3] != "start" ? parts[3] : ""
                 link.tab = "routineask"
             } else { link.tab = "routine" }
         case "alarms":
             link.tab = "alarms"
+        case "timer":
+            link.tab = "timer"
         case "here":
             link.tab = "here"
         case "reels":
