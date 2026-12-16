@@ -435,6 +435,14 @@ final class MooLink: ObservableObject {
         return (http.statusCode, (try? JSONSerialization.jsonObject(with: got.0)) as? [String: Any], Self.detail(got.0) ?? "")
     }
 
+    func relay(_ path: String, _ body: [String: Any]? = nil) async -> (code: Int, json: [String: Any]?) {
+        guard paired else { return (0, nil) }
+        let data = body.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+        guard body == nil || data != nil, let req = request(path, post: data), let got = try? await session.data(for: req),
+              let http = got.1 as? HTTPURLResponse else { return (0, nil) }
+        return (http.statusCode, (try? JSONSerialization.jsonObject(with: got.0)) as? [String: Any])
+    }
+
     func healthCall(_ body: Data) async -> Bool {
         guard on, let req = request("/api/health/phone", post: body),
               let got = try? await session.data(for: req) else { return false }

@@ -157,12 +157,14 @@ struct RoutinePage: View {
     @ObservedObject private var look = Look.shared
     @State private var open: RBlock?
     @State private var sheet: String?
+    @State private var act: Act?
     @State private var day = RTime.today()
     @State private var now = Date()
     @AppStorage("routine.back") private var backOn = ""
     private let tick = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     private var isToday: Bool { day == RTime.today(now) }
+    private struct Act: Identifiable { let what: String; let block: RBlock; var id: String { what + block.id } }
 
     var body: some View {
         NavigationStack {
@@ -189,6 +191,12 @@ struct RoutinePage: View {
                 ToolbarItem(placement: .topBarTrailing) { menu }
             }
             .sheet(item: $open) { b in BlockSheet(day: day, block: b) }
+            .sheet(item: $act) { a in
+                NavigationStack {
+                    if a.what == "why" { RtWhy(day: day, block: a.block) { act = nil } } else { RtCancel(day: day, block: a.block) { act = nil } }
+                }
+                .presentationDragIndicator(.visible)
+            }
             .sheet(item: Binding(get: { sheet.map { Named(name: $0) } }, set: { sheet = $0?.name })) { s in
                 Group {
                 switch s.name {
@@ -197,12 +205,13 @@ struct RoutinePage: View {
                 case "late": NavigationStack { LateSheet(day: day) }.presentationDetents([.medium, .large])
                 case "sunday": NavigationStack { SundaySheet(day: day) }.presentationDetents([.medium, .large])
                 case "week": NavigationStack { RoutineWeek() }
+                case "alarms": NavigationStack { RtAlarms() }
                 default: NavigationStack { RoutineSettingsView() }
                 }
                 }
                 .presentationDragIndicator(.visible)
             }
-            .rtStatus(open == nil && (sheet == nil || sheet == "late" || sheet == "sunday"))
+            .rtStatus(open == nil && act == nil && (sheet == nil || sheet == "late" || sheet == "sunday"))
             .onReceive(tick) { now = $0 }
             .task { RoutineAlarms.shared.reschedule(); await store.flush() }
         }
@@ -272,19 +281,32 @@ struct RoutinePage: View {
                     if let t = store.tip(b, day) { Text(t.line).foregroundStyle(.secondary) }
                 }
                 if due || on { RtButton(title: "Answer") { open = b } }
+                if due { later(b) }
                 ForEach(Array(wait.dropFirst())) { w in
-                    Button { open = w } label: {
+                    VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Text(w.title)
+                            Text(w.title).font(.body.weight(.medium))
                             Spacer()
                             Text("since " + w.at).font(.subheadline.monospacedDigit()).foregroundStyle(Color.orange)
                         }
-                        .contentShape(Rectangle())
+                        HStack(spacing: 8) {
+                            RtChip(title: "Answer", on: true) { open = w }
+                            RtChip(title: "Delay", on: false) { act = Act(what: "why", block: w) }
+                            RtChip(title: "Cancel", on: false) { act = Act(what: "cancel", block: w) }
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .padding(.top, 6)
                 }
+                RtClock(now: now)
             }
             .rtCard(26)
+        }
+    }
+
+    private func later(_ b: RBlock) -> some View {
+        HStack(spacing: 10) {
+            RtButton(title: "Delay", strong: false) { act = Act(what: "why", block: b) }
+            RtButton(title: "Cancel", strong: false) { act = Act(what: "cancel", block: b) }
         }
     }
 
@@ -331,6 +353,13 @@ struct RoutinePage: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            if a == nil && !off && b.of.isEmpty {
+                Button { open = b } label: { Label("Open", systemImage: "checkmark.circle") }
+                if isToday { Button { act = Act(what: "why", block: b) } label: { Label("Delay", systemImage: "clock.arrow.circlepath") } }
+                Button { act = Act(what: "cancel", block: b) } label: { Label("Cancel", systemImage: "xmark.circle") }
+            }
+        }
     }
 
     @ViewBuilder private func trail(_ b: RBlock, _ a: RoutineAnswer?) -> some View {
@@ -351,6 +380,9 @@ struct RoutinePage: View {
         if !b.project.isEmpty { parts.append(b.project) }
         if b.kind == "meal", let m = store.settings.meals[b.meal], !m.isEmpty { parts.append(m) }
         if b.cut > 0 { parts.append("\(b.cut) min less today") }
+        if let d = (store.dayData(day).delays ?? []).last(where: { $0.block == b.id }) {
+            parts.append("from " + d.from + (d.reason.isEmpty ? "" : ", " + Routine.lateName(d.reason).lowercased()))
+        }
         return parts.joined(separator: ", ")
     }
 
@@ -365,6 +397,7 @@ struct RoutinePage: View {
 
     private var menu: some View {
         Menu {
+            Button { sheet = "alarms" } label: { Label("Alarms", systemImage: "bell") }
             if isToday { Button { sheet = "late" } label: { Label("Woke up late", systemImage: "alarm") } }
             if store.type(day) == "sunday" { Button { sheet = "sunday" } label: { Label("Move Sunday's work", systemImage: "clock.arrow.2.circlepath") } }
             Button { sheet = "off" } label: { Label("Day off", systemImage: "moon.zzz") }
@@ -482,6 +515,15 @@ struct RoutineWeek: View {
                         HStack { Text(e.key); Spacer(); Text(Routine.span(e.value)).foregroundStyle(.secondary) }
                     }
                 }
+                let why = Self.reasons(days)
+                if !why.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        RtHeading(text: "What held things up")
+                        ForEach(why, id: \.0) { r in
+                            HStack { Text(Routine.lateName(r.0)); Spacer(); Text(r.1 == 1 ? "once" : "\(r.1) times").foregroundStyle(.secondary) }
+                        }
+                    }
+                }
                 VStack(alignment: .leading, spacing: 16) {
                     RtHeading(text: "Days")
                     ForEach(days) { d in dayRow(d) }
@@ -491,6 +533,12 @@ struct RoutineWeek: View {
         }
         .background(Paper.page)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    static func reasons(_ days: [RoutineStore.WeekDay]) -> [(String, Int)] {
+        var n: [String: Int] = [:]
+        for d in days { for r in d.late where !r.isEmpty { n[r, default: 0] += 1 } }
+        return n.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.map { ($0.key, $0.value) }
     }
 
     private func dayRow(_ d: RoutineStore.WeekDay) -> some View {
@@ -526,7 +574,9 @@ struct RoutineSettingsView: View {
         List {
             Section { Toggle("Alarms and notices", isOn: Binding(get: { alarms.enabled }, set: { alarms.enabled = $0 })).tint(.green) }
             Section {
-                NavigationLink("What rings") { RtRings() }
+                NavigationLink("Alarms") { RtAlarms() }
+                NavigationLink { RtRinging() } label: { LabeledContent("How it rings", value: RtRinging.secs(store.settings.ringSet.secs)) }
+                NavigationLink("Break timer on my PC") { RtTimerPage() }
                 NavigationLink { RtFocusProject() } label: { LabeledContent("Focus project", value: store.settings.focusProject.isEmpty ? "None" : store.settings.focusProject) }
                 NavigationLink("Meals") { RtMeals() }
             }
@@ -539,22 +589,6 @@ struct RoutineSettingsView: View {
         .paperList()
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-private struct RtRings: View {
-    @ObservedObject private var store = RoutineStore.shared
-    private let ids = [("wake", "Wake up"), ("breakfast", "Breakfast"), ("lunch", "Lunch"), ("snack", "Snack"), ("dinner", "Dinner"), ("gym", "Gym"), ("bed", "Bed")]
-    var body: some View {
-        List {
-            Section {
-                ForEach(ids, id: \.0) { r in
-                    Toggle(r.1, isOn: Binding(get: { store.settings.ring[r.0] ?? true }, set: { store.setRing(r.0, $0) })).tint(.green)
-                }
-            } footer: { Text("These ring until you answer. The rest come as one notice.") }
-        }
-        .paperList()
-        .navigationTitle("What rings")
     }
 }
 

@@ -318,6 +318,7 @@ enum Background {
             let work = Task { @MainActor in
                 await MooLink.shared.refresh(wait: true)
                 await MooLink.shared.flush()
+                await RoutineSync.shared.pull()
                 await WidgetBoard.wait()
                 if PulseKey.ready { await PulseInbox.shared.refresh() }
                 if SlackKey.ready { await SlackStore.shared.backgroundLook() }

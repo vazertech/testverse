@@ -9,6 +9,7 @@ struct RTip: Hashable {
 
 enum RoutineTips {
     static func tip(_ b: RBlock, day: String, bed: String = "00:45") -> RTip? {
+        if b.kind == "habit" { return extra(b.title) }
         let list: [RTip] = lines[b.id] ?? lines[b.meal] ?? lines[b.work] ?? lines[b.kind] ?? []
         guard !list.isEmpty else { return nil }
         let n: Int = Int((RTime.date(day)?.timeIntervalSince1970 ?? 0) / 86_400)
@@ -18,6 +19,12 @@ enum RoutineTips {
         t.line = t.line.replacingOccurrences(of: "{caf}", with: caf)
         t.why = t.why.replacingOccurrences(of: "{caf}", with: caf)
         return t
+    }
+
+    static func extra(_ name: String) -> RTip? {
+        guard name.lowercased().contains("minoxidil") else { return nil }
+        return RTip(line: "1 ml on the scalp, twice a day. The night one 2 to 4 hours before bed, so it dries before the pillow. Wash your hands after.",
+                    source: "Label, DailyMed", url: "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=ce7bc1d6-fe46-4e5c-8d23-dc6b87908dc1")
     }
 
     static func coffee(_ bed: String) -> String {

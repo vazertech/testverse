@@ -60,6 +60,27 @@ struct ShotView: View {
             if Shots.name == "covered" { return AnyView(BlockSheet(day: day, block: find("f1"), full: true)) }
             if Shots.name == "offevent" { return nav(RtCancel(day: day, block: find("ev-shot")) {}) }
             return AnyView(RoutinePage().defaultScrollAnchor(.bottom))
+        case "alarms": return nav(RtAlarms())
+        case "alarmsown":
+            store.saveExtra(day, RoutineExtra(id: "ex-shot1", name: "Minoxidil", at: "21:40", mins: 5))
+            store.saveExtra(day, RoutineExtra(id: "ex-shot2", name: "Walk", at: "20:30", mins: 30, days: ["tue", "thu", "sat"]))
+            return nav(RtAlarms().defaultScrollAnchor(.bottom))
+        case "ringing": return nav(RtRinging())
+        case "add": return nav(RtAlarmAdd(day: day) {})
+        case "preset": return nav(RtExtraEdit(day: day, extra: RoutineExtra(name: "Minoxidil", at: "21:40", mins: 5), fresh: true) {})
+        case "longer": return nav(RtAlarmEdit(day: day, block: lunch, start: RTime.clock(cur + 45), long: lunch.mins + 30) {})
+        case "why", "whypicked", "late", "waits", "pc", "pcon":
+            store.move(day, lunch, to: RTime.clock(max(0, cur - 14)), every: false, push: false)
+            let l = find("lunch")
+            if Shots.name == "why" { return nav(RtWhy(day: day, block: l, answer: {}) {}) }
+            if Shots.name == "whypicked" { return nav(RtWhy(day: day, block: l, start: "food", answer: {}) {}) }
+            if Shots.name == "late" { return AnyView(BlockSheet(day: day, block: l, full: true)) }
+            if Shots.name == "pc" { RoutineSync.shared.pretend([], nil, "K7TQ4MXP"); return nav(RtTimerPage()) }
+            let seen = Date().timeIntervalSince1970 - 8
+            RoutineSync.shared.pretend([RoutineSync.PC(id: "a1", name: "Desktop", seen: seen)],
+                                       RoutineSync.Clock(mode: "break", until: Date().addingTimeInterval(540), left: 0, pc: true))
+            if Shots.name == "pcon" { return nav(RtTimerPage()) }
+            return AnyView(RoutinePage())
         case "done": return AnyView(BlockSheet(day: day, block: find("wake"), full: true))
         case "dayoffend":
             store.endDay(day, from: lunch, reason: "unwell", note: "", keep: true)

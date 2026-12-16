@@ -28,6 +28,7 @@ struct BlockSheet: View {
     private var ahead: Bool { day > RTime.today() || (planned ?? .distantPast).timeIntervalSinceNow > 3600 }
     private var given: RoutineAnswer? { store.answers(day)[block.key] }
     private var open: Bool { given == nil || given?.choice == "going" }
+    private var late: Bool { store.isLate(day, block) }
     private var asksTime: Bool { open && !ahead && (block.kind == "wake" || lateBy > 20) }
     private var wokeLate: Int {
         guard open, block.kind == "wake", day == RTime.today() else { return 0 }
@@ -64,6 +65,8 @@ struct BlockSheet: View {
                 if s.name == "time" {
                     NavigationStack { RtTimeSheet(day: day, block: block) { finish() } }.presentationDetents([.medium, .large])
                         .presentationDragIndicator(.visible)
+                } else if s.name == "why" {
+                    NavigationStack { RtWhy(day: day, block: block) { finish() } }.presentationDragIndicator(.visible)
                 } else {
                     NavigationStack { RtCancel(day: day, block: block) { finish() } }.presentationDragIndicator(.visible)
                 }
@@ -75,7 +78,7 @@ struct BlockSheet: View {
             }
             .onAppear(perform: prepare)
         }
-        .modifier(RtMaybeStatus(full: full, plain: sheet != "cancel"))
+        .modifier(RtMaybeStatus(full: full, plain: sheet != "cancel" && sheet != "why"))
     }
 
     private func prepare() {
@@ -120,6 +123,7 @@ struct BlockSheet: View {
                 Text(a.at).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
             if !a.items.isEmpty { Text(a.items.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary) }
+            if let r = a.reason, !r.isEmpty { Text(Routine.lateName(r)).font(.subheadline).foregroundStyle(.secondary) }
             if !a.note.isEmpty { Text(a.note).font(.subheadline).foregroundStyle(.secondary) }
             Button("Take it back") { store.undo(a); Haptic.tap() }.font(.subheadline.weight(.medium)).foregroundStyle(Color.primary).padding(.top, 4)
         }
@@ -217,7 +221,14 @@ struct BlockSheet: View {
                             ForEach(more, id: \.0) { c in RtButton(title: c.1, strong: false) { c.0 == "other" ? write() : pick(c.0) } }
                         }
                     }
-                    if let t = again { RtButton(title: "Stop", strong: false, sub: "Rings again at " + t) { close() } }
+                    if late {
+                        RtButton(title: "Say why", strong: false, sub: again.map { "Rings again at " + $0 } ?? "Delay it, or not today") { sheet = "why" }
+                    } else if let t = again {
+                        RtButton(title: "Stop", strong: false, sub: "Rings again at " + t) {
+                            Task { await RoutineSync.shared.hush(day, block.key) }
+                            close()
+                        }
+                    }
                 }
                 if given == nil { quiet(block.kind == "event" ? "Cancel or change it" : "Cancel") { sheet = "cancel" } }
             }
@@ -294,10 +305,32 @@ struct RoutineAsk: View {
     var body: some View {
         let day = store.askDay ?? RTime.today()
         if let id = store.askBlock, let b = store.blocks(day).first(where: { $0.id == id }) {
-            BlockSheet(day: day, block: b, full: true).id(day + b.id)
+            if store.askWhat == "why" && store.answers(day)[b.key] == nil {
+                page { RtWhy(day: day, block: b, answer: { store.askWhat = "" }) { close() } }
+            } else if store.askWhat == "cancel" && store.answers(day)[b.key] == nil {
+                page { RtCancel(day: day, block: b) { close() } }
+            } else {
+                BlockSheet(day: day, block: b, full: true).id(day + b.id)
+            }
         } else {
             RoutinePage()
         }
+    }
+
+    private func page<V: View>(@ViewBuilder _ content: () -> V) -> some View {
+        NavigationStack {
+            content().toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { close() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
+                }
+            }
+        }
+        .rtStatus(true)
+    }
+
+    private func close() {
+        store.askWhat = ""
+        if MooLink.shared.tab == "routineask" { MooLink.shared.tab = "moo" }
     }
 }
 
@@ -310,6 +343,12 @@ struct RtTimeSheet: View {
     @State private var every = false
     @State private var push = true
     @State private var ready = false
+
+    private var after: [RBlock] {
+        var p = store.plan(day)
+        p.move(block.id, to: RTime.hhmm(rtMinutes(to)), every: every)
+        return p.blocks()
+    }
 
     var body: some View {
         RtForm(title: "Change the time", button: "Move to " + RTime.hhmm(rtMinutes(to)), action: {
@@ -325,6 +364,7 @@ struct RtTimeSheet: View {
                 }
             }
             Toggle("Move what comes after it too", isOn: $push).tint(.green)
+            if push { RtMoves(before: store.blocks(day), after: after, except: block.id) }
         }
         .onAppear {
             guard !ready else { return }
@@ -339,6 +379,7 @@ struct RtCancel: View {
     let block: RBlock
     let done: () -> Void
     @ObservedObject private var store = RoutineStore.shared
+    @State private var reason = ""
 
     private var mine: RoutineEvent? { (store.dayData(day).events ?? []).first { $0.id == block.id } }
     private var isToday: Bool { day == RTime.today() }
@@ -350,8 +391,16 @@ struct RtCancel: View {
                     Text("What's happening instead?").font(.title2.weight(.semibold))
                     Text(block.title + ", " + block.at).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                .padding(.bottom, 12)
-                Button { store.cancel(day, block); Haptic.done(); done() } label: {
+                .padding(.bottom, mine == nil ? 4 : 12)
+                if mine == nil {
+                    FlowRow(spacing: 8) {
+                        ForEach(Routine.lateFor(block.kind).filter { $0.id != "other" }, id: \.id) { r in
+                            RtChip(title: r.name, on: reason == r.id) { reason = reason == r.id ? "" : r.id }
+                        }
+                    }
+                    .padding(.bottom, 14)
+                }
+                Button { store.cancel(day, block, reason: reason); Haptic.done(); done() } label: {
                     card(mine == nil ? "Just skip it" : "It's off", mine == nil ? "The rest of the day stays as it is." : "Removes it. What it replaced comes back.")
                 }
                 .buttonStyle(.plain)

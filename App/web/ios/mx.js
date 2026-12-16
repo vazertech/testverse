@@ -523,17 +523,28 @@
     t.setHours(0, 0, 0, 0);
     return Math.round((new Date(y, (m || 1) - 1, d || 1) - t) / 864e5);
   };
+  const BELL = SV('<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.8H4.4z"/><path d="M10 20.6a2.1 2.1 0 0 0 4 0"/>');
   function routineCard() {
     const R = window.__mooRoutine;
     if (!R || typeof R !== "object") return "";
     const kind = { gym: "Gym day", rest: "Rest day", sunday: "Sunday · half day", office: "Office day" }[R.type] || "Your day";
     const wait = Array.isArray(R.wait) ? R.wait : [];
     const n = R.next || null;
-    const line = R.off ? "Off today · " + esc(R.off) : wait.length ? `${wait.length} to answer: ${esc(wait.join(", "))}`
-      : n ? `${esc(n.at)}–${esc(n.end)} ${esc(n.title)}` : "Nothing left today";
-    return `<section class="mx-dls" data-mx="routine"><div class="mx-dlh"><h2 class="v2-sec">Your day</h2></div>`
+    const ok = s => /^[A-Za-z0-9._-]{1,48}$/.test(String(s || "")) && /^\d{4}-\d{2}-\d{2}$/.test(String(R.day || ""));
+    const open = (Array.isArray(R.open) ? R.open : []).filter(o => o && ok(o.id));
+    const ask = open.slice(-3).reverse().map(o => {
+      const to = `routine/${R.day}/${o.id}`, what = esc(o.title);
+      return `<div class="mx-ask"><div class="mx-askh"><b>${what}</b><small>${o.late ? "Late, since" : "Since"} ${esc(o.at)}</small></div><div class="mx-askb">`
+        + `<button type="button" class="on" data-mxopen="${to}" aria-label="Answer ${what}">Answer</button>`
+        + `<button type="button" data-mxopen="${to}/why" aria-label="Delay ${what}">Delay</button>`
+        + `<button type="button" data-mxopen="${to}/cancel" aria-label="Cancel ${what}">Cancel</button></div></div>`;
+    }).join("") + (open.length > 3 ? `<button type="button" class="mx-askmore" data-mxopen="routine">${open.length - 3} more to answer</button>` : "");
+    const line = R.off ? "Off today · " + esc(R.off) : n ? `${esc(n.at)}–${esc(n.end)} ${esc(n.title)}`
+      : wait.length ? `${wait.length} to answer` : "Nothing left today";
+    return `<section class="mx-dls" data-mx="routine"><div class="mx-dlh"><h2 class="v2-sec">Your day</h2>`
+      + `<button type="button" class="mx-dladd" data-mxopen="alarms" aria-label="Alarms">${BELL}</button></div>`
       + `<button type="button" class="mx-card mx-strip" data-mxopen="routine"><span class="mx-ci">${IC.cal}</span><span class="mx-ct"><b>${kind}</b>`
-      + `<small>${line}</small></span>${IC.chev}</button></section>`;
+      + `<small>${line}</small></span>${IC.chev}</button>${ask}</section>`;
   }
   function deadlinesCard() {
     const list = window.__mooDeadlines;

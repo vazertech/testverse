@@ -66,7 +66,8 @@ enum Routine {
                              ("family", "Family", "person.3.fill"), ("rest", "Rest", "bed.double.fill"),
                              ("other", "Other", "ellipsis.circle.fill")]
     static let workNames = ["assigned": "Assigned work", "team": "Team time", "focus": "Focus work", "mixed": "Mixed work"]
-    static let morning = ["Glass of water", "Bathroom", "Brush", "Salt water gargle", "Shower", "Face wash", "Moisturiser", "Sunscreen"]
+    static let morning = ["Glass of water", "Bathroom", "Brush", "Salt water gargle", "Shower", "Minoxidil", "Face wash", "Moisturiser", "Sunscreen"]
+    static let morning85 = ["Glass of water", "Bathroom", "Brush", "Salt water gargle", "Shower", "Face wash", "Moisturiser", "Sunscreen"]
     static let night = ["Floss", "Brush", "Face wash", "Moisturiser", "Phone down"]
     static let oldMorning = ["Glass of water", "Bathroom", "Brush", "Salt water gargle", "Face wash", "Skincare", "Shower"]
     static let oldNight = ["Brush", "Floss", "Face wash", "Night skincare", "Phone down"]
@@ -80,8 +81,24 @@ enum Routine {
         "brk": [("done", "Done")], "game": [("done", "Done"), ("over", "Ran over")],
         "gym": [("going", "Going"), ("done", "Done"), ("tomorrow", "Tomorrow")],
         "call": [("done", "Done"), ("long", "Ran long")], "wind": [("done", "Done")], "bed": [("bed", "Going to bed")],
-        "event": [("done", "Done")],
+        "event": [("done", "Done")], "habit": [("done", "Done")],
     ]
+    static let lateReasons: [(id: String, name: String, icon: String, kinds: [String])] = [
+        ("call", "On a call", "phone.fill", []), ("overran", "The last thing ran over", "clock.arrow.circlepath", []),
+        ("work", "Busy with work", "laptopcomputer", []), ("food", "Food isn't ready", "frying.pan.fill", ["meal"]),
+        ("nothungry", "Not hungry", "fork.knife", ["meal"]), ("out", "Outside", "car.fill", []),
+        ("tired", "Too tired", "battery.25percent", []), ("unwell", "Unwell", "thermometer.medium", []),
+        ("missed", "Didn't notice it", "bell.slash.fill", []), ("other", "Something else", "ellipsis.circle.fill", [])]
+    static func lateFor(_ kind: String) -> [(id: String, name: String, icon: String, kinds: [String])] {
+        lateReasons.filter { $0.kinds.isEmpty || $0.kinds.contains(kind) }
+    }
+    static func lateName(_ id: String) -> String { lateReasons.first(where: { $0.id == id })?.name ?? id }
+    static let presets: [(name: String, icon: String, at: String, mins: Int)] = [
+        ("Minoxidil", "drop.fill", "21:40", 5), ("Water", "waterbottle.fill", "16:00", 5), ("Medicine", "pills.fill", "21:30", 5),
+        ("Walk", "figure.walk", "20:30", 30), ("Stretch", "figure.flexibility", "17:00", 10), ("Nap", "moon.zzz.fill", "16:00", 30),
+        ("Meditate", "brain.head.profile", "10:40", 10), ("Read", "book.fill", "23:10", 30), ("Grooming", "scissors", "20:30", 30),
+        ("Laundry", "washer.fill", "12:00", 15), ("Groceries", "cart.fill", "20:00", 45), ("Call home", "phone.fill", "20:45", 15)]
+    static func presetIcon(_ name: String) -> String { presets.first(where: { $0.name == name })?.icon ?? "bell.fill" }
     static func cancelChoice(_ kind: String) -> String { ["gym", "wake", "bath", "wind", "bed"].contains(kind) ? "skip" : "none" }
     static func answerName(_ kind: String, _ choice: String) -> String {
         if let c = choices[kind]?.first(where: { $0.0 == choice }) { return c.1 }
@@ -167,7 +184,7 @@ enum Routine {
 
     static func shift(_ blocks: inout [RBlock], by: Int) {
         let limit = blocks.first(where: { $0.id == "game" })?.start ?? blocks.first(where: { fixed.contains($0.kind) })?.start ?? 1440
-        let idx = blocks.indices.filter { !fixed.contains(blocks[$0].kind) && blocks[$0].id != "wake" && blocks[$0].start < limit }
+        let idx = blocks.indices.filter { !fixed.contains(blocks[$0].kind) && blocks[$0].kind != "habit" && blocks[$0].id != "wake" && blocks[$0].start < limit }
             .sorted { blocks[$0].start < blocks[$1].start }
         guard let first = idx.first else { return }
         var gaps: [Int] = [], prev: Int? = nil
@@ -184,7 +201,7 @@ enum Routine {
     }
 
     static func flow(_ blocks: inout [RBlock], group: Set<String>, from start: String) {
-        let others = blocks.filter { !group.contains($0.id) }
+        let others = blocks.filter { !group.contains($0.id) && !RoutinePlan.isSmall($0) }
         let walls = others.filter { $0.kind != "brk" }.map { ($0.start, $0.end) }.sorted { $0.0 < $1.0 }
         let endOfDay = blocks.first(where: { $0.id == "bed" })?.start ?? 1440
         var pieces: [RBlock] = [], prev: Int? = nil, t = RTime.rel(start)
@@ -217,17 +234,6 @@ enum Routine {
         blocks.removeAll { dropped.contains($0.id) }
         blocks += pieces
     }
-
-    static func clashes(_ blocks: [RBlock]) -> [[String]] {
-        var out: [[String]] = []
-        for (i, a) in blocks.enumerated() {
-            for b in blocks.dropFirst(i + 1) {
-                if b.start >= a.end { break }
-                out.append([a.id, b.id])
-            }
-        }
-        return out
-    }
 }
 
 struct RoutineOffice: Codable, Equatable {
@@ -247,6 +253,9 @@ struct RoutineSettings: Codable, Equatable {
     var projects: [String] = []
     var meals = Routine.meals
     var office = RoutineOffice()
+    var mins: [String: Int]?
+    var extra: [RoutineExtra]?
+    var ringing: RoutineRinging?
 }
 
 struct RoutineOff: Codable, Equatable {
@@ -272,6 +281,9 @@ struct RoutineDay: Codable, Equatable {
     var sunStart = ""
     var off: RoutineOff?
     var events: [RoutineEvent]?
+    var mins: [String: Int]?
+    var pauses: [String: RoutinePause]?
+    var delays: [RoutineDelay]?
 }
 
 struct RoutineAnswer: Codable, Equatable, Identifiable {
@@ -285,4 +297,5 @@ struct RoutineAnswer: Codable, Equatable, Identifiable {
     var note = ""
     var at: String
     var gone = false
+    var reason: String?
 }

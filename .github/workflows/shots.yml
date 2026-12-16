@@ -12,6 +12,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
+      - name: The day laid out as Moo does
+        run: |
+          swiftc -o parity App/Routine/RoutineModel.swift App/Routine/RoutinePlan.swift tools/parity/main.swift
+          ./parity tools/parity/cases.json
+      - name: The alarm sounds, and what AlarmKit says about its buttons
+        run: |
+          for f in App/Sounds/*.caf; do afinfo "$f" | grep -E "File:|Data format|estimated duration"; done
+          find "$(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks/AlarmKit.framework" -name "*.swiftinterface" | head -1 \
+            | xargs grep -n -B3 -A3 "stopButton" || true
       - run: xcodegen generate
       - name: Build for the simulator
         run: >
@@ -42,9 +51,9 @@ jobs:
           }
           xcrun simctl ui "$dev" appearance light
           shoot day day 12
-          for s in answer focus bath bed cancel event time week busy busyend covered offevent done dayoffend; do shoot $s $s; done
+          for s in answer bath cancel time week settings late why whypicked waits alarms alarmsown ringing add preset longer pc pcon; do shoot $s $s; done
           xcrun simctl ui "$dev" appearance dark
-          for s in day answer cancel; do shoot $s $s-dark; done
+          for s in late alarms waits; do shoot $s $s-dark; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
