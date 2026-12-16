@@ -199,6 +199,7 @@ final class RoutineStore: ObservableObject {
         let begins = day == RTime.today() && Routine.starts(block.kind, choice) && phase(day, block) != .over
         if dayData(day).type == nil { let t = type(day); change(day) { $0.type = t } }
         saved.answers.append(a)
+        if choice != "none" && choice != "skip" { countOnTime(day, block, at: startedAt(day, block) ?? when) }
         if begins {
             change(day) { d in
                 if d.started?[block.id].map({ RTime.rel($0) < block.start - 60 }) ?? true {
@@ -216,6 +217,10 @@ final class RoutineStore: ObservableObject {
         }
         var body: [String: Any] = ["day": day, "block": block.key, "choice": choice, "project": project, "items": items,
                                    "note": note, "at": when]
+        if block.kind == "meal", choice == "planned" {
+            let t = food(day, block)
+            if t != settings.meals[block.meal], !t.isEmpty { body["choice"] = "other"; body["note"] = String(t.prefix(300)) }
+        }
         if let r = rating { body["rating"] = r }
         if !reason.isEmpty { body["reason"] = reason }
         if let n = asleep { body["asleep"] = n }
@@ -267,6 +272,7 @@ final class RoutineStore: ObservableObject {
         case "gym": answer(day, b, "going", at: at)
         case "wake", "meal":
             change(day) { $0.started = ($0.started ?? [:]).merging([b.id: at]) { $1 } }
+            countOnTime(day, b, at: at)
             write()
         default:
             guard !begun(day, b) else { return }
@@ -275,9 +281,17 @@ final class RoutineStore: ObservableObject {
                 d.started = (d.started ?? [:]).merging([b.id: at]) { $1 }
                 d.finished?[b.id] = nil
             }
+            countOnTime(day, b, at: at)
             write()
             finishOthers(day, b, at: at)
         }
+    }
+
+    private func countOnTime(_ day: String, _ b: RBlock, at: String) {
+        var p = plan(day)
+        guard p.onTime(b.key, at: at) else { return }
+        take(p)
+        send("/api/routine/change", ["what": "on_time", "day": day, "block": b.key, "at": at])
     }
 
     func on(_ now: Date = Date()) -> [RoutineOn] {
@@ -292,8 +306,13 @@ final class RoutineStore: ObservableObject {
             let from = RTime.rel(s), until = Routine.until(b, from: from)
             let said = a != nil && a?.choice != "going"
             guard cur < until + (said ? 0 : Routine.grace(b)) else { continue }
-            var o = RoutineOn(day: day, block: b, from: from, until: until, note: b.project)
-            if b.kind == "meal" { o.note = a?.choice == "planned" ? settings.meals[b.meal] ?? "" : a?.note ?? "" }
+            let mine = d.details?[b.key] ?? RoutineDetail()
+            var o = RoutineOn(day: day, block: b, from: from, until: until, note: [b.project, mine.note].filter { !$0.isEmpty }.joined(separator: ", "))
+            if b.kind == "meal" { o.note = a?.choice == "planned" ? food(day, b) : a?.note ?? "" }
+            if !mine.instead.isEmpty {
+                o.instead = mine.instead
+                o.note = "Instead of " + Self.low(b.title)
+            }
             if b.kind == "work", let a, a.choice == "other" {
                 o.instead = a.note.isEmpty ? "Something else" : a.note
                 o.note = "Instead of " + Self.low(b.title)
@@ -313,11 +332,35 @@ final class RoutineStore: ObservableObject {
     func finish(_ day: String, _ b: RBlock, at: String? = nil) {
         let when = at ?? RTime.hhmm(rtMinutes(Date())), said = answers(day)[b.key]
         guard goesOn(day, b) || (said != nil && said?.choice != "going") else {
-            answer(day, b, "done", project: b.project, items: usualItems(day, b), at: when)
+            wrapUp(day, b, at: when)
             return
         }
         change(day) { $0.finished = ($0.finished ?? [:]).merging([b.id: when]) { $1 } }
         if !silent { Haptic.done() }
+        write()
+    }
+
+    private func wrapUp(_ day: String, _ b: RBlock, at: String) {
+        let d = detail(day, b)
+        if d.instead.isEmpty {
+            answer(day, b, "done", project: b.project, items: usualItems(day, b), note: d.note, at: at)
+        } else { insteadOf(day, b, d.instead, work: d.work, project: d.project, at: at) }
+    }
+    func setDetail(_ day: String, _ b: RBlock, _ d: RoutineDetail) {
+        change(day) { $0.details = ($0.details ?? [:]).merging([b.key: d]) { $1 } }
+        write()
+    }
+    func setFood(_ day: String, _ meal: String, _ text: String?) {
+        change(day) { d in
+            var m = d.meals ?? [:]
+            m[meal] = text
+            d.meals = m.isEmpty ? nil : m
+        }
+        write()
+    }
+    func addProject(_ p: String) {
+        saved.settings.projects.append(p)
+        send("/api/routine/settings", ["projects": saved.settings.projects])
         write()
     }
 
@@ -457,7 +500,7 @@ final class RoutineStore: ObservableObject {
     func startedLine(_ day: String, _ b: RBlock) -> String? {
         guard let s = startedAt(day, b) else { return nil }
         let by = RTime.rel(s) - b.start
-        return "Started " + s + (by >= 5 ? ", " + Routine.span(by) + " late" : "")
+        return "Started " + s + (by > Routine.onTime ? ", " + Routine.span(by) + " late" : "")
     }
 
     func phase(_ day: String, _ b: RBlock, _ now: Date = Date()) -> Routine.Phase {
@@ -474,7 +517,7 @@ final class RoutineStore: ObservableObject {
     func step(_ day: String, _ b: RBlock, _ now: Date = Date()) -> (title: String, direct: Bool) {
         let p = phase(day, b, now)
         if p == .over && b.kind != "bed" && b.kind != "wake" { return ("Answer", false) }
-        if p == .on { return ("Done", false) }
+        if p == .on { return ((onNow(day, b, now)?.end ?? now) <= now ? "Done" : "Add details", false) }
         return b.kind == "bed" ? (Routine.press(b.kind).text, false) : (Routine.press(b.kind).text, !Routine.press(b.kind).opens)
     }
 
@@ -488,7 +531,7 @@ final class RoutineStore: ObservableObject {
         UserDefaults.standard.set(day, forKey: key)
         let ans = answers(day)
         for b in blocks(day) where b.of.isEmpty && (ans[b.key] == nil || ans[b.key]?.choice == "going") && startedAt(day, b) != nil && !isOff(b, day) {
-            answer(day, b, "done", project: b.project, items: usualItems(day, b), at: dayData(day).finished?[b.id] ?? b.endClock)
+            wrapUp(day, b, at: dayData(day).finished?[b.id] ?? b.endClock)
         }
     }
 
@@ -568,6 +611,7 @@ final class RoutineStore: ObservableObject {
     func isLate(_ day: String, _ b: RBlock, _ now: Date = Date()) -> Bool {
         guard b.ring, b.of.isEmpty, day == RTime.today(now), answers(day)[b.key] == nil, !begun(day, b), !isOff(b, day) else { return false }
         let cur = RTime.nowRel(now)
+        guard cur > b.start + Routine.onTime else { return false }
         return cur >= b.start + settings.ringSet.every || (cur >= b.start && !stops(day, b).isEmpty)
     }
 
@@ -695,8 +739,13 @@ final class RoutineStore: ObservableObject {
         (0..<7).reversed().map { i in
             let d = RTime.add(day, -i), list = blocks(d), ans = answers(d)
             var work: [String: Int] = [:]
-            for b in list where b.kind == "work" {
-                guard let a = ans[b.key], a.choice == "done" else { continue }
+            for b in list {
+                guard let a = ans[b.key] else { continue }
+                if a.isInstead && a.items.contains(RoutineAnswer.workMark) {
+                    work[a.note.components(separatedBy: ": ")[0], default: 0] += b.mins
+                    continue
+                }
+                guard b.kind == "work", a.choice == "done" else { continue }
                 let p = a.project.isEmpty ? b.project : a.project
                 let k = (Routine.workNames[b.work] ?? "Work") + ((b.work == "focus" || b.work == "mixed") && !p.isEmpty ? " · " + p : "")
                 work[k, default: 0] += b.mins

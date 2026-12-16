@@ -12,6 +12,7 @@ struct GymLearn: Identifiable {
     let note: String
     let items: [GymLearnItem]
     var start = 0
+    var today: ((Int, GymLift) -> Void)?
 }
 
 struct GymTyping: Identifiable {
@@ -507,8 +508,9 @@ struct GymWorkoutView: View {
             if let s = book.live, !s.exercises.isEmpty {
                 let i = cur(s)
                 let ex = s.exercises[i]
-                GymPickSheet(title: "Alternative", part: ex.part, muscle: GymLibrary.byID[ex.lib]?.muscle,
-                             skip: Set(s.exercises.map(\.lib))) { l, _ in book.swap(i, to: l) }
+                GymPickSheet(title: "Swap", part: ex.part, muscle: GymLibrary.byID[ex.lib]?.muscle,
+                             skip: Set(s.exercises.map(\.lib)), like: ex.lib, slot: GymPlan.slot(ex.slot),
+                             note: GymText.keeps(ex)) { l, _ in book.swap(i, to: l) }
             }
         }
         .sheet(isPresented: $adding) {
@@ -575,7 +577,9 @@ struct GymWorkoutView: View {
             Divider()
         }
         if s.exercises.count > 1 {
-            Button { ordering = true } label: { Label("Exercises and their order", systemImage: "list.number") }
+            Button { ordering = true } label: {
+                Label(GymPlan.day(s.day) == nil ? "Exercises and their order" : "All exercises", systemImage: "list.number")
+            }
         }
         Button { adding = true } label: { Label("Add an exercise", systemImage: "plus") }
         if !s.exercises.isEmpty {
@@ -869,19 +873,21 @@ struct GymOrderSheet: View {
         NavigationStack {
             List {
                 if let s = book.live {
+                    let fixed = GymPlan.day(s.day) != nil
                     Section {
                         ForEach(Array(s.exercises.enumerated()), id: \.element.id) { i, e in
                             Button {
                                 book.go(to: i)
                                 dismiss()
                             } label: {
-                                row(e, now: i == s.current)
+                                row(e, now: i == s.current, fixed: fixed)
                             }
                             .buttonStyle(.plain)
                         }
-                        .onMove { book.move(from: $0, to: $1) }
+                        .onMove(perform: fixed ? nil : { book.move(from: $0, to: $1) })
                     } footer: {
-                        Text("Hold one and drag it up or down to change the order. A tap goes to it.")
+                        Text(fixed ? "In the plan's order: big lifts while you're fresh, arms last. Is a machine taken? Tap another one: the one you left comes up again after it."
+                             : "Hold one and drag it up or down to change the order. A tap goes to it.")
                     }
                 }
             }
@@ -894,10 +900,11 @@ struct GymOrderSheet: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func row(_ e: GymEx, now: Bool) -> some View {
+    private func row(_ e: GymEx, now: Bool, fixed: Bool) -> some View {
         HStack(spacing: 12) {
             GymThumb(lib: e.lib, size: 44)
             VStack(alignment: .leading, spacing: 2) {
+                if fixed { GymPartLabel(part: e.part) }
                 Text(e.name).font(.system(size: 15.5, weight: .medium)).lineLimit(2).foregroundStyle(Color.primary)
                 Text(e.skipped ? "Skipped" : e.finished ? "All \(e.sets.count) sets done" : "\(e.doneSets) of \(e.sets.count) sets done")
                     .font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
@@ -908,8 +915,10 @@ struct GymOrderSheet: View {
             } else if e.finished && !e.skipped {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 17)).foregroundStyle(GymLook.acc)
             }
-            Image(systemName: "line.3.horizontal").font(.system(size: 15, weight: .medium)).foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
+            if !fixed {
+                Image(systemName: "line.3.horizontal").font(.system(size: 15, weight: .medium)).foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
         }
         .contentShape(Rectangle())
     }
@@ -961,10 +970,13 @@ struct GymLearnView: View {
             if items.indices.contains(i) {
                 let at = i
                 let it = items[i]
-                GymPickSheet(title: "Alternative", part: it.part, muscle: GymLibrary.byID[it.lib]?.muscle,
-                             skip: Set(items.map(\.lib))) { l, _ in
+                let s = GymPlan.slot(it.goal?.slot)
+                let note = it.goal.flatMap { GymText.keeps($0) }
+                GymPickSheet(title: "Swap", part: it.part, muscle: GymLibrary.byID[it.lib]?.muscle,
+                             skip: Set(items.map(\.lib)), like: it.lib, slot: s,
+                             note: learn.today == nil ? note?.replacingOccurrences(of: "for today", with: "from now on") : note) { l, _ in
                     guard items.indices.contains(at) else { return }
-                    if let g = it.goal, let s = GymPlan.slot(g.slot) { book.swapPlan(s, to: l.id) }
+                    if let today = learn.today { today(at, l) } else if let s { book.swapPlan(s, to: l.id) }
                     items[at] = GymLearnItem(lib: l.id, part: it.part, goal: it.goal.map { book.other($0, l, pace: pace) })
                 }
             }

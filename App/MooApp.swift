@@ -274,7 +274,7 @@ struct Root: View {
         .onChange(of: phase) { _, p in
             if p == .active { link.start() } else { link.stop() }
             if p == .active { RoutineStore.shared.settleDay(); RoutineStore.shared.closeOver(); RoutineStore.shared.live(); RoutineAlarms.shared.reschedule(); Task { await RoutineStore.shared.flush() } }
-            if p == .active { RoutineSync.shared.start() } else if p == .background { RoutineSync.shared.stop() }
+            if p == .active { RoutineKeep.shared.end(); RoutineSync.shared.start() } else if p == .background { RoutineSync.shared.stop(); RoutineKeep.shared.begin() }
             if p == .active { PulseStore.shared.start() } else { PulseStore.shared.stop() }
             if p == .active { SlackStore.shared.start() } else if p == .background { SlackStore.shared.stop() }
             if p == .active { GmailStore.shared.foreground() }
@@ -414,7 +414,7 @@ enum MooRoute {
             if parts.count > 2 {
                 RoutineStore.shared.askDay = parts[1]
                 RoutineStore.shared.askBlock = parts[2]
-                RoutineStore.shared.askWhat = parts.count > 3 && ["why", "cancel"].contains(parts[3]) ? parts[3] : ""
+                RoutineStore.shared.askWhat = parts.count > 3 && ["why", "cancel", "details"].contains(parts[3]) ? parts[3] : ""
                 link.tab = "routineask"
             } else { link.tab = "routine" }
         case "alarms":
@@ -681,8 +681,10 @@ struct VideoCall: View {
     @State private var holding = false
     @State private var muted = false
     @State private var wakeWasOn = false
-    @AppStorage("kosmos.video.full") private var full = false
-    @AppStorage("kosmos.video.cc") private var captions = true
+    @State private var drawer: Bool
+    @State private var dressing = false
+
+    init(drawer: Bool = false) { _drawer = State(initialValue: drawer) }
 
     var body: some View {
         ZStack {
@@ -693,13 +695,11 @@ struct VideoCall: View {
                     top("waveform", desk.hearing == "listening" ? "Listening" : desk.hearing == "ready" ? "Waiting for Momo" : "Momo",
                         dot: desk.hearing == "listening" ? Color.blue : desk.hearing == "ready" ? Color.green : nil) { desk.tap("wake-button") }
                     Spacer()
-                    top(full ? "person.crop.square" : "figure.stand", full ? "Face" : "All of her") {
-                        full.toggle(); desk.run("window.KosmosFace?.view('\(full ? "full" : "closeup")')")
+                    if desk.face.momo {
+                        top("tshirt.fill", "Her wardrobe") { dress(true) }
+                            .disabled(!desk.face.ready).opacity(desk.face.ready ? 1 : 0.45)
                     }
-                    top(captions ? "captions.bubble.fill" : "captions.bubble", captions ? "Captions off" : "Captions on") {
-                        captions.toggle(); desk.run("window.KosmosFace?.captions(\(captions))")
-                    }
-                    top("slider.horizontal.3", "Settings") { desk.settings() }
+                    top("slider.horizontal.3", "Settings") { drawer = true }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
@@ -731,16 +731,36 @@ struct VideoCall: View {
                 .padding(.bottom, 24)
             }
             .zIndex(1)
-            .opacity(desk.prefsOpen ? 0 : 1)
-            .allowsHitTesting(!desk.prefsOpen)
-            .animation(.easeOut(duration: 0.2), value: desk.prefsOpen)
+            .opacity(aside ? 0 : 1)
+            .allowsHitTesting(!aside)
+            .animation(.easeOut(duration: 0.2), value: aside)
+            if dressing { Wardrobe { dress(false) }.zIndex(2).transition(.opacity) }
         }
+        .environment(\.colorScheme, .dark)
+        .sheet(isPresented: $drawer) {
+            CallDrawer {
+                drawer = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { desk.set("teach", true) }
+            }
+        }
+        .onChange(of: desk.face.ready && desk.face.momo) { _, there in if !there { dressing = false } }
         .statusBarHidden()
         .onAppear { StatusBar.hide(true) }
         .onDisappear { StatusBar.hide(false) }
         .onDisappear { if holding { holding = false; desk.talk("pointercancel") } }
-        .onDisappear { desk.drive = false; desk.prefsOpen = false }
+        .onDisappear { desk.drive = false; desk.prefsOpen = false; desk.face = CallFace() }
         .onDisappear { if muted { mute(false) } }
+    }
+
+    private var aside: Bool { desk.prefsOpen || dressing }
+
+    private func dress(_ on: Bool) {
+        if on {
+            if holding { holding = false; desk.talk("pointercancel") }
+            drawer = false
+        }
+        desk.set("room", on ? Wardrobe.covers(desk) : 0)
+        withAnimation(.easeOut(duration: 0.25)) { dressing = on }
     }
 
     private func mute(_ on: Bool) {
@@ -793,6 +813,21 @@ final class DeskPage: ObservableObject {
     @Published var hearing = ""
     @Published var drive = false
     @Published var prefsOpen = false
+    @Published var face = CallFace()
+    @Published var pictures: [String: UIImage] = [:]
+
+    func set(_ key: String, _ value: Any, tick: Bool = true) {
+        guard let d = try? JSONSerialization.data(withJSONObject: [key, value]), let s = String(data: d, encoding: .utf8) else { return }
+        if tick { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        web?.evaluateJavaScript("window.KosmosCall?.set(...\(s))", completionHandler: nil)
+    }
+
+    func take(pictures d: [String: String]) {
+        Task.detached(priority: .userInitiated) {
+            let got = d.compactMapValues { Data(base64Encoded: $0).flatMap { UIImage(data: $0) } }
+            await MainActor.run { DeskPage.shared.pictures = got }
+        }
+    }
 
     func setDrive(_ on: Bool) {
         drive = on
@@ -801,11 +836,6 @@ final class DeskPage: ObservableObject {
 
     func tap(_ id: String) {
         run("document.getElementById('\(id)')?.click()")
-    }
-
-    func settings() {
-        run("(() => { document.getElementById('settings-button')?.click(); const d = document.getElementById('preferences');"
-            + " if (d && !d.open) d.showModal(); })()")
     }
 
     func talk(_ event: String) {
@@ -981,6 +1011,16 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         TabState.shared.tellGym()
     }
 
+    private var stops: [Date] = []
+    func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
+        let now = Date.now
+        stops = stops.filter { now.timeIntervalSince($0) < 120 } + [now]
+        guard stops.count <= 2 else { return }
+        guard let u = w.url, u.path == "/desk", var c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { w.reload(); return }
+        c.queryItems = (c.queryItems ?? []).filter { $0.name != "stopped" } + [URLQueryItem(name: "stopped", value: String(stops.count))]
+        if let again = c.url { w.load(URLRequest(url: again)) }
+    }
+
     func open(_ how: String) {
         guard let w = web else { return }
         switch how {
@@ -1006,6 +1046,8 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         if let h = d["deskHear"] as? String { DeskPage.shared.hearing = h }
         if let v = d["deskDrive"] as? NSNumber { DeskPage.shared.drive = v.boolValue }
         if let v = d["deskPrefs"] as? NSNumber { DeskPage.shared.prefsOpen = v.boolValue }
+        if let f = d["momo"] as? [String: Any] { DeskPage.shared.face = CallFace(f) }
+        if let p = d["thumbs"] as? [String: String] { DeskPage.shared.take(pictures: p) }
         if d["tabs"] != nil || d["call"] != nil || d["me"] != nil { TabState.shared.take(d) }
         if let p = d["pulse"] as? [String: Any] { PulseStore.shared.handle(p) }
         if let s = d["slack"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" {
@@ -1276,15 +1318,16 @@ enum Bridge {
       s.textContent = `
         html.ios-call #controls { display:none; }
         @media (orientation: portrait) { html.ios-call [data-style="photo"] #photo { translate:0 9%; } }
-        html.ios-call #preferences { position:fixed; inset:auto 0 0 0; margin:0; width:100%; max-width:none;
-          max-height:78vh; border:none; border-radius:28px 28px 0 0; overflow:auto; overscroll-behavior:contain;
-          padding:30px 22px calc(env(safe-area-inset-bottom) + 18px); background:#17171cf5; box-shadow:0 -18px 60px #0009; }
-        html.ios-call #preferences[open] { animation:moo-sheet .3s cubic-bezier(.2,.8,.2,1); }
-        html.ios-call #preferences::before { content:""; position:absolute; top:9px; left:50%; width:38px; height:5px;
+        html.ios-call #teach { position:fixed; inset:auto 0 0 0; margin:0; width:100%; max-width:none;
+          max-height:78vh; border:none; border-radius:34px 34px 0 0; overflow:auto; overscroll-behavior:contain;
+          padding:30px 24px calc(env(safe-area-inset-bottom) + 18px); background:#17171cb8;
+          -webkit-backdrop-filter:blur(30px) saturate(1.6); backdrop-filter:blur(30px) saturate(1.6); box-shadow:none; }
+        html.ios-call #teach[open] { animation:moo-sheet .3s cubic-bezier(.2,.8,.2,1); }
+        html.ios-call #teach::before { content:""; position:absolute; top:9px; left:50%; width:38px; height:5px;
           margin-left:-19px; border-radius:3px; background:#ffffff38; }
-        html.ios-call #preferences::backdrop { background:#0007; backdrop-filter:none; }
-        html.ios-call #preferences .eyebrow { display:none; }
-        html.ios-call #preferences h1 { font-size:20px; margin:0 0 6px; }
+        html.ios-call #teach::backdrop { background:#0005; backdrop-filter:none; }
+        html.ios-call #teach .eyebrow { display:none; }
+        html.ios-call #teach h1 { font-size:20px; margin:0 0 6px; }
         @keyframes moo-sheet { from { transform:translateY(100%); } to { transform:none; } }
         html.ios-call #cap { top:calc(max(12px, env(safe-area-inset-top)) + 60px); }
         html.ios-call #dot { top:calc(env(safe-area-inset-top) + 66px); right:22px; }
@@ -1302,25 +1345,25 @@ enum Bridge {
       const drv = () => { const v = document.body.dataset.drive === "on"; if (v !== drove) { drove = v; post({ deskDrive: v }); } };
       new MutationObserver(drv).observe(document.body, { attributes: true, attributeFilter: ["data-drive"] });
       drv();
-      const prefs = document.getElementById("preferences");
-      if (prefs) {
-        const tell = () => post({ deskPrefs: prefs.open });
-        new MutationObserver(tell).observe(prefs, { attributes: true, attributeFilter: ["open"] });
-        prefs.addEventListener("click", e => {
-          if (e.target !== prefs) return;
-          const r = prefs.getBoundingClientRect();
-          if (e.clientY < r.top) prefs.close();
+      const teach = document.getElementById("teach");
+      if (teach) {
+        const tell = () => post({ deskPrefs: teach.open });
+        new MutationObserver(tell).observe(teach, { attributes: true, attributeFilter: ["open"] });
+        teach.addEventListener("click", e => {
+          if (e.target !== teach) return;
+          const r = teach.getBoundingClientRect();
+          if (e.clientY < r.top) teach.close();
         });
         let y0 = null, dy = 0;
-        prefs.addEventListener("touchstart", e => { y0 = prefs.scrollTop <= 0 ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
-        prefs.addEventListener("touchmove", e => {
+        teach.addEventListener("touchstart", e => { y0 = teach.scrollTop <= 0 ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+        teach.addEventListener("touchmove", e => {
           if (y0 === null) return;
           dy = Math.max(0, e.touches[0].clientY - y0);
-          prefs.style.transform = dy ? "translateY(" + dy + "px)" : "";
+          teach.style.transform = dy ? "translateY(" + dy + "px)" : "";
         }, { passive: true });
-        prefs.addEventListener("touchend", () => {
-          if (y0 !== null && dy > 90) prefs.close();
-          y0 = null; dy = 0; prefs.style.transform = "";
+        teach.addEventListener("touchend", () => {
+          if (y0 !== null && dy > 90) teach.close();
+          y0 = null; dy = 0; teach.style.transform = "";
         });
       }
 
@@ -1339,7 +1382,10 @@ enum Bridge {
         const [a, b] = [...pts.values()];
         return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       };
-      const onFace = e => e.target === face || face.contains(e.target);
+      const momo = () => document.documentElement.classList.contains("kosmos-momo3d");
+      new MutationObserver(() => { if (momo() && z !== 1) { z = 1; tx = ty = 0; pts.clear(); pinch = null; apply(); } })
+        .observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+      const onFace = e => !momo() && (e.target === face || face.contains(e.target));
       addEventListener("pointerdown", e => {
         if (!e.isTrusted || !onFace(e)) return;
         pts.set(e.pointerId, { x: e.clientX, y: e.clientY });

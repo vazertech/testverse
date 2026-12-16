@@ -138,16 +138,17 @@ final class RoutineSync: ObservableObject {
         note(got.code)
     }
 
-    func pull() async {
-        guard active, !busy else { return }
+    @discardableResult
+    func pull() async -> Bool {
+        guard active, !busy else { return false }
         busy = true
         defer { busy = false }
         if dirty { await push() }
         let got = await MooLink.shared.relay("/relay/routine?since=" + (rev.map { String($0) } ?? ""))
         note(got.code)
-        guard got.code == 200, let j = got.json else { return }
+        guard got.code == 200, let j = got.json else { return false }
         if let until = codeUntil, until < Date() { setCode("", nil) }
-        if j["same"] as? Bool == true { closeIfEmpty(); return }
+        if j["same"] as? Bool == true { closeIfEmpty(); return false }
         rev = (j["rev"] as? NSNumber)?.intValue
         let now = ((j["now"] as? NSNumber)?.doubleValue ?? 0) / 1000, skew = now > 0 ? now - Date().timeIntervalSince1970 : 0
         readPCs(j["timers"] as? [[String: Any]] ?? [])
@@ -163,9 +164,13 @@ final class RoutineSync: ObservableObject {
         await takeActs(j["acts"] as? [[String: Any]] ?? [])
         if dirty { await push() }
         closeIfEmpty()
+        return true
     }
 
-    func look() async { rev = nil; await pull() }
+    var pcHere: Bool { pcs.contains { Date().timeIntervalSince1970 - $0.seen < 1800 } }
+
+    @discardableResult
+    func look() async -> Bool { rev = nil; return await pull() }
 
     private func readPCs(_ list: [[String: Any]]) {
         let new = list.compactMap { t -> PC? in
@@ -268,6 +273,7 @@ struct RtTimerPage: View {
                         r.pc = on
                         store.setRinging(r)
                     })).tint(.green)
+                    RtKeepRow()
                 }
             }
             .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)

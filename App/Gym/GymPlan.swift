@@ -44,6 +44,41 @@ enum GymPlan {
     static func day(_ id: String?) -> GymDay? { days.first { $0.id == id } }
     static func slot(_ id: String?) -> GymSlot? { days.flatMap(\.slots).first { $0.id == id } }
 
+    private static let alikes: [[String]] = [
+        ["0122", "0127", "0123", "0124", "k12", "k14", "0138", "0130"],
+        ["0118", "0117", "0119", "k13", "0120"],
+        ["0042", "0055", "k08", "0078", "0054", "0077"],
+        ["0080", "0043", "0081", "0059"],
+        ["0025", "k10", "0029", "0026"],
+        ["k09", "0087", "k11", "0096", "0093"],
+        ["k01", "k02", "k04", "k03", "0004", "0038"],
+        ["0018", "k06", "k05", "0017", "0015"],
+        ["0211", "0226", "0224", "0212", "0239", "0236"],
+        ["0227", "0216", "0221", "0213"],
+        ["0198", "0192", "0201", "0191"],
+        ["0205", "0206", "0207", "0189", "0210", "0204"],
+    ]
+
+    static func alike(_ lib: String) -> [String] { alikes.first { $0.contains(lib) } ?? [] }
+
+    static func muscles(_ lib: String) -> Set<String> {
+        Set((alike(lib) + [lib]).compactMap { GymLibrary.byID[$0]?.muscle })
+    }
+
+    static func place(_ part: String, in list: [GymEx]) -> Int {
+        list.lastIndex { $0.part == part }.map { $0 + 1 } ?? list.count
+    }
+
+    private static let order = ["legs", "back", "chest", "shoulders", "biceps", "triceps", "abs"]
+
+    static func inOrder(_ list: [GymEx]) -> [GymEx] {
+        let rank = { (e: GymEx) -> Int in order.firstIndex(of: e.part) ?? order.count }
+        return list.enumerated().sorted { a, b in
+            let x = rank(a.element), y = rank(b.element)
+            return x == y ? a.offset < b.offset : x < y
+        }.map(\.element)
+    }
+
     static func weekly(_ part: String) -> Int {
         let two = days.flatMap(\.slots).filter { $0.part == part }.reduce(0) { $0 + $1.sets }
         return Int((Double(two) * 1.5).rounded(.down))
@@ -62,10 +97,6 @@ enum GymPlan {
     }
 
     static func range(_ lo: Int, _ hi: Int) -> String { lo == hi ? "\(hi)" : "\(lo)–\(hi)" }
-}
-
-extension GymEx {
-    var loose: GymEx { var e = self; e.slot = nil; return e }
 }
 
 extension GymBook {
@@ -143,12 +174,26 @@ extension GymBook {
 }
 
 extension GymText {
+    static func keeps(_ e: GymEx) -> String? {
+        guard let lo = e.lo, let hi = e.hi else { return nil }
+        return "Keeps \(e.sets.count) × \(GymPlan.range(lo, hi)) and its place, for today."
+    }
+
     static func goal(_ e: GymEx) -> String {
         guard let lo = e.lo, let hi = e.hi else { return "\(e.sets.count) × \(e.sets.first?.reps ?? 0)" }
         var t = "\(e.sets.count) × " + GymPlan.range(lo, hi)
         if let k = e.sets.first?.kg, k > 0 { t += " · " + kg(k) + " kg" }
         if let up = e.up { t += ", up " + kg(up) }
         return t
+    }
+}
+
+struct GymPartLabel: View {
+    let part: String
+    @ObservedObject private var book = GymBook.shared
+
+    var body: some View {
+        Text(book.partName(part)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(GymLook.acc).lineLimit(1)
     }
 }
 
@@ -191,8 +236,11 @@ struct GymPlanView: View {
         .blackBar()
         .fullScreenCover(item: $learn) { GymLearnView(learn: $0) }
         .sheet(item: $swap) { s in
-            GymPickSheet(title: "Instead of this", part: s.part, muscle: GymLibrary.byID[s.lib]?.muscle,
-                         skip: Set(day.slots.map { book.lib($0) })) { l, _ in book.swapPlan(s, to: l.id) }
+            GymPickSheet(title: "Swap", part: s.part, muscle: GymLibrary.byID[s.lib]?.muscle,
+                         skip: Set(day.slots.map { book.lib($0) }), like: s.lib, slot: s,
+                         note: "Keeps \(s.sets) × \(GymPlan.range(s.lo, s.hi)) and its place, from now on.") { l, _ in
+                book.swapPlan(s, to: l.id)
+            }
         }
     }
 
@@ -244,6 +292,7 @@ struct GymPlanView: View {
                         HStack(spacing: 12) {
                             GymThumb(lib: e.lib, size: 54)
                             VStack(alignment: .leading, spacing: 2) {
+                                GymPartLabel(part: e.part)
                                 Text(e.name).font(.system(size: 16, weight: .medium)).lineLimit(2).multilineTextAlignment(.leading)
                                     .foregroundStyle(Color.primary)
                                 Text(GymText.goal(e)).font(.system(size: 14)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
@@ -279,6 +328,7 @@ struct GymPlanView: View {
             step("2", "Make the sets hard", "Stop when you have 1 to 3 reps left in you.")
             step("3", "Add weight", "Reach the top number on every set and the next time starts heavier by itself.")
             step("4", "Rest", "2 minutes or more on the first two lifts, about a minute on the arms.")
+            step("5", "Keep the order", "Big lifts while you're fresh, arms last. A swap trains the same muscle, so it fits in.")
         }
         .gymCard()
     }

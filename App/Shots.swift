@@ -78,7 +78,11 @@ struct ShotView: View {
         case "gymplanb": return AnyView(NavigationStack { GymPlanView(start: "full_b") }.defaultScrollAnchor(.bottom))
         case "gymsetup": return AnyView(GymSessionSetup())
         case "gymlift": return AnyView(GymLiftSheet(lift: GymLibrary.byID["k02"] ?? GymLibrary.all[0]))
-        case "gympick": return AnyView(GymPickSheet(title: "Instead of this", part: "shoulders", muscle: "shoulders", skip: []) { _, _ in })
+        case "gympick", "gympickown":
+            let mine = Shots.name == "gympickown", d = GymPlan.days[0], s = d.slots[mine ? 3 : 0]
+            return AnyView(GymPickSheet(title: "Swap", part: s.part, muscle: GymLibrary.byID[s.lib]?.muscle,
+                                        skip: mine ? [s.lib] : Set(d.slots.map(\.lib)).subtracting([s.lib]).union(["0127"]), like: mine ? s.lib : "0127",
+                                        slot: mine ? nil : s, note: mine ? nil : "Keeps 4 × 8–10 and its place, for today.") { _, _ in })
         case "gymdone": return AnyView(GymDoneView(session: s.sessions[1]) {})
         default:
             var x = GymSession(start: Date().addingTimeInterval(-300), parts: ["legs"], place: "Gym", minutes: 60, intensity: "steady", exercises: next)
@@ -86,6 +90,7 @@ struct ShotView: View {
             x.current = 1
             s.sessions.append(x)
             book.pretend(s)
+            if Shots.name == "gymorder" { return AnyView(GymOrderSheet()) }
             return AnyView(GymWorkoutView { _ in })
         }
     }
@@ -108,6 +113,11 @@ struct ShotView: View {
         let next = RTime.add(day, 1)
         func nav<V: View>(_ v: V) -> AnyView { AnyView(NavigationStack { v }) }
         switch Shots.name {
+        case "call": return AnyView(VideoCall(drawer: true))
+        case "callfile":
+            AvatarStore.save("momo.json", Data("{}".utf8), tag: nil)
+            AvatarStore.save("momo.glb", Data(repeating: 7, count: 45_000_000), tag: nil)
+            return AnyView(VideoCall(drawer: true))
         case "food": return AnyView(BlockSheet(day: day, block: lunch, full: true, plate: RtEaten()))
         case "foodpicked":
             return AnyView(BlockSheet(day: day, block: lunch, full: true, plate: RtEaten(n: ["roti": 2, "dal": 1], order: ["roti", "dal"], typed: ["home pickle"])))
@@ -177,6 +187,25 @@ struct ShotView: View {
         case "onmeal", "onmealsheet":
             store.answer(day, lunch, "planned")
             return Shots.name == "onmeal" ? AnyView(RoutinePage()) : AnyView(BlockSheet(day: day, block: find("lunch"), full: true))
+        case "plate": return AnyView(BlockSheet(day: day, block: lunch, full: true))
+        case "plateswapped":
+            store.setParts(day, lunch, RtPlan.parts("1 katori rice, 1 katori rajma, 1 katori sabzi, 1 katori curd", meal: "lunch"), every: false)
+            return AnyView(BlockSheet(day: day, block: find("lunch"), full: true))
+        case "swap", "swappaneer", "swapegg":
+            let words = ["swap": "3 roti", "swappaneer": "100 g paneer", "swapegg": "5 egg omelette"][Shots.name] ?? ""
+            return nav(RtSwap(part: RtPlan.parts(words, meal: "lunch").first, scopes: true) { _, _ in })
+        case "swapadd": return nav(RtSwap(part: nil, scopes: true) { _, _ in })
+        case "meals": return nav(RtMeals())
+        case "details", "instead", "insteadpick", "insteadon", "insteadday", "detailsdone":
+            store.answer(day, lunch, "planned", at: lunch.at)
+            store.move(day, focus, to: RTime.clock(max(0, cur - 38)), every: false, push: false)
+            store.start(day, id: "f1", at: RTime.moment(day, RTime.clock(cur - 34)) ?? Date())
+            if Shots.name.hasPrefix("details") { store.setNote(day, find("f1"), "Export bug fixed, now the tests") }
+            if Shots.name == "detailsdone" { store.finish(day, find("f1")) }
+            if Shots.name == "instead" { return AnyView(BlockSheet(day: day, block: find("f1"), full: true, picking: RtOther())) }
+            if Shots.name == "insteadpick" { return AnyView(BlockSheet(day: day, block: find("f1"), full: true, picking: RtOther(work: "Team time", project: "Website"))) }
+            if Shots.name == "insteadday" || Shots.name == "insteadon" { store.instead(day, find("f1"), RtOther(work: "Team time", project: "Website", typed: "client call")) }
+            return Shots.name == "insteadday" ? AnyView(RoutinePage()) : AnyView(BlockSheet(day: day, block: find("f1"), full: true))
         case "done": return AnyView(BlockSheet(day: day, block: find("wake"), full: true))
         case "dayoffend":
             store.endDay(day, from: lunch, reason: "unwell", note: "", keep: true)

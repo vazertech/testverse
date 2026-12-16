@@ -1,0 +1,113 @@
+import * as THREE from "three";
+
+export const LOOK = {
+  lit: 1,
+  wrap: 1,
+  ao: 1,
+  menv: 0.15,
+  msharp: true,
+  hspec: 1,
+  henv: 2.4,
+  hsat: 0.5,
+  hcol: 1.2,
+  hrough: null,
+  cspec: true,
+  mrough: 0.35,
+  menvm: 0.15,
+  aniso: 8,
+};
+
+export function addHook(m, key, fn) {
+  const h = (m.userData.momoHooks ||= []);
+  if (h.some(x => x.key === key)) return m;
+  h.push({ key, fn });
+  m.onBeforeCompile = sh => { for (const x of h) x.fn(sh); };
+  m.customProgramCacheKey = () => h.map(x => x.key).join("|");
+  m.needsUpdate = true;
+  return m;
+}
+
+function dxl(m) {
+  addHook(m, "momo-dxl", sh => {
+    sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>",
+      "#include <emissivemap_fragment>\n totalEmissiveRadiance *= diffuseColor.rgb;\n diffuseColor.rgb = vec3( 0.0 );");
+  });
+}
+const MOUTH = new Set(["phone_Teeth", "phone_Mouth", "phone_Mouth Cavity"]);
+
+function ownEnv(m, scene, k) {
+  m.envMap = scene.environment;
+  m.envMapRotation.copy(scene.environmentRotation);
+  m.envMapIntensity = scene.environmentIntensity * k;
+}
+
+function skin(m, wrap) {
+  addHook(m, "momo-skin-" + wrap, sh => {
+    const chunk = THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+      "reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseContribution ) * ( 1.0 - F );",
+      `float nlS = dot( momoSoftN, directLight.direction );
+       vec3 w = vec3( 0.50, 0.24, 0.16 ) * ${wrap.toFixed(3)};
+       vec3 lit = vec3( saturate( nlS ) );
+       vec3 wr = saturate( ( vec3( nlS ) + w ) / ( 1.0 + w ) );
+       vec3 irrD = ( lit + ( wr - lit ) * vec3( 1.0, 0.55, 0.40 ) ) * directLight.color;
+       reflectedLight.directDiffuse += irrD * BRDF_Lambert( material.diffuseContribution ) * ( 1.0 - F );`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <lights_physical_pars_fragment>", "vec3 momoSoftN;\n" + chunk)
+      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n momoSoftN = normalize( mix( normal, nonPerturbedNormal, 0.55 ) );");
+  });
+}
+
+export function applyMomoLook(root, cfg, scene, opts = {}) {
+  const o_ = { ...LOOK, ...opts }, L = cfg.looks, DXL = L.lit_mode === "DxL";
+  const SKIN = new Set(Object.keys(L.skin)), MOIST = new Set(L.moist), HAIRY = new Set(Object.keys(L.hair));
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    o.frustumCulled = false;
+    const m = o.material, n = m.name;
+    const E = (L.lit || {})[n], baked = E !== undefined && o_.lit > 0 && m.emissiveMap;
+    if (E !== undefined) {
+      if (baked && DXL) { m.emissive.setScalar(1); m.emissiveIntensity = E * o_.lit; }
+      else if (baked) { m.color.setScalar(0); m.emissive.setScalar(1); m.emissiveIntensity = E * o_.lit; }
+      else { m.emissive.setScalar(0); m.emissiveMap = null; }
+      m.needsUpdate = true;
+    }
+    for (const t of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap"]) if (m[t]) m[t].anisotropy = o_.aniso;
+    if (SKIN.has(n) && !baked) skin(m, o_.wrap);
+    if (m.aoMap) m.aoMapIntensity = o_.ao;
+    if (MOIST.has(n)) {
+      o.castShadow = false;
+      Object.assign(m, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      m.color.set(0); m.roughness = 0.04; ownEnv(m, scene, o_.menv);
+      if (o_.msharp) addHook(m, "momo-moist-sharp", sh => { sh.fragmentShader = sh.fragmentShader.replace("#include <lights_physical_fragment>",
+          THREE.ShaderChunk.lights_physical_fragment.replace("material.roughness += geometryRoughness;", "")); });
+    }
+    if (MOUTH.has(n)) { m.roughnessMap = null; m.roughness = o_.mrough; ownEnv(m, scene, o_.menvm); m.needsUpdate = true; }
+    if (HAIRY.has(n) || L.cloth.includes(n)) m.side = THREE.DoubleSide;
+    const am = (L.alpha || {})[n];
+    if (am === "clip") Object.assign(m, { transparent: false, alphaTest: 0.5, depthWrite: true });
+    if (am === "cover") Object.assign(m, { transparent: false, alphaTest: 0.15, alphaToCoverage: true, depthWrite: true });
+    if (am === "blend") { Object.assign(m, { transparent: true, depthWrite: false }); o.castShadow = false; }
+    const sh = (L.hair_shine || {})[n];
+    if (sh) {
+      const p = new THREE.MeshPhysicalMaterial({ name: n, color: m.color.clone(), side: THREE.DoubleSide,
+        roughness: n === "phone_Hair" && o_.hrough != null ? o_.hrough : sh[0], specularIntensity: Math.min(1, sh[1] / 0.5) * o_.hspec });
+      ownEnv(p, scene, o_.henv);
+      const s = o_.hsat, Y = p.color.r * 0.2126 + p.color.g * 0.7152 + p.color.b * 0.0722;
+      p.color.setRGB(Y + (p.color.r - Y) * s, Y + (p.color.g - Y) * s, Y + (p.color.b - Y) * s);
+      if (n === "phone_Hair") p.color.multiplyScalar(o_.hcol);
+      o.material = p; m.dispose();
+      return;
+    }
+    const sp = (L.spec || {})[n];
+    if (sp !== undefined && o_.cspec) {
+      const p = new THREE.MeshPhysicalMaterial();
+      THREE.MeshStandardMaterial.prototype.copy.call(p, m);
+      p.defines = { STANDARD: "", PHYSICAL: "" };
+      p.specularIntensity = Math.min(1, sp / 0.5);
+      o.material = p;
+    }
+    if (baked && DXL) dxl(o.material);
+  });
+  return root;
+}

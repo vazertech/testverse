@@ -60,6 +60,7 @@ enum RTime {
 enum Routine {
     static let fixed: Set<String> = ["game", "call", "bed", "wind", "event"]
     static let kept: Set<String> = ["wake", "bath", "meal", "wind", "bed"]
+    static let onTime = 10
     static let stays: Set<String> = ["wake", "meal", "gym", "bed", "habit"]
     static func asks(_ b: RBlock) -> Bool { b.ring && stays.contains(b.kind) && b.of.isEmpty }
     static func reasonName(_ r: String) -> String { offReasons.first(where: { $0.0 == r })?.1 ?? r }
@@ -400,6 +401,15 @@ struct RoutineDay: Codable, Equatable {
     var started: [String: String]?
     var stopped: [String: [String]]?
     var finished: [String: String]?
+    var meals: [String: String]?
+    var details: [String: RoutineDetail]?
+}
+
+struct RoutineDetail: Codable, Equatable {
+    var note = ""
+    var instead = ""
+    var work = false
+    var project = ""
 }
 
 struct RoutineOn: Equatable, Identifiable {
@@ -416,7 +426,7 @@ struct RoutineOn: Equatable, Identifiable {
     var title: String { instead.isEmpty ? block.kind == "gym" ? block.title.components(separatedBy: " · ")[0] : block.title : instead }
     var line: String {
         let by = from - block.start
-        return "Started " + RTime.clock(from) + (by >= 5 ? ", " + Routine.span(by) + " late" : "") + ", until " + RTime.clock(until)
+        return "Started " + RTime.clock(from) + (by > Routine.onTime ? ", " + Routine.span(by) + " late" : "") + ", until " + RTime.clock(until)
     }
 }
 
@@ -433,4 +443,7 @@ struct RoutineAnswer: Codable, Equatable, Identifiable {
     var gone = false
     var reason: String?
     var asleep: Int?
+
+    static let workMark = "work"
+    var isInstead: Bool { !note.isEmpty && (choice == "other" || ((choice == "none" || choice == "skip") && reason == "other")) }
 }

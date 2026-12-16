@@ -262,6 +262,15 @@ struct RoutinePlan {
         return true
     }
 
+    @discardableResult
+    mutating func onTime(_ id: String, at: String) -> Bool {
+        let was = data.delays ?? []
+        let left = was.filter { $0.block != id || RTime.rel(at) > RTime.rel($0.from) + Routine.onTime }
+        guard left.count != was.count else { return false }
+        data.delays = left
+        return true
+    }
+
     mutating func setExtra(_ e: RoutineExtra, push: Bool = true) {
         settings.extra = (settings.extra ?? []).filter { $0.id != e.id } + [e]
         data.moves[e.id] = nil

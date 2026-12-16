@@ -148,9 +148,8 @@ final class MooScheme: NSObject, WKURLSchemeHandler {
                 if MooLink.shared.status?.on == false { return fromRelay(task, k) }
             }
             if (task.request.httpMethod ?? "GET").uppercased() == "GET", let n = AvatarStore.name(url.path),
-               let d = AvatarStore.stored(n) {
-                AvatarStore.refresh(n)
-                return Answer.send(task, 200, Bundled.mime((n as NSString).pathExtension), d, extra: ["Cache-Control": "no-store"])
+               AvatarStore.has(n) || AvatarStore.coming == n {
+                return avatar(task, url, n)
             }
             if (task.request.httpMethod ?? "").uppercased() == "POST", GymAway.localUndo(url.path) != nil {
                 let got = GymAway.answer(path: url.path, body: task.request.httpBody)
@@ -175,6 +174,22 @@ final class MooScheme: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
         loads.removeValue(forKey: ObjectIdentifier(task))?.stop()
         picJobs.removeValue(forKey: ObjectIdentifier(task))?.cancel()
+    }
+
+    private func avatar(_ task: WKURLSchemeTask, _ url: URL, _ n: String) {
+        func give() -> Bool {
+            guard let d = AvatarStore.stored(n) else { return false }
+            AvatarStore.refresh(n)
+            Answer.send(task, 200, Bundled.mime((n as NSString).pathExtension), d, extra: ["Cache-Control": "no-store"])
+            return true
+        }
+        if give() { return }
+        let id = ObjectIdentifier(task)
+        picJobs[id] = Task { @MainActor [weak self] in
+            while AvatarStore.coming == n, !Task.isCancelled { try? await Task.sleep(nanoseconds: 250_000_000) }
+            guard let self, self.picJobs.removeValue(forKey: id) != nil, !Task.isCancelled else { return }
+            if !give() { self.remote(task, url) }
+        }
     }
 
     func fromRelay(_ task: WKURLSchemeTask, _ k: String) {
@@ -374,6 +389,33 @@ enum AvatarStore {
         return d
     }()
     private static var asked: Set<String> = []
+    static private(set) var coming = ""
+    private static var wanted = true, next = Date.distantPast
+
+    static func ahead() {
+        guard wanted, Date() > next, Pairing.cookie != nil, let origin = Pairing.origin else { return }
+        next = Date().addingTimeInterval(300)
+        wanted = false
+        Task { @MainActor in
+            @MainActor func get(_ n: String) async -> Bool {
+                if has(n) { return true }
+                guard name("/api/avatar/" + n) != nil, let url = URL(string: origin + "/api/avatar/" + n) else { return false }
+                var r = URLRequest(url: url)
+                r.allowsExpensiveNetworkAccess = false
+                r.allowsConstrainedNetworkAccess = false
+                Pairing.sign(&r, post: false)
+                coming = n
+                defer { coming = "" }
+                guard let (d, got) = try? await MooScheme.shared.session.data(for: r), let http = got as? HTTPURLResponse,
+                      http.statusCode == 200, !d.isEmpty else { return false }
+                save(n, d, tag: http.value(forHTTPHeaderField: "ETag"))
+                return true
+            }
+            guard await get("momo.json"), let d = stored("momo.json"),
+                  let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { wanted = true; return }
+            for n in j["first"] as? [String] ?? [] where !(await get(n)) { wanted = true; return }
+        }
+    }
 
     static func name(_ path: String) -> String? {
         guard path.hasPrefix("/api/avatar/") else { return nil }
@@ -381,6 +423,7 @@ enum AvatarStore {
         return n.range(of: #"^[a-z0-9_-]{1,40}\.(glb|json)$"#, options: .regularExpression) != nil ? n : nil
     }
 
+    static func has(_ n: String) -> Bool { FileManager.default.fileExists(atPath: dir.appendingPathComponent(n).path) }
     static func stored(_ n: String) -> Data? { try? Data(contentsOf: dir.appendingPathComponent(n)) }
 
     static func save(_ n: String, _ d: Data, tag: String?) {
@@ -393,6 +436,7 @@ enum AvatarStore {
               let url = URL(string: origin + "/api/avatar/" + n) else { return }
         asked.insert(n)
         var r = URLRequest(url: url)
+        if n.hasSuffix(".glb") { r.allowsExpensiveNetworkAccess = false }
         if let tag = UserDefaults.standard.string(forKey: "kosmos.avatar.tag." + n) { r.setValue(tag, forHTTPHeaderField: "If-None-Match") }
         Pairing.sign(&r, post: false)
         MooScheme.shared.session.dataTask(with: r) { data, response, _ in

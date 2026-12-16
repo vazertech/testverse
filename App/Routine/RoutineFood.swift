@@ -8,6 +8,7 @@ struct RtFood: Decodable, Hashable, Identifiable {
     let kcal: Double
     let protein: Double
     let aka: [String]
+    let grams: Double?
     var id: String { key }
 }
 
@@ -21,6 +22,8 @@ enum RtFoods {
 
     private static let key = "routine.foods"
     private static var counts: [String: Int] { UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:] }
+
+    static var liked: [String: Int] { counts }
 
     static func remember(_ e: RtEaten) {
         var c = counts
@@ -78,7 +81,7 @@ struct RtEaten {
     var kcal: Int { Int(foods.map { $0.food.kcal * Double($0.n) }.reduce(0, +).rounded()) }
     var protein: Int { Int(foods.map { $0.food.protein * Double($0.n) }.reduce(0, +).rounded()) }
     var text: String {
-        let picked: [String] = foods.map { ($0.n > 1 ? "\($0.n) " : "") + $0.food.name.lowercased() }
+        let picked: [String] = foods.map { RtPart(food: $0.food, n: Double($0.n), grams: RtPart.weighed($0.food)).words }
         return String((picked + own).joined(separator: ", ").prefix(300))
     }
 

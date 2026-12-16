@@ -552,7 +552,7 @@ final class MooLink: ObservableObject {
         }
     }
 
-    func pcAnswered() { if waiting > 0 { Task { await flush() } } }
+    func pcAnswered() { AvatarStore.ahead(); if waiting > 0 { Task { await flush() } } }
     func outboxChanged() { waiting = Outbox.all().count }
 
     func gymCall(_ path: String, post body: Data?) async -> GymAnswer {

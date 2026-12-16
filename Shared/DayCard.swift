@@ -16,6 +16,7 @@ struct DayNow: Codable, Hashable {
         let p = tag.split(separator: "|")
         return p.count > 1 ? URL(string: "mooapp://routine/\(p[0])/\(p[1])") : URL(string: "mooapp://routine")
     }
+    var details: URL? { url.flatMap { URL(string: $0.absoluteString + "/details") } }
 }
 
 struct DayTime: View {
@@ -63,12 +64,17 @@ struct DayLeftBar: View {
 
 struct DayButtons: View {
     let n: DayNow
+    var over = false
     let acc: Color
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         HStack(spacing: 10) {
-            Button(intent: DayDone(tag: n.tag)) { label("Done", scheme == .dark ? Color.black : Color.white, acc) }.buttonStyle(.plain)
+            if over {
+                Button(intent: DayDone(tag: n.tag)) { label("Done", scheme == .dark ? Color.black : Color.white, acc) }.buttonStyle(.plain)
+            } else if let u = n.details {
+                Link(destination: u) { label("Add details", scheme == .dark ? Color.black : Color.white, acc) }
+            }
             if n.more {
                 Button(intent: DayMore(tag: n.tag)) { label("+15 min", Color.primary, Color.primary.opacity(0.12)) }.buttonStyle(.plain)
             }
@@ -99,7 +105,7 @@ struct DayFace: View {
                 DayTime(n: n, over: over, size: 36)
             }
             DayLeftBar(n: n, over: over, acc: acc)
-            DayButtons(n: n, acc: acc)
+            DayButtons(n: n, over: over, acc: acc)
         }
         .padding(16)
     }

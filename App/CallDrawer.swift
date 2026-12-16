@@ -1,0 +1,324 @@
+import SwiftUI
+
+struct CallFace: Equatable {
+    struct Item: Equatable, Identifiable { let key: String; let name: String; let color: Color?; var id: String { key } }
+    struct Slot: Equatable, Identifiable {
+        let key: String; let name: String; let items: [Item]
+        var id: String { key }
+        var canBeEmpty: Bool { key != "outfit" && key != "nails" }
+    }
+    struct Room: Equatable {
+        var open = false, bare = false
+        var tab = "outfit", busy = "", why = ""
+        var slots: [Slot] = []
+        var choice: [String: String] = [:]
+        var slot: Slot? { slots.first { $0.key == tab } ?? slots.first }
+        func worn(_ s: Slot) -> Item? { s.items.first { $0.key == choice[s.key] } }
+    }
+
+    var who = "momo3d", ready = false, why = ""
+    var view = "waist", moved = false
+    var look = "studio", bright = 1.0
+    var light = [1.0, 1.0, 1.0]
+    var captions = true, voice = "elevenlabs"
+    var quiet = false, awake = false
+    var taught = false, wake = false
+    var room: Room?
+    var momo: Bool { who != "photo" }
+
+    init() {}
+
+    init(_ d: [String: Any]) {
+        func s(_ k: String, _ or: String) -> String { d[k] as? String ?? or }
+        func b(_ k: String) -> Bool { (d[k] as? NSNumber)?.boolValue ?? false }
+        who = s("who", who); ready = b("ready"); why = s("why", "")
+        view = s("view", view); moved = b("moved")
+        look = s("look", look); bright = (d["bright"] as? NSNumber)?.doubleValue ?? 1
+        if let l = d["light"] as? [NSNumber], l.count == 3 { light = l.map(\.doubleValue) }
+        captions = b("captions"); voice = s("voice", voice)
+        quiet = b("quiet"); awake = b("awake"); taught = b("taught"); wake = b("wake")
+        guard let r = d["room"] as? [String: Any] else { return }
+        var x = Room()
+        x.open = (r["open"] as? NSNumber)?.boolValue ?? false
+        x.bare = (r["bare"] as? NSNumber)?.boolValue ?? false
+        x.tab = r["tab"] as? String ?? x.tab
+        x.busy = r["busy"] as? String ?? ""
+        x.why = r["why"] as? String ?? ""
+        x.choice = r["choice"] as? [String: String] ?? [:]
+        x.slots = (r["slots"] as? [[String: Any]] ?? []).compactMap { v in
+            guard let k = v["key"] as? String else { return nil }
+            let items = (v["options"] as? [[String: Any]] ?? []).compactMap { o -> Item? in
+                guard let key = o["key"] as? String else { return nil }
+                return Item(key: key, name: o["name"] as? String ?? key, color: CallFace.color(o["color"] as? String))
+            }
+            return Slot(key: k, name: v["name"] as? String ?? k, items: items)
+        }
+        room = x
+    }
+
+    private static func color(_ hex: String?) -> Color? {
+        guard let hex, hex.hasPrefix("#"), let n = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+        return Color(red: Double(n >> 16 & 255) / 255, green: Double(n >> 8 & 255) / 255, blue: Double(n & 255) / 255)
+    }
+}
+
+struct CallDrawer: View {
+    static let low = PresentationDetent.fraction(0.46)
+    @ObservedObject private var desk = DeskPage.shared
+    @State private var forget = false
+    let teach: () -> Void
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Who", selection: bind(\.who, "who")) {
+                    Text("Momo").tag("momo3d")
+                    Text("Moo").tag("photo")
+                }
+                .pickerStyle(.segmented).bare()
+            } footer: {
+                Text(!desk.face.why.isEmpty ? desk.face.why
+                     : desk.face.momo ? "Drag moves her, pinch zooms, two fingers turn her. Double tap puts her back."
+                     : "Her pictures. Pinch to zoom.")
+            }
+
+            Section("View") {
+                Picker("View", selection: bind(\.view, "view")) {
+                    Text("Face").tag("face")
+                    if desk.face.momo { Text("Waist up").tag("waist") }
+                    Text("All of her").tag("full")
+                }
+                .pickerStyle(.segmented).bare()
+                if desk.face.momo && desk.face.moved { Button("Put her back in the middle") { desk.set("reset", true) } }
+            }
+
+            Section("Light") {
+                if desk.face.momo {
+                    Picker("Light", selection: bind(\.look, "look")) {
+                        Text("Studio").tag("studio")
+                        Text("Warm").tag("warm")
+                        Text("Day").tag("daylight")
+                        Text("Evening").tag("night")
+                    }
+                    .pickerStyle(.segmented).bare()
+                    CallSlider(label: "Brightness", value: desk.face.bright, range: 0.6...1.5) { desk.face.bright = $0; desk.set("bright", $0, tick: false) }
+                } else {
+                    CallSlider(label: "Brightness", value: desk.face.light[0], range: 0.5...1.8) { photo(0, $0) }
+                    CallSlider(label: "Dark edges", value: desk.face.light[1], range: 0...2) { photo(1, $0) }
+                    CallSlider(label: "Colour", value: desk.face.light[2], range: 0...2) { photo(2, $0) }
+                    if desk.face.light.contains(where: { abs($0 - 1) > 0.02 }) { Button("Her own light again") { desk.set("lightReset", true) } }
+                }
+            }
+            .glassRow()
+
+            Section("Talk") {
+                Toggle("Captions", isOn: bind(\.captions, "captions"))
+                Picker("Her voice", selection: bind(\.voice, "voice")) {
+                    Text("ElevenLabs").tag("elevenlabs")
+                    Text("From the PC").tag("local")
+                }
+                if desk.face.taught { Toggle("Listens for “Momo”", isOn: bind(\.wake, "wake")) }
+                Button(desk.face.taught ? "Teach “Momo” again" : "Teach her to hear “Momo”", action: teach)
+                if desk.face.taught {
+                    Button("Forget how I say it", role: .destructive) { forget = true }
+                        .confirmationDialog("Forget your voice examples?", isPresented: $forget, titleVisibility: .visible) {
+                            Button("Forget", role: .destructive) { desk.set("forget", true) }
+                        }
+                }
+            }
+            .glassRow()
+
+            Section("Screen") {
+                Toggle("Quieter movements", isOn: bind(\.quiet, "quiet"))
+                Toggle("Keep the screen on", isOn: bind(\.awake, "awake"))
+            }
+            .glassRow()
+        }
+        .scrollContentBackground(.hidden)
+        .contentMargins(.top, 26, for: .scrollContent)
+        .presentationDetents([Self.low, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackgroundInteraction(.enabled(upThrough: Self.low))
+        .modifier(DrawerGlass())
+    }
+
+    private func photo(_ i: Int, _ v: Double) {
+        desk.face.light[i] = v
+        desk.set("light", desk.face.light, tick: false)
+    }
+
+    private func bind<T: Hashable>(_ path: WritableKeyPath<CallFace, T>, _ key: String) -> Binding<T> {
+        Binding(get: { desk.face[keyPath: path] }, set: { v in
+            guard desk.face[keyPath: path] != v else { return }
+            desk.face[keyPath: path] = v
+            desk.set(key, v)
+        })
+    }
+}
+
+private struct DrawerGlass: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) { content } else { content.presentationBackground(.ultraThinMaterial) }
+    }
+}
+
+private extension View {
+    func bare() -> some View { listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden) }
+    func glassRow() -> some View { listRowBackground(Color.primary.opacity(0.07)) }
+}
+
+private struct CallSlider: View {
+    let label: String
+    let value: Double
+    let range: ClosedRange<Double>
+    let put: (Double) -> Void
+    @State private var v = 1.0
+    @State private var sliding = false
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Text(label).frame(width: 92, alignment: .leading)
+            Slider(value: $v, in: range, onEditingChanged: { sliding = $0 }).accessibilityLabel(label)
+        }
+        .onAppear { v = value }
+        .onChange(of: value) { _, n in if !sliding { v = n } }
+        .onChange(of: v) { _, n in if abs(n - value) > 0.004 { put(n) } }
+    }
+}
+
+struct Wardrobe: View {
+    static let shelf: CGFloat = 188
+    @ObservedObject private var desk = DeskPage.shared
+    let done: () -> Void
+
+    private var room: CallFace.Room { desk.face.room ?? CallFace.Room() }
+
+    @MainActor static func covers(_ desk: DeskPage) -> Double {
+        let h = desk.web?.bounds.height ?? 0, b = desk.web?.window?.safeAreaInsets.bottom ?? 34
+        return h > 0 ? min(0.45, Double((shelf + b + 14) / h)) : 0.28
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button(action: done) {
+                    Text("Done").font(.body.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 20).frame(height: 44)
+                        .glass(Capsule(), fallback: Color.white.opacity(0.18)).contentShape(Capsule())
+                }
+                .buttonStyle(PressStyle())
+                Spacer()
+                tool("arrow.counterclockwise", "Her first clothes") { desk.set("first", true) }
+                tool("shuffle", "Surprise me") { desk.set("shuffle", true) }
+            }
+            .padding(.horizontal, 16).padding(.top, 6)
+            Spacer(minLength: 6)
+            HStack {
+                rail(Array(room.slots.prefix(5)))
+                Spacer()
+                rail(Array(room.slots.dropFirst(5)))
+            }
+            .padding(.horizontal, 12)
+            Spacer(minLength: 6)
+            if let s = room.slot { shelf(s) }
+        }
+        .animation(.snappy(duration: 0.22), value: room.tab)
+        .opacity(room.bare ? 0 : 1)
+        .allowsHitTesting(!room.bare)
+        .animation(.easeOut(duration: 0.2), value: room.bare)
+    }
+
+    private func tool(_ symbol: String, _ label: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .glass(Circle(), fallback: Color.white.opacity(0.18)).contentShape(Circle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(label)
+    }
+
+    private func rail(_ slots: [CallFace.Slot]) -> some View {
+        VStack(spacing: 10) {
+            ForEach(slots) { s in
+                let on = room.tab == s.key, worn = room.worn(s)
+                Button { desk.set("tab", s.key) } label: {
+                    VStack(spacing: 4) {
+                        picture(s, worn ?? s.items.first, 40).opacity(worn == nil ? 0.3 : 1)
+                            .frame(width: 56, height: 56)
+                            .glass(Circle(), tint: on ? Color.white.opacity(0.85) : nil, fallback: Color.white.opacity(on ? 0.85 : 0.18))
+                        Text(s.name).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(on ? 1 : 0.75))
+                            .shadow(color: .black.opacity(0.35), radius: 3)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("\(s.name), \(worn?.name ?? "nothing on")")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+
+    private func shelf(_ s: CallFace.Slot) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(s.name).font(.headline).foregroundStyle(.white)
+                Spacer()
+                Text(room.why.isEmpty ? room.worn(s)?.name ?? "Nothing on" : room.why)
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+            }
+            .padding(.horizontal, 20)
+            ScrollViewReader { to in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        if s.canBeEmpty { card(s, nil) }
+                        ForEach(s.items) { card(s, $0) }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .onChange(of: s.key, initial: true) { _, _ in to.scrollTo(s.key + "." + (room.choice[s.key] ?? "none"), anchor: .center) }
+            }
+        }
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity).frame(height: Self.shelf)
+        .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
+        .glass(RoundedRectangle(cornerRadius: 34, style: .continuous))
+        .padding(.horizontal, 10).padding(.bottom, 4)
+    }
+
+    private func card(_ s: CallFace.Slot, _ item: CallFace.Item?) -> some View {
+        let key = item?.key ?? "none", on = (room.choice[s.key] ?? "none") == key, busy = room.busy == s.key + "." + key
+        return Button { desk.set("wear", [s.key, on && s.canBeEmpty ? "none" : key]) } label: {
+            VStack(spacing: 4) {
+                Group {
+                    if item != nil { picture(s, item, 70) } else {
+                        Image(systemName: "circle.slash").font(.system(size: 26, weight: .medium)).foregroundStyle(on ? Color.black.opacity(0.5) : .white.opacity(0.6))
+                    }
+                }
+                .frame(width: 72, height: 72)
+                .opacity(busy ? 0.3 : 1)
+                .overlay { if busy { ProgressView().tint(on ? .black : .white) } }
+                Text(item?.name ?? "None").font(.caption2.weight(.medium)).foregroundStyle(on ? .black : .white)
+                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.85)
+                    .frame(width: 84, height: 30, alignment: .top)
+            }
+            .padding(.top, 6).frame(width: 92, height: 120, alignment: .top)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(on ? 0.92 : 0.12)))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(PressStyle())
+        .id(s.key + "." + key)
+        .accessibilityLabel(item?.name ?? "None")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    @ViewBuilder private func picture(_ s: CallFace.Slot, _ item: CallFace.Item?, _ size: CGFloat) -> some View {
+        if let c = item?.color {
+            Circle().fill(c).frame(width: size * 0.62, height: size * 0.62)
+        } else if let item, let img = desk.pictures[s.key + "." + item.key] {
+            Image(uiImage: img).resizable().scaledToFit().frame(width: size, height: size)
+        } else {
+            Image(systemName: "tshirt").font(.system(size: size * 0.42)).foregroundStyle(.white.opacity(0.4))
+        }
+    }
+}

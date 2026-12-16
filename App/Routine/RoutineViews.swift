@@ -289,6 +289,9 @@ struct RoutinePage: View {
                         .font(.subheadline.weight(.medium).monospacedDigit())
                         .foregroundStyle(due ? Color.orange : Color.secondary)
                     Text(b.title).font(.title3.weight(.semibold))
+                    if b.kind == "meal", !store.food(day, b).isEmpty {
+                        Text(RtPlan.text(store.parts(day, b))).fixedSize(horizontal: false, vertical: true)
+                    }
                     if let t = store.tip(b, day) { Text(t.line).foregroundStyle(.secondary) }
                 }
                 if due || on { RtButton(title: store.step(day, b, now).title) { go(b) } } else if b.kind == "wake" {
@@ -309,7 +312,9 @@ struct RoutinePage: View {
             Button { open = o.block } label: { RtOnFace(on: o).contentShape(Rectangle()) }.buttonStyle(.plain)
             if let t = store.tip(o.block, day), o.instead.isEmpty { Text(t.line).foregroundStyle(.secondary) }
             HStack(spacing: 10) {
-                RtButton(title: "Done") { finish(o) }
+                if o.end <= now { RtButton(title: "Done") { finish(o) } } else {
+                    RtButton(title: o.block.kind == "meal" ? "Change food" : "Add details") { open = o.block }
+                }
                 if store.canAdd(o) { RtButton(title: "+15 min", strong: false, tall: true) { store.more(day, id: o.block.id) } }
             }
             ForEach(others) { x in
@@ -317,7 +322,7 @@ struct RoutinePage: View {
                     RtRing(part: RtOnFace.part(x, now), tone: look.accent.color)
                     Text(x.title).font(.body.weight(.medium))
                     Spacer(minLength: 8)
-                    RtChip(title: "Done", on: false) { finish(x) }
+                    if x.end <= now { RtChip(title: "Done", on: false) { finish(x) } } else { RtChip(title: "Details", on: false) { open = x.block } }
                 }
             }
             Text(store.thenLine(o)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
@@ -442,7 +447,8 @@ struct RoutinePage: View {
         .buttonStyle(.plain)
         .contextMenu {
             if let on {
-                Button { finish(on) } label: { Label("Done", systemImage: "checkmark") }
+                Button { open = b } label: { Label(b.kind == "meal" ? "Change what you eat" : "Add details", systemImage: "square.and.pencil") }
+                Button { finish(on) } label: { Label(on.end <= now ? "Done" : "End it now", systemImage: "checkmark") }
                 if store.canAdd(on) { Button { store.more(day, id: b.id) } label: { Label("15 min more", systemImage: "plus") } }
                 if a == nil || a?.choice == "going" {
                     Button { store.unstart(day, b) } label: { Label("Not started yet", systemImage: "arrow.uturn.backward") }
@@ -491,7 +497,7 @@ struct RoutinePage: View {
             parts.append(b.start >= RTime.nowRel(now) - 1 ? "Starts now" : Routine.notYet(b.kind))
         }
         if !b.project.isEmpty { parts.append(b.project) }
-        if b.kind == "meal", let m = store.settings.meals[b.meal], !m.isEmpty { parts.append(m) }
+        if b.kind == "meal" { let m = store.food(day, b); if !m.isEmpty { parts.append(m) } }
         if b.cut > 0 { parts.append("\(b.cut) min less today") }
         if let d = (store.dayData(day).delays ?? []).last(where: { $0.block == b.id }) {
             parts.append("from " + d.from + (d.reason.isEmpty ? "" : ", " + Routine.lateName(d.reason).lowercased()))
@@ -527,7 +533,9 @@ struct RoutinePage: View {
 
     static func short(_ a: RoutineAnswer, _ b: RBlock) -> String {
         if b.rate == "sleep", let n = a.rating { return String(repeating: "★", count: n) + "  " + Routine.sleepStar(n) }
-        let name = Routine.answerName(b.kind, a.choice)
+        if b.kind == "meal" && a.choice == "other" && !a.note.isEmpty { return a.note }
+        if a.isInstead { return "Instead: " + a.note }
+        let name = Routine.answerName(b.kind, a.choice) + (a.note.isEmpty ? "" : ", " + a.note)
         return a.rating.map { name + "  " + String(repeating: "★", count: $0) } ?? name
     }
 }
@@ -741,24 +749,6 @@ private struct RtFocusProject: View {
         guard p != store.settings.focusProject,
               let b = Routine.template("rest", office: store.settings.office).first(where: { $0.work == "focus" }) else { return }
         store.setProject(RTime.today(), b, p, every: true)
-    }
-}
-
-private struct RtMeals: View {
-    @ObservedObject private var store = RoutineStore.shared
-    @State private var meals: [String: String] = [:]
-    var body: some View {
-        List {
-            ForEach(["breakfast", "lunch", "snack", "shake", "dinner", "late"], id: \.self) { m in
-                Section(m == "late" ? "Late snack" : m.capitalized) {
-                    TextField("What you eat", text: Binding(get: { meals[m] ?? "" }, set: { meals[m] = $0 }), axis: .vertical)
-                }
-            }
-        }
-        .paperList()
-        .navigationTitle("Meals")
-        .onAppear { meals = store.settings.meals }
-        .onDisappear { for (m, t) in meals where t != (store.settings.meals[m] ?? "") { store.setMeal(m, t) } }
     }
 }
 

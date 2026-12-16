@@ -61,10 +61,19 @@ jobs:
             fi
           }
           xcrun simctl ui "$dev" appearance light
+          SIMCTL_CHILD_MOO_SHOT=day xcrun simctl launch "$dev" "$id" || true
+          sleep 75
           shoot day day 12
-          for s in gymhome gymplan gymplanb gymsetup gymwork gymlift gympick gymdone; do shoot $s $s; done
+          for s in answer bath week settings late why whypicked waits alarms ringing start started startday startedday workwhy food on onsheet onover onoversheet onwait onlist ondone onlock oninstead onmeal onmealsheet; do shoot $s $s; done
+          for s in gymhome gymplan gymplanb gymsetup gymwork gymorder gymlift gympick gympickown gymdone; do shoot $s $s; done
+          for s in plate plateswapped swap swappaneer swapegg swapadd meals details detailsdone instead insteadpick insteadon insteadday pcon; do shoot $s $s; done
+          for s in night nightbed nightin; do shoot $s $s 5 3; done
+          shoot early early 5 8
+          for s in up upplain lastbed slept quick quickday; do shoot $s $s 5 11; done
           xcrun simctl ui "$dev" appearance dark
-          for s in gymhome gymplan; do shoot $s $s-dark; done
+          for s in late start waits why on onsheet onlock gymhome gymplan plate swap details insteadpick; do shoot $s $s-dark; done
+          shoot night night-dark 5 3
+          shoot up up-dark 5 11
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,0 +1,46 @@
+name: call
+on:
+  push:
+    branches: [check]
+permissions:
+  contents: read
+jobs:
+  call:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Build for the simulator
+        run: >
+          xcodebuild -project Moo.xcodeproj -scheme Moo -configuration Debug
+          -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build
+          ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+      - name: Open the call
+        run: |
+          dev=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          all = [x for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')]
+          best = [x for x in all if x['name'].endswith('Pro')] or all
+          print(best[-1]['udid'])")
+          xcrun simctl boot "$dev"
+          xcrun simctl bootstatus "$dev" -b
+          app=$(ls -d build/Build/Products/Debug-iphonesimulator/*.app | head -1)
+          xcrun simctl install "$dev" "$app"
+          id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+          mkdir shots
+          SIMCTL_CHILD_MOO_SHOT=day xcrun simctl launch "$dev" "$id" || true
+          sleep 60
+          for s in call callfile; do
+            xcrun simctl terminate "$dev" "$id" >/dev/null 2>&1 || true
+            SIMCTL_CHILD_MOO_SHOT="$s" xcrun simctl launch "$dev" "$id"
+            for t in 6 20 45; do sleep $([ $t = 6 ] && echo 6 || { [ $t = 20 ] && echo 14 || echo 25; }); xcrun simctl io "$dev" screenshot "shots/$s-$t.png"; done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: callshots
+          path: shots
+          retention-days: 3

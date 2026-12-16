@@ -317,6 +317,7 @@ html.v2.ios-app .mx-on .mx-askb.two { grid-template-columns: 1.4fr 1fr; }
 html.v2.ios-app .mx-on .mx-askb.one { grid-template-columns: 1fr; }
 html.v2.ios-app .mx-on.over .mx-onh em, html.v2.ios-app .mx-on.over strong { color: #E8730C; }
 html.v2.ios-app .mx-on.over .mx-onbar i { background: #E8730C; }
+html.v2.ios-app .mx-on:not(.over) .mx-fin, html.v2.ios-app .mx-on.over .mx-det { display: none; }
 html.v2.ios-app .mx-on + .mx-strip { margin-top: 10px; }
 html.v2.ios-app .mx-askmore { display: block; width: 100%; margin-top: 4px; padding: 10px; border: 0; background: none; color: var(--muted); font: 500 14px/1.2 var(--sans); cursor: pointer; }
 html.v2.ios-app .mx-dlg { border-radius: 18px; background: var(--soft, #F2F2F7); overflow: hidden; }

@@ -543,7 +543,8 @@
     const run = (Array.isArray(R.on) ? R.on : []).filter(o => o && ok(o.id) && Number(o.start) && Number(o.end));
     const on = run.map(o => {
       const to = `routine/${R.day}/${o.id}`, what = esc(o.title), sub = [o.note, o.line].filter(Boolean).map(esc).join(" · ");
-      const btn = `<button type="button" class="on" data-mxopen="${to}/done" aria-label="Done: ${what}">Done</button>`
+      const btn = `<button type="button" class="on mx-det" data-mxopen="${to}/details" aria-label="Add details: ${what}">Add details</button>`
+        + `<button type="button" class="on mx-fin" data-mxopen="${to}/done" aria-label="Done: ${what}">Done</button>`
         + (o.more ? `<button type="button" data-mxopen="${to}/more" aria-label="15 minutes more for ${what}">+15 min</button>` : "");
       return `<div class="mx-ask mx-on" data-mxrun="${Number(o.start)}|${Number(o.end)}"><div role="button" tabindex="0" class="mx-ontop" data-mxopen="${to}" aria-label="${what}: open">`
         + `<span class="mx-onh"><em>On now</em></span><span class="mx-onm"><b>${what}</b><strong></strong></span><small>${sub}</small><span class="mx-onbar"><i></i></span></div>`

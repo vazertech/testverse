@@ -191,7 +191,7 @@ final class GymBook: ObservableObject {
     func part(_ id: String) -> GymGroup? { parts.first { $0.id == id } }
 
     func lifts(_ part: String) -> [GymLift] {
-        guard let g = self.part(part) else { return [] }
+        guard let g = self.part(part) ?? GymStart.known.first(where: { $0.id == part }) else { return [] }
         let staple = GymStart.staples[part] ?? []
         let mine = routine(part)
         func rank(_ l: GymLift) -> Int {
@@ -285,6 +285,10 @@ final class GymBook: ObservableObject {
     }
 
     func plan(parts picked: [String], count: Int, pace: GymPace) -> [GymEx] {
+        GymPlan.inOrder(turns(picked, count: count, pace: pace))
+    }
+
+    func turns(_ picked: [String], count: Int, pace: GymPace) -> [GymEx] {
         var queues = picked.map { p in routine(p).isEmpty ? lifts(p).prefix(6).map(\.id) : routine(p) }
         var out: [GymEx] = []
         var used = Set<String>()
@@ -595,8 +599,15 @@ final class GymBook: ObservableObject {
     func add(_ l: GymLift, part: String) {
         editLive { s in
             guard !s.exercises.contains(where: { $0.lib == l.id }), s.exercises.count < GymStart.exMax else { return }
-            s.exercises.append(exercise(l, part: part, pace: GymPace.of(s.intensity)))
-            s.current = s.exercises.count - 1
+            let e = exercise(l, part: part, pace: GymPace.of(s.intensity))
+            if GymPlan.day(s.day) != nil, s.exercises.indices.contains(s.current) {
+                let at = GymPlan.place(part, in: s.exercises), busy = !s.exercises[s.current].finished
+                s.exercises.insert(e, at: at)
+                s.current = busy ? (at <= s.current ? s.current + 1 : s.current) : at
+            } else {
+                s.exercises.append(e)
+                s.current = s.exercises.count - 1
+            }
             if !s.parts.contains(part) { s.parts.append(part) }
         }
     }

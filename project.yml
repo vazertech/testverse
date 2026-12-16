@@ -20,8 +20,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "0.91"
-        CFBundleVersion: "91"
+        CFBundleShortVersionString: "0.93"
+        CFBundleVersion: "93"
         CFBundleURLTypes:
           - CFBundleURLName: app.moo.phone.open
             CFBundleURLSchemes: [mooapp]
@@ -40,7 +40,7 @@ targets:
         NSHealthShareUsageDescription: Moo reads your sleep, steps, walking, exercise, heart rate and weight to show them on her Health tab.
         NSFaceIDUsageDescription: Moo asks for Face ID before your Slack keys are replaced or removed.
         NSPhotoLibraryAddUsageDescription: Moo saves the Slack pictures you choose to your photo library.
-        UIBackgroundModes: [fetch, audio, voip]
+        UIBackgroundModes: [fetch, audio, voip, location]
         NSAlarmKitUsageDescription: Kosmos rings for your meals, the gym and bed time, and keeps ringing until you answer.
         NSSupportsLiveActivities: true
         BGTaskSchedulerPermittedIdentifiers: [app.moo.phone.refresh]
@@ -63,8 +63,8 @@ targets:
       path: Widget/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "0.91"
-        CFBundleVersion: "91"
+        CFBundleShortVersionString: "0.93"
+        CFBundleVersion: "93"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

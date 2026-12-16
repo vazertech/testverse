@@ -199,7 +199,7 @@ enum GymText {
 
     static func tags(_ l: GymLift, last s: GymSet? = nil) -> String {
         var t: [String] = [l.muscleName, l.gear]
-        if l.kind == "compound" { t.append("Compound") }
+        if l.kind == "compound" && last(s) == nil { t.append("Compound") }
         if let x = last(s) { t.append("last " + x) }
         return t.joined(separator: " · ")
     }

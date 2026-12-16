@@ -61,6 +61,16 @@ final class RoutineAlarms: ObservableObject {
         }
         running = t
         await t.value
+        if UIApplication.shared.applicationState == .background { RoutineKeep.shared.begin() }
+    }
+
+    func nextLook(_ now: Date = Date()) -> Double {
+        let t = Int(now.timeIntervalSince1970), long = RoutineStore.shared.settings.ringSet.secs
+        if sets.contains(where: { $0.at <= t && t - $0.at < (long > 0 ? long + 20 : 600) }) { return 3 }
+        guard let next = sets.filter({ $0.at > t }).map(\.at).min() else { return 300 }
+        let gap = Double(next - t)
+        if gap <= 20 { return 3 }
+        return min(gap - 15, !RoutineStore.shared.toAnswer(now).isEmpty && gap < 900 ? 15 : 300)
     }
 
     func rings(now: Date = Date()) -> [(day: String, block: RBlock, at: Date, n: Int)] {
@@ -121,7 +131,12 @@ final class RoutineAlarms: ObservableObject {
             guard let b = store.blocks(s.day).first(where: { $0.id == s.block }) else { return false }
             return store.answers(s.day)[b.key] == nil && !store.begun(s.day, b) && !store.isOff(b, s.day) && b.start <= RTime.nowRel(now)
         }
-        for d in plan.drop { if let id = UUID(uuidString: d.id) { try? manager.cancel(id: id) } }
+        let ringing = Set((there ?? []).filter { $0.state == .alerting }.map { $0.id.uuidString })
+        for d in plan.drop {
+            guard let id = UUID(uuidString: d.id) else { continue }
+            if ringing.contains(d.id) { try? manager.stop(id: id) }
+            try? manager.cancel(id: id)
+        }
         var kept = plan.keep
         sets = kept
         let others = Set((UserDefaults.standard.stringArray(forKey: "alarmtest.ids") ?? []) + [UserDefaults.standard.string(forKey: "routine.try") ?? ""])
@@ -228,7 +243,7 @@ final class RoutineAlarms: ObservableObject {
 
     static func title(_ b: RBlock, store: RoutineStore, again: Int, day: String) -> String {
         var t = b.title
-        if b.kind == "meal", let m = store.settings.meals[b.meal], !m.isEmpty { t += " · " + m }
+        if b.kind == "meal" { let m = store.food(day, b); if !m.isEmpty { t += " · " + m } }
         if b.kind == "bed" { t = "Bed · lights out by " + RTime.hhmm((RTime.mins(b.at) ?? 0) + 15) }
         if b.kind == "wake", let tip = store.tip(b, day) { t = "Good morning · " + tip.line }
         if b.kind == "bed" && again > 0 { return "Sleep delayed · bed was " + store.bedSince(day) }

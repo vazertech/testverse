@@ -1,7 +1,20 @@
 (() => {
   "use strict";
+  const ME = "momo3d", SRC = "/ios/madison/momo.js?v=93", $ = id => document.getElementById(id);
+  let asked = false, why = "", tries = 0;
+  const need = () => {
+    if (asked) return; asked = true;
+    const s = document.createElement("script");
+    s.type = "module"; s.src = SRC + (tries++ ? "&again=" + tries : ""); s.onerror = () => K.fallback(ME, "Momo’s own code didn’t open in the app.");
+    document.head.appendChild(s);
+    setTimeout(() => { if (!K.momo3d) K.fallback(ME, why || "Momo’s own code didn’t start in the app."); }, 15000);
+  };
+  addEventListener("error", e => {
+    if (/momo\.js/.test(e.filename || "") && !K.momo3d?.ready) K.fallback(ME, "Momo’s code stopped: " + String(e.message || "").slice(0, 200) + " (" + e.lineno + ":" + e.colno + ")");
+  });
+  const post = m => { try { webkit.messageHandlers.shell.postMessage(m); } catch (_) {} };
   const K = window.KosmosFace = {
-    madison: null, rig: null, playing: null, events: [], listeners: new Set(),
+    momo3d: null, rig: null, touch: null, playing: null, events: [], listeners: new Set(), post,
     on(f) { this.listeners.add(f); for (const ev of this.events) { try { f(ev); } catch (_) {} } },
     emit(ev) {
       this.events.push(ev); if (this.events.length > 40) this.events.shift();
@@ -9,12 +22,50 @@
     },
     get(k) { try { return window.MooDesk?.getItem ? window.MooDesk.getItem(k) : localStorage.getItem(k); } catch (_) { return null; } },
     set(k, v) { try { if (window.MooDesk?.setItem) window.MooDesk.setItem(k, String(v)); else localStorage.setItem(k, String(v)); } catch (_) {} },
-    view(mode) {
-      mode = mode === "full" ? "full" : "closeup"; this.set("kosmos.video.view", mode);
-      try { (this.rig || {}).frameView?.(mode); } catch (_) {}
-      try { this.madison?.frameView(mode); } catch (_) {}
+    fallback(name, reason) {
+      if (!this.momo3d) asked = false;
+      if ($("face")?.dataset.style !== name) return;
+      why = reason || "Momo couldn’t load."; wear("photo");
     },
-    captions(on) { this.set("kosmos.video.cc", on ? "1" : "0"); document.documentElement.classList.toggle("kosmos-nocc", !on); },
+    trouble(say) { why = say; this.tell(); },
+    tell() { clearTimeout(this.telling); this.telling = setTimeout(() => post({ momo: window.KosmosCall.state() }), 40); },
+  };
+  const wear = who => { const face = $("face"), sel = $("style-select"); if (face) face.dataset.style = who; if (sel) sel.value = who; };
+  const flip = (id, on) => { const c = $(id); if (c && c.checked !== on) { c.checked = on; c.dispatchEvent(new Event("change")); } };
+
+  window.KosmosCall = {
+    state() {
+      const m = K.momo3d, v = m?.stage?.v, L = window.MooDeskLight?.get?.() || {}, w = document.body?.dataset.wake || "", who = $("face")?.dataset.style === "photo" ? "photo" : ME;
+      return {
+        who, ready: who === ME && !!m?.ready, why,
+        view: who === ME ? m?.stage?.room?.back.m || v?.m || "waist" : K.rig?.framing === "full" ? "full" : "face",
+        moved: !!v && who === ME && (Math.abs(v.z - 1) > .02 || Math.hypot(v.x, v.y) > .01 || Math.abs(Math.sin(v.t / 2)) > .02),
+        look: m?.look || K.get("kosmos.momo.look") || "studio", bright: m?.bright || +K.get("kosmos.momo.bright") || 1,
+        light: [+L.bright || 1, Number.isFinite(+L.edge) ? +L.edge : 1, Number.isFinite(+L.colour) ? +L.colour : 1],
+        captions: K.get("kosmos.video.cc") !== "0", voice: $("voice-provider")?.value || "elevenlabs",
+        quiet: !!$("motion-toggle")?.checked, awake: !!$("always-active")?.checked,
+        taught: !!w && w !== "untrained", wake: $("wake-toggle")?.textContent === "Mute Momo",
+        room: who === ME && m?.closet ? m.closet.state() : null,
+      };
+    },
+    set(key, val) {
+      const m = K.momo3d, c = m?.closet;
+      if (key === "who") { why = ""; K.set("kosmos.video.model", val === "photo" ? "photo" : ME); wear(val === "photo" ? "photo" : ME); }
+      else if (key === "view") { if ($("face")?.dataset.style === ME) m?.frameView(val); else K.rig?.frameView?.(val === "full" ? "full" : "closeup"); }
+      else if (key === "reset") m?.stage?.reset();
+      else if (key === "look") m?.light(val); else if (key === "bright") m?.light(null, val);
+      else if (key === "light") window.MooDeskLight?.set?.({ bright: val[0], edge: val[1], colour: val[2] });
+      else if (key === "lightReset") window.MooDeskLight?.reset?.();
+      else if (key === "captions") { K.set("kosmos.video.cc", val ? "1" : "0"); document.documentElement.classList.toggle("kosmos-nocc", !val); }
+      else if (key === "voice") { const s = $("voice-provider"); if (s) { s.value = val; s.dispatchEvent(new Event("change")); } }
+      else if (key === "quiet") flip("motion-toggle", !!val); else if (key === "awake") flip("always-active", !!val);
+      else if (key === "wake") { if (($("wake-toggle")?.textContent === "Mute Momo") !== !!val) $("wake-toggle")?.click(); }
+      else if (key === "teach") $("retrain")?.click(); else if (key === "forget") $("forget-voice")?.click();
+      else if (key === "room") { if (val) c?.enter(+val); else c?.leave(); }
+      else if (key === "tab") c?.go(val); else if (key === "wear") c?.wear(val[0], val[1]);
+      else if (key === "shuffle") c?.shuffle(); else if (key === "first") c?.reset();
+      K.tell();
+    },
   };
 
   const realFetch = window.fetch.bind(window);
@@ -44,6 +95,7 @@
         read(b);
         return new Response(a, { status: r.status, statusText: r.statusText, headers: r.headers });
       }
+      if (r.ok && /\/api\/desk\/voice\/sessions\/[^/?]+\/transcribe/.test(url)) r.clone().json().then(t => { if (t && t.accepted === true && t.text) K.emit({ type: "heard", text: String(t.text) }); }).catch(() => {});
     } catch (_) {}
     return r;
   };
@@ -54,60 +106,60 @@
     return play.apply(this, arguments);
   };
 
-  const isM = face => !!face && face.dataset.style === "madison";
+  const live = face => face?.dataset.style === ME;
   const wrap = Cls => {
     if (!Cls || Cls.__kosmos) return Cls;
     const p = Cls.prototype, frame = p.frame;
     p.frame = function (now) {
-      if (isM(this.face)) {
+      K.rig = this;
+      if (live(this.face)) {
         this.raf = requestAnimationFrame(this.frame);
         if (this.legacy) { this.legacy.destroy(); this.legacy = null; }
         if (this.photo) { this.photo.destroy(); this.photo = null; }
-        K.rig = this;
-        K.madison?.show(this.face);
+        K.momo3d?.show(this.face);
         return;
       }
-      K.madison?.hide();
+      K.momo3d?.hide();
       return frame.call(this, now);
     };
-    for (const name of ["speak", "set", "blink", "touch", "releaseTouch", "sideView", "frameView", "gazeTo"]) {
+    for (const name of ["speak", "set", "blink", "touch", "releaseTouch", "gazeTo"]) {
       const o = p[name];
       if (typeof o !== "function") continue;
       p[name] = function (...a) {
         const r = o.apply(this, a);
-        if (isM(this.face)) { try { K.madison?.[name]?.(...a); } catch (_) {} }
+        if (live(this.face)) { try { K.momo3d?.[name]?.(...a); } catch (_) {} }
         return r;
       };
     }
     Cls.__kosmos = true;
     return Cls;
   };
-  let Ref;
+  let Ref, Touch;
   Object.defineProperty(window, "MooReferenceRig", { configurable: true, get: () => Ref, set: v => { Ref = wrap(v); } });
+  Object.defineProperty(window, "MooFaceTouch", { configurable: true, get: () => Touch, set: v => { if (v?.bind) { const b = v.bind; v.bind = o => { K.touch = o; return b(o); }; } Touch = v; } });
 
   addEventListener("DOMContentLoaded", () => {
-    const face = document.getElementById("face"), select = document.getElementById("style-select");
-    const s = document.createElement("script");
-    s.type = "module"; s.src = "/ios/madison/madison.js?v=80";
-    s.onerror = () => { if (isM(face)) { face.dataset.style = "photo"; if (select) select.value = "photo"; } };
-    document.head.appendChild(s);
+    const face = $("face"), select = $("style-select");
     if (!face || !select) return;
-    const o = document.createElement("option");
-    o.value = "madison"; o.textContent = "Madison · 3D, live";
-    select.insertBefore(o, select.firstChild);
-    const pick = K.get("kosmos.video.model") || "madison";
-    if (pick === "madison") { face.dataset.style = "madison"; select.value = "madison"; }
+    for (const o of [...select.options]) if (o.value !== "photo") o.remove();
+    const o = document.createElement("option"); o.value = ME; o.textContent = "Momo"; select.insertBefore(o, select.firstChild);
+    let pick = K.get("kosmos.video.model") === "photo" && K.get("kosmos.video.two") === "1" ? "photo" : ME;
+    K.set("kosmos.video.two", "1");
+    if (pick === ME && +(new URLSearchParams(location.search).get("stopped") || 0) >= 2) { pick = "photo"; why = "The phone ran out of memory for Momo. Close a few apps, then pick her again."; }
+    K.set("kosmos.video.model", pick); wear(pick);
     const mark = () => {
-      document.documentElement.classList.toggle("kosmos-madison", isM(face));
-      if (isM(face)) face.setAttribute("aria-label", "Madison, live. Tap to play; hold to talk.");
+      const s = face.dataset.style;
+      if (s !== ME && s !== "photo") return wear(K.get("kosmos.video.model") === "photo" || why ? "photo" : ME);
+      document.documentElement.classList.toggle("kosmos-" + ME, s === ME);
+      if (s === ME) { need(); face.setAttribute("aria-label", "Momo, live. One finger moves her, two turn her."); }
+      K.tell();
     };
     const css = document.createElement("style");
     css.textContent = "html.kosmos-nocc #cap{display:none!important}";
     document.head.appendChild(css);
-    K.captions(K.get("kosmos.video.cc") !== "0");
-    if (K.get("kosmos.video.view") === "full") setTimeout(() => K.view("full"), 600);
-    select.addEventListener("change", () => { K.set("kosmos.video.model", select.value); setTimeout(mark); });
+    document.documentElement.classList.toggle("kosmos-nocc", K.get("kosmos.video.cc") === "0");
     new MutationObserver(mark).observe(face, { attributes: true, attributeFilter: ["data-style"] });
+    new MutationObserver(() => K.tell()).observe(document.body, { attributes: true, attributeFilter: ["data-wake"] });
     mark();
   });
 })();

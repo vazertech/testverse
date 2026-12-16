@@ -415,7 +415,7 @@ enum DayIsland {
             DynamicIslandExpandedRegion(.bottom) {
                 VStack(spacing: 10) {
                     DayLeftBar(n: n, over: over, acc: p.acc)
-                    DayButtons(n: n, acc: p.acc)
+                    DayButtons(n: n, over: over, acc: p.acc)
                 }
                 .padding(.horizontal, 4)
                 .padding(.top, 4)
