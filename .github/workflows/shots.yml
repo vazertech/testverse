@@ -40,20 +40,37 @@ jobs:
           app=$(ls -d build/Build/Products/Debug-iphonesimulator/*.app | head -1)
           xcrun simctl install "$dev" "$app"
           id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
-          h=$((10#$(date -u +%H))); off=$((13 - h))
-          if [ $off -ge 0 ]; then tz="Etc/GMT-$off"; else tz="Etc/GMT+$((-off))"; fi
           mkdir shots
           shoot() {
+            h=$((10#$(date -u +%H))); off=$((${4:-13} - h))
+            if [ $off -lt -12 ]; then off=$((off + 24)); fi
+            if [ $off -ge 0 ]; then tz="Etc/GMT-$off"; else tz="Etc/GMT+$((-off))"; fi
             xcrun simctl terminate "$dev" "$id" >/dev/null 2>&1 || true
             SIMCTL_CHILD_MOO_SHOT="$1" SIMCTL_CHILD_TZ="$tz" xcrun simctl launch "$dev" "$id"
             sleep "${3:-5}"
             xcrun simctl io "$dev" screenshot "shots/$2.png"
+            for again in 1 2 3; do
+              if [ "$(stat -f%z "shots/$2.png")" -gt 100000 ]; then break; fi
+              echo "blank: $2, again $again"; sleep 6
+              xcrun simctl io "$dev" screenshot "shots/$2.png"
+            done
+            if [ "$(stat -f%z "shots/$2.png")" -le 100000 ]; then
+              pid=$(pgrep -f "$(basename "$app")" | tail -1)
+              echo "STILL BLANK: $2 (pid $pid)"
+              if [ -n "$pid" ]; then sample "$pid" 2 -file "shots/$2.sample.txt" >/dev/null 2>&1 || true; fi
+            fi
           }
           xcrun simctl ui "$dev" appearance light
           shoot day day 12
-          for s in answer bath cancel time week settings late why whypicked waits alarms alarmsown ringing add preset longer pc pcon; do shoot $s $s; done
+          for s in answer bath cancel time week settings late why whypicked waits alarms alarmsown ringing add preset longer pc pcon yourpc; do shoot $s $s; done
+          for s in food foodpicked foodsearch; do shoot $s $s; done
+          for s in night nightbed nightin; do shoot $s $s 5 3; done
+          shoot early early 5 8
+          for s in up upplain quick quickday; do shoot $s $s 5 11; done
           xcrun simctl ui "$dev" appearance dark
-          for s in late alarms waits; do shoot $s $s-dark; done
+          for s in late alarms waits foodpicked; do shoot $s $s-dark; done
+          shoot night night-dark 5 3
+          shoot up up-dark 5 11
       - uses: actions/upload-artifact@v4
         if: always()
         with:

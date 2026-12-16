@@ -71,9 +71,11 @@ struct RoutinePlan {
             if list[i].work == "focus" { list[i].project = settings.focusProject }
             if let p = data.projects[id] { list[i].project = p }
         }
+        if let l = data.late { Routine.lateStart(&list, l, own: Set(today.keys)) }
         if data.shift != 0 { Routine.shift(&list, by: data.shift) }
         for e in settings.extra ?? [] where e.on(day) {
-            list.append(RBlock(id: e.id, at: e.at, mins: today[e.id] ?? e.mins, kind: "habit", title: e.name, ring: e.ring))
+            let early = data.late.map { RTime.rel(e.at) < RTime.rel($0.wake) } ?? false
+            list.append(RBlock(id: e.id, at: early ? data.late?.wake ?? e.at : e.at, mins: today[e.id] ?? e.mins, kind: "habit", title: e.name, ring: e.ring))
         }
         for i in list.indices { if let t = data.moves[list[i].id] { list[i].at = t } }
         for (id, p) in data.pauses ?? [:] {
@@ -275,8 +277,29 @@ struct RoutinePlan {
         unpause(id)
     }
 
+    func lateWake(bed: String) -> RoutineLate? {
+        guard let m = RTime.mins(bed), data.moves["wake"] == nil else { return nil }
+        var p = self
+        p.data.late = nil
+        let list = p.blocks()
+        guard let wake = list.first(where: { $0.id == "wake" }) else { return nil }
+        let up = (m >= RTime.dayStart ? m - 1440 : m) + Routine.enough - RTime.dayStart
+        guard up > wake.start else { return nil }
+        let stop = list.filter { ($0.kind == "event" || $0.id == "go") && $0.start > wake.start }.map { $0.start }.min() ?? 1440
+        let to = min((up + 4) / 5 * 5, stop - Routine.quick.values.reduce(0, +))
+        guard to > wake.start + 10 else { return nil }
+        return RoutineLate(wake: RTime.clock(to), short: to - wake.start >= 30 || stop - to < 80)
+    }
+
+    mutating func lateStart(_ late: RoutineLate?) {
+        data.late = late
+        data.pauses = nil
+        guard late != nil else { return }
+        for id in Routine.quick.keys { data.moves[id] = nil; data.mins?[id] = nil }
+    }
+
     mutating func reset(every: Bool) {
-        data.moves = [:]; data.mins = nil; data.pauses = nil; data.shift = 0; data.sunStart = ""
+        data.moves = [:]; data.mins = nil; data.pauses = nil; data.shift = 0; data.sunStart = ""; data.late = nil
         if every { settings.times = [:]; settings.mins = nil }
     }
 
@@ -285,5 +308,37 @@ struct RoutinePlan {
         var out: [(RBlock, RBlock)] = []
         for (i, a) in list.enumerated() { for b in list.dropFirst(i + 1) { if b.start >= a.end { break }; out.append((a, b)) } }
         return out
+    }
+}
+
+extension Routine {
+    typealias Ring = (day: String, block: RBlock, at: Date, n: Int)
+
+    static func rings(_ blocks: [(day: String, b: RBlock, at: Date)], repeats: [Int], now: Date, most: Int = 60) -> [Ring] {
+        let all = blocks.sorted { $0.at < $1.at }
+        var list: [Ring] = []
+        for (i, r) in all.enumerated() {
+            let asking = asks(r.b), after = all[(i + 1)...]
+            var stop = (asking ? after.first { asks($0.b) } : after.first { $0.at > r.at })?.at ?? .distantFuture
+            if !asking { stop = min(stop, r.at.addingTimeInterval(Double(r.b.mins) * 60)) }
+            let extra = r.b.kind == "brk" ? [] : repeats
+            for (n, m) in ([0] + extra).enumerated() {
+                let t = r.at.addingTimeInterval(Double(m) * 60)
+                if n > 0 && t >= stop { break }
+                if t > now.addingTimeInterval(5) { list.append((r.day, r.b, t, n)) }
+            }
+        }
+        var kept: [Ring] = []
+        for r in list.sorted(by: { (rank($0, now), $0.at) < (rank($1, now), $1.at) }) where kept.count < most {
+            if r.n == 0 || !kept.contains(where: { abs($0.at.timeIntervalSince(r.at)) < 90 }) { kept.append(r) }
+        }
+        return kept.sorted { $0.at < $1.at }
+    }
+    static func rank(_ r: Ring, _ now: Date) -> Int {
+        let day = r.at < now.addingTimeInterval(24 * 3600)
+        if r.n == 0 { return day ? 0 : 3 }
+        if r.block.kind == "wake" && day { return 1 }
+        if r.at < now.addingTimeInterval(6 * 3600) { return 2 }
+        return asks(r.block) ? 4 : 5
     }
 }

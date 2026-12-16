@@ -113,7 +113,7 @@ final class RoutineSync: ObservableObject {
                 } else if store.isOff(b, day) { state = "off" }
                 return ["id": b.id, "key": b.key, "kind": b.kind, "title": b.title, "sub": b.cut > 0 ? "\(b.cut) min less today" : "",
                         "tip": store.tip(b, day)?.line ?? "", "start": Int(start), "end": Int(start) + b.mins * 60000,
-                        "ring": b.ring && b.of.isEmpty, "state": state,
+                        "ring": b.ring && (b.of.isEmpty || !Routine.stays.contains(b.kind)) && !store.begun(day, b), "state": state,
                         "ask": (Routine.choices[b.kind] ?? []).filter { $0.0 != "none" }.map { [$0.0, $0.1] }]
             }
             return ["day": day, "label": names[store.type(day)] ?? "", "blocks": list]
@@ -312,7 +312,7 @@ struct RtTimerPage: View {
                 RtHeading(text: "Address")
                 Text((Pairing.origin ?? "").replacingOccurrences(of: "https://", with: "")).font(.body).textSelection(.enabled)
             }
-            Text("On the PC open the break timer, choose Connect, then type both.").font(.subheadline).foregroundStyle(.secondary)
+            Text("On the PC: click the break timer in the bar, click Kosmos at the bottom of its card, type both, then Connect.").font(.subheadline).foregroundStyle(.secondary)
         }
         .rtCard(26)
     }

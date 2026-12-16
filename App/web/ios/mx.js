@@ -539,7 +539,7 @@
         + `<button type="button" data-mxopen="${to}/why" aria-label="Delay ${what}">Delay</button>`
         + `<button type="button" data-mxopen="${to}/cancel" aria-label="Cancel ${what}">Cancel</button></div></div>`;
     }).join("") + (open.length > 3 ? `<button type="button" class="mx-askmore" data-mxopen="routine">${open.length - 3} more to answer</button>` : "");
-    const line = R.off ? "Off today · " + esc(R.off) : n ? `${esc(n.at)}–${esc(n.end)} ${esc(n.title)}`
+    const line = R.night ? esc(R.night) : R.off ? "Off today · " + esc(R.off) : n ? `${esc(n.at)}–${esc(n.end)} ${esc(n.title)}`
       : wait.length ? `${wait.length} to answer` : "Nothing left today";
     return `<section class="mx-dls" data-mx="routine"><div class="mx-dlh"><h2 class="v2-sec">Your day</h2>`
       + `<button type="button" class="mx-dladd" data-mxopen="alarms" aria-label="Alarms">${BELL}</button></div>`

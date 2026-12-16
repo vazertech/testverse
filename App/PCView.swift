@@ -14,6 +14,7 @@ struct PCView: View {
     @State private var pastLoading = false
     @ObservedObject private var tabs = TabState.shared
     @ObservedObject private var log = DayLog.shared
+    @ObservedObject private var timer = RoutineSync.shared
     @State private var records: [String: DayRecord] = [:]
 
     private struct Slice: Identifiable {
@@ -34,7 +35,7 @@ struct PCView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if !inTab {
                         HStack(spacing: 10) {
-                            Text("Her PC").font(.system(size: 28, weight: .semibold))
+                            Text("Your PC").font(.system(size: 28, weight: .semibold))
                             if let d = stateDot { Circle().fill(d).frame(width: 9, height: 9).accessibilityLabel(stateWord) }
                             Spacer()
                             powerButton
@@ -43,6 +44,7 @@ struct PCView: View {
                     }
                     notesLine
                     workCard.id("day")
+                    timerRow
                     pageHead(dayTitle)
                     daySection
                     moreRows
@@ -586,6 +588,14 @@ struct PCView: View {
         .chartYAxis { AxisMarks(values: [0, 30, 60]) }
         .chartLegend(.hidden)
         .frame(height: 110)
+    }
+
+    private var timerRow: some View {
+        NavigationLink { RtTimerPage().toolbar(.visible, for: .navigationBar) } label: {
+            moreRow("Break timer", "timer", timer.pcs.first.map { $0.name + ", " + RtTimerPage.seen($0).lowercased() } ?? "Get the code to connect it")
+        }
+        .buttonStyle(.plain)
+        .healthCard(0)
     }
 
     @ViewBuilder private var moreRows: some View {

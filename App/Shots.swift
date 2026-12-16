@@ -28,6 +28,7 @@ struct ShotView: View {
         let store = RoutineStore.shared, day = RTime.today(), cur = RTime.nowRel()
         func find(_ id: String) -> RBlock { store.blocks(day).first { $0.id == id } ?? store.blocks(day)[0] }
         store.setProject(day, find("f1"), "Project A", every: true)
+        if let v = night(store, day, cur) { return v }
         if let lunch = store.blocks(day).first(where: { $0.id == "lunch" }) {
             store.move(day, lunch, to: RTime.clock(max(0, cur - 2)), every: false, push: false)
         }
@@ -39,6 +40,10 @@ struct ShotView: View {
         let next = RTime.add(day, 1)
         func nav<V: View>(_ v: V) -> AnyView { AnyView(NavigationStack { v }) }
         switch Shots.name {
+        case "food": return AnyView(BlockSheet(day: day, block: lunch, full: true, plate: RtEaten()))
+        case "foodpicked":
+            return AnyView(BlockSheet(day: day, block: lunch, full: true, plate: RtEaten(n: ["roti": 2, "dal": 1], order: ["roti", "dal"], typed: ["home pickle"])))
+        case "foodsearch": return AnyView(BlockSheet(day: day, block: lunch, full: true, plate: RtEaten(n: ["roti": 3], order: ["roti"], q: "pan")))
         case "answer": return AnyView(BlockSheet(day: day, block: lunch, full: true))
         case "focus": return AnyView(BlockSheet(day: day, block: focus))
         case "bath": return AnyView(BlockSheet(day: day, block: find("bath")).onAppear { if let a = store.answers(day)["bath"] { store.undo(a) } })
@@ -69,6 +74,7 @@ struct ShotView: View {
         case "add": return nav(RtAlarmAdd(day: day) {})
         case "preset": return nav(RtExtraEdit(day: day, extra: RoutineExtra(name: "Minoxidil", at: "21:40", mins: 5), fresh: true) {})
         case "longer": return nav(RtAlarmEdit(day: day, block: lunch, start: RTime.clock(cur + 45), long: lunch.mins + 30) {})
+        case "yourpc": RoutineSync.shared.pretend([], nil); return AnyView(PCView())
         case "why", "whypicked", "late", "waits", "pc", "pcon":
             store.move(day, lunch, to: RTime.clock(max(0, cur - 14)), every: false, push: false)
             let l = find("lunch")
@@ -89,6 +95,35 @@ struct ShotView: View {
             store.endDay(day, from: lunch, reason: "unwell", note: "", keep: true)
             return AnyView(RoutinePage())
         default: return AnyView(RoutinePage())
+        }
+    }
+
+    @MainActor private func night(_ store: RoutineStore, _ day: String, _ cur: Int) -> AnyView? {
+        let last = RTime.add(day, -1)
+        func find(_ id: String, _ d: String) -> RBlock { store.blocks(d).first { $0.id == id } ?? store.blocks(d)[0] }
+        switch Shots.name {
+        case "night", "nightbed", "nightin":
+            for b in store.blocks(day) where b.id != "bed" && b.of.isEmpty {
+                store.answer(day, b, Routine.choices[b.kind]?.first?.0 ?? "done", project: b.project, rating: b.rate.isEmpty ? nil : 4, at: b.at)
+            }
+            if Shots.name == "nightbed" { return AnyView(BlockSheet(day: day, block: find("bed", day), full: true)) }
+            if Shots.name == "nightin" {
+                let at = RTime.clock(cur)
+                store.answer(day, find("bed", day), "bed", at: at)
+                store.lateStart(RTime.add(day, 1), store.lateWake(day, bed: at))
+            }
+            return AnyView(RoutinePage())
+        case "early": return AnyView(RoutinePage())
+        case "up", "upplain", "quick", "quickday":
+            if Shots.name != "upplain" { store.answer(last, find("bed", last), "bed", at: "03:30") }
+            if Shots.name.hasPrefix("quick") {
+                store.lateStart(day, RoutineLate(wake: RTime.clock(cur - 5)))
+                store.answer(day, find("wake", day), "up", rating: 1, at: RTime.clock(cur - 5))
+                if Shots.name == "quickday" { return AnyView(RoutinePage()) }
+                return AnyView(BlockSheet(day: day, block: find("bath", day), full: true))
+            }
+            return AnyView(BlockSheet(day: day, block: find("wake", day), full: true))
+        default: return nil
         }
     }
 }

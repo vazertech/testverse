@@ -211,7 +211,7 @@ struct RtRinging: View {
                         RtChip(title: n == 0 ? "Once only" : "\(n) more", on: mine.times == n) { change { $0.times = n } }
                     }
                 }
-                Text("It stops as soon as you answer, and never runs into the next alarm. From the second ring on, Stop becomes Say why.")
+                Text("Waking, meals, the gym and bed ring again until you answer, and from the second ring on Stop becomes Say why. Work, breaks and the rest ring until you press Start.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text("The iPhone has no ring length of its own, so Kosmos plays a tone that goes silent after that long. \"Until I stop it\" uses the phone's own alarm sound.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

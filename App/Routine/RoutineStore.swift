@@ -92,11 +92,16 @@ final class RoutineStore: ObservableObject {
     func covering(_ b: RBlock, _ day: String) -> RoutineEvent? { bare(day).covering(b) }
 
     func bedTime(_ day: String) -> String { blocks(day).first { $0.id == "bed" }?.at ?? "00:45" }
-    func tip(_ b: RBlock, _ day: String) -> RTip? { RoutineTips.tip(b, day: day, bed: bedTime(day)) }
+    func tip(_ b: RBlock, _ day: String) -> RTip? {
+        if b.kind == "wake", dayData(day).late?.short == true {
+            return RTip(line: "Quick face wash, eat, then work.", why: "The night started late, so the morning is short. The shower waits for tomorrow.")
+        }
+        return RoutineTips.tip(b, day: day, bed: bedTime(day))
+    }
 
     func toAnswer(_ now: Date = Date()) -> [RBlock] {
         let day = RTime.today(now), ans = answers(day), cur = RTime.nowRel(now)
-        return blocks(day).filter { $0.ring && $0.of.isEmpty && $0.start <= cur && ans[$0.id] == nil && !isOff($0, day) }
+        return blocks(day).filter { Routine.asks($0) && $0.start <= cur && ans[$0.id] == nil && !isOff($0, day) }
     }
 
     func next(_ now: Date = Date()) -> RBlock? {
@@ -104,6 +109,61 @@ final class RoutineStore: ObservableObject {
         return blocks(day).first { b in
             b.end > cur && !isOff(b, day) && (ans[b.key] == nil || ans[b.key]?.choice == "going")
         }
+    }
+
+    func sleepDelayed(_ now: Date = Date()) -> (bed: RBlock, since: String)? {
+        let day = RTime.today(now)
+        guard let b = blocks(day).first(where: { $0.id == "bed" }), answers(day)["bed"] == nil, !isOff(b, day) else { return nil }
+        let since = bedSince(day)
+        return RTime.nowRel(now) >= RTime.rel(since) + b.mins ? (b, since) : nil
+    }
+
+    func bedSince(_ day: String) -> String {
+        let at = bedTime(day), was = (dayData(day).delays ?? []).first { $0.block == "bed" }?.from ?? at
+        return RTime.rel(was) < RTime.rel(at) ? was : at
+    }
+
+    func sleepGuess(_ day: String, bed: String, woke: String) -> Int? {
+        let planned = bedSince(RTime.add(day, -1))
+        if RTime.rel(bed) - RTime.rel(planned) >= 75 { return 1 }
+        var p = bare(day)
+        p.data.late = nil
+        guard let b = RTime.mins(bed), let w = RTime.mins(woke), let pb = RTime.mins(planned),
+              let wake = p.blocks().first(where: { $0.id == "wake" }), let pw = RTime.mins(wake.at) else { return nil }
+        let slept = (w - b + 1440) % 1440, usual = (pw - pb + 1440) % 1440
+        return slept > usual - 45 ? nil : pw - w >= 45 ? 2 : 3
+    }
+
+    func lateLine(_ day: String, _ l: RoutineLate) -> String {
+        var p = plan(day)
+        p.lateStart(nil)
+        let was: Int = p.blocks().filter { $0.kind == "work" }.map { $0.mins }.reduce(0, +)
+        p.lateStart(l)
+        let list: [RBlock] = p.blocks().filter { $0.kind == "work" }
+        guard let first = list.first else { return "" }
+        let less: Int = was - list.map { $0.mins }.reduce(0, +)
+        return "Work starts at " + first.at + (less > 0 ? ", " + Routine.span(less) + " less than usual." : ".")
+    }
+
+    func inBed(_ now: Date = Date()) -> RoutineAnswer? {
+        guard let a = answers(RTime.today(now))["bed"], a.choice == "bed", next(now) == nil else { return nil }
+        return a
+    }
+
+    func wakeTime(after day: String) -> String? { blocks(RTime.add(day, 1)).first { $0.id == "wake" }?.at }
+
+    func lateWake(_ day: String, bed: String) -> RoutineLate? {
+        let next = RTime.add(day, 1)
+        guard answers(next)["wake"] == nil, let l = bare(next).lateWake(bed: bed), let at = RTime.moment(next, l.wake), at > Date() else { return nil }
+        return l
+    }
+
+    func lateStart(_ day: String, _ late: RoutineLate?) {
+        var p = plan(day)
+        p.lateStart(late)
+        take(p)
+        send("/api/routine/change", ["what": "late", "day": day, "wake": late?.wake ?? "", "short": late?.short ?? true])
+        write()
     }
 
     private func change(_ day: String, _ fn: (inout RoutineDay) -> Void) {
@@ -136,6 +196,8 @@ final class RoutineStore: ObservableObject {
     func undo(_ a: RoutineAnswer) {
         guard let i = saved.answers.firstIndex(where: { $0.id == a.id }) else { return }
         saved.answers[i].gone = true
+        let next = RTime.add(a.day, 1)
+        if a.block == "bed", dayData(next).late != nil, answers(next)["wake"] == nil { lateStart(next, nil) }
         write()
     }
 
@@ -156,6 +218,16 @@ final class RoutineStore: ObservableObject {
                                      "scope": every && block.kind != "event" ? "every" : "today"])
         write()
     }
+
+    func begin(_ day: String, _ b: RBlock) {
+        guard !Routine.stays.contains(b.kind), !begun(day, b) else { return }
+        change(day) { $0.begun = ($0.begun ?? [:]).merging([b.id: b.at]) { $1 } }
+        write()
+    }
+    func begin(_ day: String, id: String) {
+        if let b = blocks(day).first(where: { $0.id == id }) { begin(day, b) }
+    }
+    func begun(_ day: String, _ b: RBlock) -> Bool { saved.days[day]?.begun?[b.id] == b.at }
 
     func delay(_ day: String, _ block: RBlock, to at: String, reason: String, note: String = "") {
         var p = plan(day)
@@ -216,6 +288,7 @@ final class RoutineStore: ObservableObject {
             guard open, (Routine.choices[b.kind] ?? []).contains(where: { $0.0 == choice }) else { return false }
             let when = (act["t"] as? NSNumber).map { RTime.hhmm(rtMinutes(Date(timeIntervalSince1970: $0.doubleValue / 1000))) }
             answer(day, b, choice, project: b.project, at: when)
+            if b.id == "bed", let when, let l = lateWake(day, bed: when) { lateStart(RTime.add(day, 1), l) }
         case "cancel":
             guard open else { return false }
             cancel(day, b, reason: reason, note: note)
@@ -230,7 +303,7 @@ final class RoutineStore: ObservableObject {
     }
 
     func isLate(_ day: String, _ b: RBlock, _ now: Date = Date()) -> Bool {
-        guard b.ring, b.of.isEmpty, day == RTime.today(now), answers(day)[b.key] == nil, !isOff(b, day) else { return false }
+        guard Routine.asks(b), day == RTime.today(now), answers(day)[b.key] == nil, !isOff(b, day) else { return false }
         return RTime.nowRel(now) >= b.start + settings.ringSet.every
     }
 
@@ -363,7 +436,7 @@ final class RoutineStore: ObservableObject {
                 let k = (Routine.workNames[b.work] ?? "Work") + ((b.work == "focus" || b.work == "mixed") && !p.isEmpty ? " · " + p : "")
                 work[k, default: 0] += b.mins
             }
-            let rings = list.filter { $0.ring && $0.of.isEmpty && (ans[$0.id] != nil || !isOff($0, d)) }
+            let rings = list.filter { Routine.asks($0) && (ans[$0.id] != nil || !isOff($0, d)) }
             let events = list.filter { $0.kind == "event" }.map { $0.mins }.reduce(0, +)
             return WeekDay(day: d, type: type(d), off: dayData(d).off, answered: rings.filter { ans[$0.id] != nil }.count,
                            rings: rings.count, work: work, events: events, sleep: ans["wake"]?.rating,
@@ -412,6 +485,9 @@ final class RoutineStore: ObservableObject {
                                    "open": wait.map { ["id": $0.id, "title": $0.title, "at": $0.at, "late": isLate(day, $0)] as [String: Any] }]
         if let n { card["next"] = ["title": n.title, "at": n.at, "end": n.endClock, "kind": n.kind] }
         if let off { card["off"] = Routine.reasonName(off.reason).lowercased() }
+        if let s = sleepDelayed() {
+            card["night"] = "Sleep delayed since " + s.since
+        } else if let a = inBed() { card["night"] = "In bed since " + a.at + (wakeTime(after: day).map { " · up at " + $0 } ?? "") }
         guard let data = try? JSONSerialization.data(withJSONObject: card, options: .sortedKeys) else { return "" }
         return String(data: data, encoding: .utf8) ?? ""
     }

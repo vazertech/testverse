@@ -39,24 +39,15 @@ final class RoutineAlarms: ObservableObject {
 
     func rings(now: Date = Date()) -> [(day: String, block: RBlock, at: Date, n: Int)] {
         let store = RoutineStore.shared, today = RTime.today(now)
-        var out: [(String, RBlock, Date)] = []
+        var out: [(day: String, b: RBlock, at: Date)] = []
         for day in [today, RTime.add(today, 1)] {
             let ans = store.answers(day)
-            for b in store.blocks(day) where b.ring && b.of.isEmpty && ans[b.id] == nil && !store.isOff(b, day) {
+            for b in store.blocks(day) where b.ring && ans[b.key] == nil && !store.isOff(b, day) && !store.begun(day, b) {
+                if !b.of.isEmpty && Routine.stays.contains(b.kind) { continue }
                 if let at = RTime.moment(day, b.at) { out.append((day, b, at)) }
             }
         }
-        out.sort { $0.2 < $1.2 }
-        var list: [(day: String, block: RBlock, at: Date, n: Int)] = []
-        for (i, r) in out.enumerated() {
-            let nextAt = i + 1 < out.count ? out[i + 1].2 : .distantFuture
-            for (n, m) in ([0] + repeats).enumerated() {
-                let t = r.2.addingTimeInterval(Double(m) * 60)
-                if n > 0 && t >= nextAt { break }
-                if t > now.addingTimeInterval(5) { list.append((r.0, r.1, t, n)) }
-            }
-        }
-        return Array(list.prefix(40))
+        return Routine.rings(out, repeats: repeats, now: now)
     }
 
     func again(_ day: String, _ block: RBlock) -> Date? {
@@ -80,23 +71,29 @@ final class RoutineAlarms: ObservableObject {
         guard auth == .authorized else { state = "off"; await setFallback(); return }
         state = ""
         var made = ids
-        for r in rings() {
-            let id = UUID(), late = r.n > 0
+        let start = Date()
+        for r in rings(now: start).sorted(by: { (Routine.rank($0, start), $0.at) < (Routine.rank($1, start), $1.at) }) {
+            let id = UUID(), late = r.n > 0, asks = Routine.asks(r.block)
             let title = Self.title(r.block, store: store, again: r.n, day: r.day)
             let alert = AlarmPresentation.Alert(
                 title: LocalizedStringResource(stringLiteral: title),
-                stopButton: late ? AlarmButton(text: "Say why", textColor: .white, systemImageName: "text.bubble.fill")
+                stopButton: !asks ? AlarmButton(text: "Start", textColor: .white, systemImageName: "play.fill")
+                    : late ? AlarmButton(text: "Say why", textColor: .white, systemImageName: "text.bubble.fill")
                     : AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.fill"),
-                secondaryButton: AlarmButton(text: "Answer", textColor: .black, systemImageName: "checkmark"),
+                secondaryButton: late && !asks ? AlarmButton(text: "Say why", textColor: .black, systemImageName: "text.bubble.fill")
+                    : AlarmButton(text: "Answer", textColor: .black, systemImageName: "checkmark"),
                 secondaryButtonBehavior: .custom)
             let attributes = AlarmAttributes<RoutineRing>(presentation: AlarmPresentation(alert: alert),
                                                           metadata: RoutineRing(day: r.day, block: r.block.id), tintColor: .orange)
-            let quiet: any LiveActivityIntent = late ? RoutineRingWhy(alarmID: id.uuidString, day: r.day, block: r.block.id)
+            let why = RoutineRingWhy(alarmID: id.uuidString, day: r.day, block: r.block.id)
+            let quiet: any LiveActivityIntent = late && asks ? why
                 : RoutineRingStop(alarmID: id.uuidString, day: r.day, block: r.block.id)
+            let open: any LiveActivityIntent = late && !asks ? why
+                : RoutineRingAnswer(alarmID: id.uuidString, day: r.day, block: r.block.id)
             let config = AlarmManager.AlarmConfiguration<RoutineRing>(
                 countdownDuration: nil, schedule: .fixed(r.at), attributes: attributes,
                 stopIntent: quiet,
-                secondaryIntent: RoutineRingAnswer(alarmID: id.uuidString, day: r.day, block: r.block.id),
+                secondaryIntent: open,
                 sound: Self.sound(store.settings.ringSet.secs))
             if (try? await manager.schedule(id: id, configuration: config)) != nil {
                 made.append("\(id.uuidString)|\(Int(r.at.timeIntervalSince1970))|\(r.day)|\(r.block.id)")
@@ -128,6 +125,7 @@ final class RoutineAlarms: ObservableObject {
     }
 
     func silence(_ day: String, _ block: String) {
+        RoutineStore.shared.begin(day, id: block)
         guard #available(iOS 26.0, *) else { return }
         for s in ids {
             let p = s.split(separator: "|").map(String.init)
@@ -142,8 +140,12 @@ final class RoutineAlarms: ObservableObject {
         if b.kind == "meal", let m = store.settings.meals[b.meal], !m.isEmpty { t += " · " + m }
         if b.kind == "bed" { t = "Bed · lights out by " + RTime.hhmm((RTime.mins(b.at) ?? 0) + 15) }
         if b.kind == "wake", let tip = store.tip(b, day) { t = "Good morning · " + tip.line }
+        if b.kind == "bed" && again > 0 { return "Sleep delayed · bed was " + store.bedSince(day) }
         if b.kind == "gym", let tip = store.tip(b, day) { t += " · " + tip.line }
-        return again > 0 ? b.title + " · not answered yet" : t
+        if b.kind == "wind" { t = "PC off by " + RTime.hhmm((RTime.mins(b.at) ?? 0) + 10) + " · night routine" }
+        else if b.kind == "brk" { t += " · " + Routine.span(b.mins) }
+        else if !Routine.stays.contains(b.kind) { t += (b.project.isEmpty ? "" : " · " + b.project) + " · until " + b.endClock }
+        return again == 0 ? t : b.title + (Routine.asks(b) ? " · not answered yet" : " · not started yet")
     }
 
     private func clearAlarms() async {
@@ -184,7 +186,7 @@ final class RoutineAlarms: ObservableObject {
         var list: [(Date, String, String, String, String)] = []
         for day in [today, RTime.add(today, 1)] {
             let ans = store.answers(day)
-            for b in store.blocks(day) where !b.ring && !store.isOff(b, day) && ans[b.key] == nil {
+            for b in store.blocks(day) where !(b.ring && Routine.stays.contains(b.kind)) && !store.isOff(b, day) && ans[b.key] == nil {
                 guard let at = RTime.moment(day, b.at) else { continue }
                 let end = at.addingTimeInterval(Double(b.mins) * 60)
                 let proj = b.project.isEmpty ? "" : " · " + b.project
@@ -192,7 +194,7 @@ final class RoutineAlarms: ObservableObject {
                 let span = "\(b.at)–\(b.endClock)" + focus
                 switch b.kind {
                 case "work":
-                    if b.of.isEmpty {
+                    if b.of.isEmpty && !b.ring {
                         list.append((at, "routine.s.\(day).\(b.id)", b.title + proj, span, "routine/\(day)/\(b.id)"))
                     }
                     for m in [30, 60] where b.mins >= m + 20 {
@@ -203,13 +205,13 @@ final class RoutineAlarms: ObservableObject {
                 case "game":
                     list.append((end, "routine.e.\(day).\(b.id)", "Game time is up", "Gym or work next", "routine/\(day)/\(b.id)"))
                 case "wind":
-                    list.append((at, "routine.s.\(day).\(b.id)", "PC off by " + RTime.hhmm((RTime.mins(b.at) ?? 0) + 10),
-                                 "Night routine, then bed", "routine/\(day)/\(b.id)"))
+                    if !b.ring { list.append((at, "routine.s.\(day).\(b.id)", "PC off by " + RTime.hhmm((RTime.mins(b.at) ?? 0) + 10),
+                                 "Night routine, then bed", "routine/\(day)/\(b.id)")) }
                 case "event":
-                    list.append((at, "routine.s.\(day).\(b.id)", b.title, span, "routine/\(day)/\(b.id)"))
+                    if !b.ring { list.append((at, "routine.s.\(day).\(b.id)", b.title, span, "routine/\(day)/\(b.id)")) }
                     list.append((end, "routine.e.\(day).\(b.id)", b.title + " done?", "Tap to mark it", "routine/\(day)/\(b.id)"))
                 default:
-                    list.append((at, "routine.s.\(day).\(b.id)", b.title, span, "routine/\(day)/\(b.id)"))
+                    if !b.ring { list.append((at, "routine.s.\(day).\(b.id)", b.title, span, "routine/\(day)/\(b.id)")) }
                 }
             }
         }
@@ -257,6 +259,7 @@ struct RoutineRingAnswer: LiveActivityIntent {
             RoutineStore.shared.askDay = d
             RoutineStore.shared.askBlock = b
             RoutineStore.shared.askWhat = ""
+            RoutineStore.shared.begin(d, id: b)
             MooLink.shared.tab = "routineask"
         }
         return .result()
@@ -279,6 +282,7 @@ struct RoutineRingWhy: LiveActivityIntent {
             RoutineStore.shared.askDay = d
             RoutineStore.shared.askBlock = b
             RoutineStore.shared.askWhat = "why"
+            RoutineStore.shared.begin(d, id: b)
             MooLink.shared.tab = "routineask"
         }
         await RoutineSync.shared.hush(d, b)
@@ -297,6 +301,7 @@ struct RoutineRingStop: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         if let id = UUID(uuidString: alarmID) { try? AlarmManager.shared.stop(id: id) }
         let d = day, b = block
+        await MainActor.run { RoutineStore.shared.begin(d, id: b) }
         await RoutineSync.shared.hush(d, b)
         return .result()
     }

@@ -206,6 +206,7 @@ struct RoutinePage: View {
                 case "sunday": NavigationStack { SundaySheet(day: day) }.presentationDetents([.medium, .large])
                 case "week": NavigationStack { RoutineWeek() }
                 case "alarms": NavigationStack { RtAlarms() }
+                case "timer": NavigationStack { RtTimerPage() }
                 default: NavigationStack { RoutineSettingsView() }
                 }
                 }
@@ -269,8 +270,14 @@ struct RoutinePage: View {
     }
 
     @ViewBuilder private var nowCard: some View {
-        let wait = store.toAnswer(now)
-        if let b = wait.first ?? store.next(now) {
+        let late = store.sleepDelayed(now), rings = store.toAnswer(now)
+        let wait = late == nil ? rings : rings.filter { $0.id != "bed" }
+        if let late {
+            sleepCard(late.bed, late.since)
+            if !wait.isEmpty { VStack(alignment: .leading, spacing: 14) { ForEach(wait) { waiting($0) } }.rtCard(26) }
+        } else if let a = store.inBed(now), wait.isEmpty {
+            goodNight(a)
+        } else if let b = wait.first ?? store.next(now) {
             let due = !wait.isEmpty, on = b.start <= RTime.nowRel(now)
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 5) {
@@ -280,27 +287,59 @@ struct RoutinePage: View {
                     Text(b.title).font(.title3.weight(.semibold))
                     if let t = store.tip(b, day) { Text(t.line).foregroundStyle(.secondary) }
                 }
-                if due || on { RtButton(title: "Answer") { open = b } }
-                if due { later(b) }
-                ForEach(Array(wait.dropFirst())) { w in
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text(w.title).font(.body.weight(.medium))
-                            Spacer()
-                            Text("since " + w.at).font(.subheadline.monospacedDigit()).foregroundStyle(Color.orange)
-                        }
-                        HStack(spacing: 8) {
-                            RtChip(title: "Answer", on: true) { open = w }
-                            RtChip(title: "Delay", on: false) { act = Act(what: "why", block: w) }
-                            RtChip(title: "Cancel", on: false) { act = Act(what: "cancel", block: w) }
-                        }
-                    }
-                    .padding(.top, 6)
+                if due || on { RtButton(title: "Answer") { open = b } } else if b.kind == "wake" {
+                    RtButton(title: "I'm up already", strong: false) { open = b }                    // 0.87
                 }
+                if due { later(b) }
+                ForEach(Array(wait.dropFirst())) { w in waiting(w).padding(.top, 6) }
                 RtClock(now: now)
             }
             .rtCard(26)
         }
+    }
+
+    private func waiting(_ w: RBlock) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(w.title).font(.body.weight(.medium))
+                Spacer()
+                Text("since " + w.at).font(.subheadline.monospacedDigit()).foregroundStyle(Color.orange)
+            }
+            HStack(spacing: 8) {
+                RtChip(title: "Answer", on: true) { open = w }
+                RtChip(title: "Delay", on: false) { act = Act(what: "why", block: w) }
+                RtChip(title: "Cancel", on: false) { act = Act(what: "cancel", block: w) }
+            }
+        }
+    }
+
+    private func sleepCard(_ b: RBlock, _ since: String) -> some View {
+        let cur: Int = RTime.nowRel(now)
+        let up: String = store.lateWake(day, bed: RTime.clock(cur))?.wake ?? store.wakeTime(after: day) ?? ""
+        let left: Int = RTime.moment(RTime.add(day, 1), up).map { Int($0.timeIntervalSince(now) / 60) / 5 * 5 } ?? 0
+        return VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Since " + since + ", " + Routine.span(max(0, cur - RTime.rel(since)))).font(.subheadline.weight(.medium).monospacedDigit())
+                    .foregroundStyle(Color.orange)
+                Text(b.start > cur ? "Sleep delayed to " + b.at : "Sleep delayed").font(.title3.weight(.semibold))
+                if left > 0 { Text("Go now and you get " + Routine.span(left) + ", up at " + up + ".").foregroundStyle(.secondary) }
+            }
+            RtButton(title: "Going to bed") { open = b }
+            later(b)
+        }
+        .rtCard(26)
+    }
+
+    private func goodNight(_ a: RoutineAnswer) -> some View {
+        let short = store.dayData(RTime.add(day, 1)).late?.short == true
+        return VStack(alignment: .leading, spacing: 5) {
+            Text("In bed since " + a.at).font(.subheadline.weight(.medium).monospacedDigit()).foregroundStyle(.secondary)
+            Text("Good night").font(.title3.weight(.semibold))
+            if let up = store.wakeTime(after: day) {
+                Text("Up at " + up + (short ? ", then a quick face wash and work." : ".")).foregroundStyle(.secondary)
+            }
+        }
+        .rtCard(26)
     }
 
     private func later(_ b: RBlock) -> some View {
@@ -314,7 +353,7 @@ struct RoutinePage: View {
 
     private var parts: [Part] {
         let all = store.blocks(day)
-        let cuts: [(String, Int, Int)] = [("Morning", 0, 420), ("Afternoon", 420, 720), ("Evening", 720, 960), ("Night", 960, 1440)]
+        let cuts: [(String, Int, Int)] = [("Morning", 0, 360), ("Afternoon", 360, 660), ("Evening", 660, 900), ("Night", 900, 1440)]
         return cuts.map { c in Part(id: c.0, list: all.filter { $0.start >= c.1 && $0.start < c.2 }) }.filter { !$0.list.isEmpty }
     }
 
@@ -343,7 +382,7 @@ struct RoutinePage: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(b.title).font(here ? Font.body.weight(.semibold) : Font.body).strikethrough(off)
                     let sub = subLine(b, a, off)
-                    if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                    if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(.secondary).lineLimit(b.rate == "sleep" ? 2 : 1).multilineTextAlignment(.leading) }
                 }
                 Spacer(minLength: 8)
                 trail(b, a)
@@ -365,10 +404,12 @@ struct RoutinePage: View {
     @ViewBuilder private func trail(_ b: RBlock, _ a: RoutineAnswer?) -> some View {
         if let a {
             Image(systemName: a.choice == "none" || a.choice == "skip" ? "xmark" : "checkmark").font(.footnote.weight(.semibold))
-        } else if b.ring {
-            Image(systemName: "alarm").font(.footnote).foregroundStyle(.secondary).accessibilityLabel("Rings")
         } else {
-            Text(Routine.span(b.mins)).font(.footnote.monospacedDigit()).foregroundStyle(.tertiary)
+            HStack(spacing: 6) {
+                if !b.ring { Image(systemName: "bell.slash").font(.footnote).accessibilityLabel("Doesn't ring") }
+                Text(Routine.span(b.mins)).font(.footnote.monospacedDigit())
+            }
+            .foregroundStyle(.tertiary)
         }
     }
 
@@ -398,6 +439,7 @@ struct RoutinePage: View {
     private var menu: some View {
         Menu {
             Button { sheet = "alarms" } label: { Label("Alarms", systemImage: "bell") }
+            Button { sheet = "timer" } label: { Label("Break timer on my PC", systemImage: "desktopcomputer") }
             if isToday { Button { sheet = "late" } label: { Label("Woke up late", systemImage: "alarm") } }
             if store.type(day) == "sunday" { Button { sheet = "sunday" } label: { Label("Move Sunday's work", systemImage: "clock.arrow.2.circlepath") } }
             Button { sheet = "off" } label: { Label("Day off", systemImage: "moon.zzz") }
@@ -412,6 +454,7 @@ struct RoutinePage: View {
     }
 
     static func short(_ a: RoutineAnswer, _ b: RBlock) -> String {
+        if b.rate == "sleep", let n = a.rating { return String(repeating: "★", count: n) + "  " + Routine.sleepStar(n) }
         let name = Routine.answerName(b.kind, a.choice)
         return a.rating.map { name + "  " + String(repeating: "★", count: $0) } ?? name
     }
@@ -471,13 +514,30 @@ struct LateSheet: View {
     @ObservedObject private var store = RoutineStore.shared
     @Environment(\.dismiss) private var dismiss
     @State private var by = 30
+    @State private var quick = false
+    private var late: RoutineLate {
+        var p = store.plan(day)
+        p.lateStart(nil)
+        let wake = p.blocks().first { $0.id == "wake" }?.start ?? RTime.rel("09:30")
+        return RoutineLate(wake: RTime.clock(wake + by))
+    }
     var body: some View {
-        RtForm(title: "Woke up late", button: "Move the day by " + Routine.span(by), ready: by > 0, action: { store.shift(day, by: by); Haptic.done(); dismiss() }) {
+        RtForm(title: "Woke up late", button: quick ? "Start the day at " + late.wake : "Move the day by " + Routine.span(by), ready: by > 0, action: {
+            if quick { store.lateStart(day, late) } else { store.shift(day, by: by) }
+            Haptic.done()
+            dismiss()
+        }) {
             Stepper(Routine.span(by) + " later", value: $by, in: 0...240, step: 15).rtCard(18)
-            Text("Everything before the game moves. What no longer fits comes off the last work block. The game, the call and bed stay.")
+            Toggle("Quick face wash, then work", isOn: $quick).tint(.green)
+            Text(quick ? store.lateLine(day, late) : "Everything before the game moves. What no longer fits comes off the last work block. The game, the call and bed stay.")
                 .font(.subheadline).foregroundStyle(.secondary)
-            if store.dayData(day).shift != 0 {
-                Button("Back to the usual times") { store.shift(day, by: 0); dismiss() }.foregroundStyle(Color.primary)
+            if store.dayData(day).shift != 0 || store.dayData(day).late != nil {
+                Button("Back to the usual times") {
+                    if store.dayData(day).late != nil { store.lateStart(day, nil) }
+                    if store.dayData(day).shift != 0 { store.shift(day, by: 0) }
+                    dismiss()
+                }
+                .foregroundStyle(Color.primary)
             }
         }
         .onAppear { by = store.dayData(day).shift > 0 ? store.dayData(day).shift : 30 }

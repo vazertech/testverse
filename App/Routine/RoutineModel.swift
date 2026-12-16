@@ -6,7 +6,7 @@ struct RBlock: Codable, Hashable, Identifiable {
     var mins: Int
     var kind: String
     var title: String
-    var ring = false
+    var ring = true
     var meal = ""
     var work = ""
     var items = ""
@@ -23,7 +23,7 @@ struct RBlock: Codable, Hashable, Identifiable {
 }
 
 enum RTime {
-    static let dayStart = 5 * 60
+    static let dayStart = 6 * 60
     static func mins(_ t: String) -> Int? {
         let p = t.split(separator: ":")
         guard p.count == 2, let h = Int(p[0]), let m = Int(p[1]), (0..<24).contains(h), (0..<60).contains(m) else { return nil }
@@ -60,6 +60,8 @@ enum RTime {
 enum Routine {
     static let fixed: Set<String> = ["game", "call", "bed", "wind", "event"]
     static let kept: Set<String> = ["wake", "bath", "meal", "wind", "bed"]
+    static let stays: Set<String> = ["wake", "meal", "gym", "bed", "habit"]
+    static func asks(_ b: RBlock) -> Bool { b.ring && stays.contains(b.kind) && b.of.isEmpty }
     static func reasonName(_ r: String) -> String { offReasons.first(where: { $0.0 == r })?.1 ?? r }
     static let offReasons = [("unwell", "Unwell", "thermometer.medium"), ("hospital", "Hospital", "cross.case.fill"),
                              ("outside", "Outside", "car.fill"), ("activity", "Activity", "figure.hiking"),
@@ -93,6 +95,16 @@ enum Routine {
         lateReasons.filter { $0.kinds.isEmpty || $0.kinds.contains(kind) }
     }
     static func lateName(_ id: String) -> String { lateReasons.first(where: { $0.id == id })?.name ?? id }
+    static let sleepStars: [(stars: Int, name: String)] = [
+        (5, "Woke up fresh"), (4, "Took a while to fall asleep, a bit tired"), (3, "Slept less than planned"),
+        (2, "Woke up in between or too early"), (1, "Slept too late, routine off")]
+    static func sleepStar(_ n: Int?) -> String { sleepStars.first(where: { $0.stars == n })?.name ?? "" }
+    static let quick = ["wake": 5, "bath": 10, "breakfast": 15]
+    static let quickWash = "Quick face wash"
+    static let enough = 450
+    static func quickItems(_ list: [String]) -> [String] {
+        list.filter { x in ["water", "bathroom", "brush", "face wash", "minoxidil"].contains { x.lowercased().contains($0) } && !x.lowercased().contains("gargle") }
+    }
     static let presets: [(name: String, icon: String, at: String, mins: Int)] = [
         ("Minoxidil", "drop.fill", "21:40", 5), ("Water", "waterbottle.fill", "16:00", 5), ("Medicine", "pills.fill", "21:30", 5),
         ("Walk", "figure.walk", "20:30", 30), ("Stretch", "figure.flexibility", "17:00", 10), ("Nap", "moon.zzz.fill", "16:00", 30),
@@ -110,20 +122,20 @@ enum Routine {
         return m == 0 ? "\(h) h" : "\(h) h \(m) min"
     }
 
-    static func b(_ id: String, _ at: String, _ mins: Int, _ kind: String, _ title: String, ring: Bool = false,
+    static func b(_ id: String, _ at: String, _ mins: Int, _ kind: String, _ title: String, ring: Bool = true,
                   meal: String = "", work: String = "", items: String = "", rate: String = "", group: String = "") -> RBlock {
         RBlock(id: id, at: at, mins: mins, kind: kind, title: title, ring: ring, meal: meal, work: work, items: items, rate: rate, group: group)
     }
 
     static func morningPart() -> [RBlock] {
-        [b("wake", "09:30", 10, "wake", "Wake up · slow start", ring: true, rate: "sleep"),
+        [b("wake", "09:30", 10, "wake", "Wake up · slow start", rate: "sleep"),
          b("bath", "09:40", 35, "bath", "Morning routine", items: "morning"),
-         b("breakfast", "10:15", 25, "meal", "Breakfast", ring: true, meal: "breakfast")]
+         b("breakfast", "10:15", 25, "meal", "Breakfast", meal: "breakfast")]
     }
     static func nightPart(mixed: Bool = true) -> [RBlock] {
         var out = [b("call", "22:00", 60, "call", "Regular call"), b("late", "23:00", 5, "meal", "Late snack", meal: "late")]
         if mixed { out.append(b("mx2", "23:05", 60, "work", "Mixed work · plan tomorrow", work: "mixed")) }
-        out += [b("wind", "00:05", 40, "wind", "PC off · night routine", items: "night"), b("bed", "00:45", 15, "bed", "Bed", ring: true)]
+        out += [b("wind", "00:05", 40, "wind", "PC off · night routine", items: "night"), b("bed", "00:45", 15, "bed", "Bed")]
         return out
     }
     static func template(_ kind: String, office: RoutineOffice) -> [RBlock] {
@@ -133,58 +145,79 @@ enum Routine {
             return morningPart() + [
                 b("aw1", "10:50", 90, "work", "Assigned work", work: "assigned"), b("brk1", "12:20", 10, "brk", "Break"),
                 b("aw2", "12:30", 30, "work", "Assigned work", work: "assigned"), b("team", "13:00", 30, "work", "Team time", work: "team"),
-                b("lunch", "13:30", 40, "meal", "Lunch", ring: true, meal: "lunch"),
+                b("lunch", "13:30", 40, "meal", "Lunch", meal: "lunch"),
                 b("f1", "14:10", 90, "work", "Focus work", work: "focus", rate: "focus"), b("brk2", "15:40", 15, "brk", "Break"),
                 b("f2", "15:55", 95, "work", "Focus work 2", work: "focus", rate: "focus"),
-                b("snack", "17:30", 15, "meal", "Snack", ring: true, meal: "snack"), b("brk3", "17:45", 15, "brk", "Free"), game,
-                b("gym", "19:00", 120, "gym", "Gym · leave now", ring: true, rate: "workout"),
+                b("snack", "17:30", 15, "meal", "Snack", meal: "snack"), b("brk3", "17:45", 15, "brk", "Free"), game,
+                b("gym", "19:00", 120, "gym", "Gym · leave now", rate: "workout"),
                 b("shake", "21:00", 30, "meal", "Shake · change clothes", meal: "shake"),
-                b("dinner", "21:30", 30, "meal", "Dinner", ring: true, meal: "dinner"),
+                b("dinner", "21:30", 30, "meal", "Dinner", meal: "dinner"),
             ] + nightPart()
         case "sunday":
             return morningPart() + [
                 b("aw1", "10:50", 90, "work", "Assigned work", work: "assigned", group: "sun"),
                 b("brk1", "12:20", 15, "brk", "Break", group: "sun"),
                 b("team", "12:35", 55, "work", "Weekly review", work: "team", group: "sun"),
-                b("lunch", "13:30", 40, "meal", "Lunch", ring: true, meal: "lunch"),
+                b("lunch", "13:30", 40, "meal", "Lunch", meal: "lunch"),
                 b("f1", "14:10", 90, "work", "Focus work", work: "focus", rate: "focus", group: "sun"),
-                b("snack", "17:25", 35, "meal", "Snack + shake", ring: true, meal: "snack"), game,
-                b("walk", "20:30", 30, "brk", "Free · grooming"), b("dinner", "21:00", 30, "meal", "Dinner", ring: true, meal: "dinner"),
+                b("snack", "17:25", 35, "meal", "Snack + shake", meal: "snack"), game,
+                b("walk", "20:30", 30, "brk", "Free · grooming"), b("dinner", "21:00", 30, "meal", "Dinner", meal: "dinner"),
             ] + nightPart(mixed: false)
         case "office":
             let s = RTime.mins(office.start) ?? 600, e = RTime.mins(office.end) ?? 1110, tr = office.travel
             let leave = s - tr, wake = leave - 90, home = e + tr
-            var out = [b("wake", RTime.hhmm(wake), 10, "wake", "Wake up · slow start", ring: true, rate: "sleep"),
+            var out = [b("wake", RTime.hhmm(wake), 10, "wake", "Wake up · slow start", rate: "sleep"),
                        b("bath", RTime.hhmm(wake + 10), 40, "bath", "Morning routine", items: "morning"),
-                       b("breakfast", RTime.hhmm(wake + 50), 20, "meal", "Breakfast", ring: true, meal: "breakfast"),
-                       b("go", RTime.hhmm(leave), tr, "brk", "Travel to office", ring: true),
+                       b("breakfast", RTime.hhmm(wake + 50), 20, "meal", "Breakfast", meal: "breakfast"),
+                       b("go", RTime.hhmm(leave), tr, "brk", "Travel to office"),
                        b("aw1", RTime.hhmm(s), 120, "work", "Assigned work", work: "assigned"),
                        b("team", RTime.hhmm(s + 120), 60, "work", "Team time", work: "team"),
-                       b("lunch", RTime.hhmm(s + 180), 40, "meal", "Lunch", ring: true, meal: "lunch"),
+                       b("lunch", RTime.hhmm(s + 180), 40, "meal", "Lunch", meal: "lunch"),
                        b("f1", RTime.hhmm(s + 220), max(30, e - s - 220), "work", "Focus work", work: "focus", rate: "focus"),
                        b("back", RTime.hhmm(e), tr, "brk", "Travel home"),
-                       b("dinner", RTime.hhmm(max(home, 20 * 60 + 30)), 30, "meal", "Dinner", ring: true, meal: "dinner")]
+                       b("dinner", RTime.hhmm(max(home, 20 * 60 + 30)), 30, "meal", "Dinner", meal: "dinner")]
             if RTime.rel(RTime.hhmm(home)) <= RTime.rel("18:00") { out.append(game) }
             out += [b("call", "22:00", 60, "call", "Regular call"), b("wind", "23:00", 30, "wind", "PC off · night routine", items: "night"),
-                    b("bed", "23:30", 15, "bed", "Bed", ring: true)]
+                    b("bed", "23:30", 15, "bed", "Bed")]
             return out
         default:
             return morningPart() + [
                 b("aw1", "10:50", 90, "work", "Assigned work", work: "assigned"), b("brk1", "12:20", 15, "brk", "Break"),
                 b("team", "12:35", 55, "work", "Team time", work: "team"),
-                b("lunch", "13:30", 40, "meal", "Lunch", ring: true, meal: "lunch"),
+                b("lunch", "13:30", 40, "meal", "Lunch", meal: "lunch"),
                 b("f1", "14:10", 90, "work", "Focus work", work: "focus", rate: "focus"), b("brk2", "15:40", 15, "brk", "Break"),
                 b("aw2", "15:55", 90, "work", "Assigned work 2", work: "assigned"),
-                b("snack", "17:25", 35, "meal", "Snack + shake", ring: true, meal: "snack"), game,
+                b("snack", "17:25", 35, "meal", "Snack + shake", meal: "snack"), game,
                 b("f2", "19:00", 90, "work", "Focus work 2", work: "focus", rate: "focus"), b("walk", "20:30", 30, "brk", "Walk · free"),
-                b("dinner", "21:00", 30, "meal", "Dinner", ring: true, meal: "dinner"), b("mx1", "21:30", 30, "work", "Mixed work", work: "mixed"),
+                b("dinner", "21:00", 30, "meal", "Dinner", meal: "dinner"), b("mx1", "21:30", 30, "work", "Mixed work", work: "mixed"),
             ] + nightPart()
         }
     }
 
-    static func shift(_ blocks: inout [RBlock], by: Int) {
+    static func lateStart(_ blocks: inout [RBlock], _ late: RoutineLate, own: Set<String>) {
+        let first = blocks.filter { !fixed.contains($0.kind) && $0.kind != "habit" && quick[$0.id] == nil }.map { $0.start }.min() ?? 1440
+        let idx = blocks.indices.filter { quick[blocks[$0].id] != nil && blocks[$0].start < first }.sorted { blocks[$0].start < blocks[$1].start }
+        guard !idx.isEmpty else { return }
+        var t = RTime.rel(late.wake), prev: Int? = nil
+        for i in idx {
+            let at = blocks[i].start
+            let gap = late.short ? 0 : prev.map { max(0, at - $0) } ?? 0
+            prev = blocks[i].end
+            if late.short {
+                if !own.contains(blocks[i].id) { blocks[i].mins = min(blocks[i].mins, quick[blocks[i].id] ?? blocks[i].mins) }
+                if blocks[i].id == "bath" { blocks[i].title = quickWash }
+            }
+            t += gap
+            blocks[i].at = RTime.clock(t)
+            t += blocks[i].mins
+        }
+        let by = t - (late.short ? first : prev ?? first)
+        if by > 0 { shift(&blocks, by: by, skip: Set(idx.map { blocks[$0].id })) }
+    }
+
+    static func shift(_ blocks: inout [RBlock], by: Int, skip: Set<String> = ["wake"]) {
         let limit = blocks.first(where: { $0.id == "game" })?.start ?? blocks.first(where: { fixed.contains($0.kind) })?.start ?? 1440
-        let idx = blocks.indices.filter { !fixed.contains(blocks[$0].kind) && blocks[$0].kind != "habit" && blocks[$0].id != "wake" && blocks[$0].start < limit }
+        let idx = blocks.indices.filter { !fixed.contains(blocks[$0].kind) && blocks[$0].kind != "habit" && !skip.contains(blocks[$0].id) && blocks[$0].start < limit }
             .sorted { blocks[$0].start < blocks[$1].start }
         guard let first = idx.first else { return }
         var gaps: [Int] = [], prev: Int? = nil
@@ -194,7 +227,7 @@ enum Routine {
         for i in idx.reversed() where over > 0 && blocks[i].kind == "work" {
             var cut = min(over, blocks[i].mins)
             if blocks[i].mins - cut < 15 { cut = blocks[i].mins }
-            blocks[i].mins -= cut; blocks[i].cut = cut; over -= cut
+            blocks[i].mins -= cut; blocks[i].cut += cut; over -= cut
         }
         var t = start
         for (g, i) in zip(gaps, idx) { t += g; blocks[i].at = RTime.clock(t); t += blocks[i].mins }
@@ -273,6 +306,11 @@ struct RoutineEvent: Codable, Equatable, Identifiable {
     var covers: [String] = []
 }
 
+struct RoutineLate: Codable, Equatable {
+    var wake: String
+    var short = true
+}
+
 struct RoutineDay: Codable, Equatable {
     var type: String?
     var moves: [String: String] = [:]
@@ -284,6 +322,8 @@ struct RoutineDay: Codable, Equatable {
     var mins: [String: Int]?
     var pauses: [String: RoutinePause]?
     var delays: [RoutineDelay]?
+    var late: RoutineLate?
+    var begun: [String: String]?
 }
 
 struct RoutineAnswer: Codable, Equatable, Identifiable {

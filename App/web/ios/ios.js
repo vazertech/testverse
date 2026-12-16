@@ -470,6 +470,10 @@
       });
     }
     if (document.documentElement.dataset.tab !== "settings") return;
+    document.querySelectorAll('#uiPage [data-act="panel-pc"] small').forEach(s => {
+      const t = "Break timer code, Wake and Sleep, today's time and apps";
+      if (s.textContent !== t) s.textContent = t;
+    });
     document.querySelectorAll("#uiPage h2.v2-sec").forEach(h => {
       const next = h.nextElementSibling;
       if (h.textContent.trim() === "Notifications" && next && next.classList.contains("v2-push") && h.style.display !== "none") {
