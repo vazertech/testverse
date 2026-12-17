@@ -1,4 +1,3 @@
-import { dressed } from "./momo/momo_wardrobe.js";
 const CLOSE = { tops: { V: .92, top: -.42, W: .78 }, bottoms: { V: 1.24, floor: .05, W: .84 }, feet: { V: .62, floor: .07, W: .74, t: .35 }, necklace: { V: .5, top: -.38, W: .38 }, earrings: { V: .34, top: -.19, W: .32, t: .75 }, head: { V: .36, top: -.15, W: .34 },
   bracelet: { V: .58, top: -.66, W: .56 }, nails: { V: .50, top: -.66, W: .5 } };
 const HANDS = { bracelet: 1, nails: 1 };
@@ -12,7 +11,11 @@ export class Closet {
   static last(K, W) {
     let c = {}; try { c = JSON.parse(K.get("kosmos.momo.wear") || "{}") || {}; } catch (_) {}
     const nails = W.nails?.[c.nails] ? c.nails : "none";
-    if (Array.isArray(c.items)) { const items = c.items.filter(t => W.items[t]), hide = Array.isArray(c.hide) ? c.hide : []; if (dressed(W, items, hide)) return { items, hide, nails }; }
+    if (Array.isArray(c.items)) {
+      const items = c.items.filter(t => Object.hasOwn(W.items, t));
+      const hide = Array.isArray(c.hide) ? c.hide : [];
+      if (items.length || c.items.length === 0) return { items, hide, nails };
+    }
     const o = { ...W.default }, items = []; if (!c.items) for (const s of W.slots) if (s.options.some(x => x.key === c[s.key]) && !(c[s.key] === "none" && s.key === "outfit")) o[s.key] = c[s.key];
     if (!["a", "a2"].includes(o.outfit)) o.inner = W.default.inner;
     for (const s of W.slots) for (const t of s.options.find(x => x.key === o[s.key])?.items || []) if (W.items[t] && !items.includes(t)) items.push(t);
@@ -27,7 +30,7 @@ export class Closet {
   keep() { for (const k of this.on) { const h = this.P.get(k).has || []; if (h.includes("top") && !h.includes("low")) this.top = k; if (h.includes("low") && !h.includes("top")) this.low = k; } if (!this.worn({ key: "sets", options: this.shelves.find(s => s.key === "sets")?.options || [] }).length) this.mix = this.body(this.on); }
   body(on) { return [...on].filter(k => this.P.get(k).at.some(a => BODY.includes(a))); }
   worn(s) { if (s.key === "nails") return [this.nails]; if (s.key !== "sets") return s.options.filter(o => this.on.has(o.key)).map(o => o.key); const b = this.body(this.on).sort().join(); return s.options.filter(o => [...o.on].sort().join() === b).map(o => o.key); }
-  state() { return { open: this.open, bare: !!this.bare, tab: this.tab, busy: this.busy, why: this.why, slots: this.shelves.map(s => ({ key: s.key, name: s.name, need: !!s.need && s.key !== "sets", on: this.worn(s), options: s.options.map(o => ({ key: o.key, name: o.name, color: o.color })) })) }; }
+  state() { return { open: this.open, bare: !!this.bare, tab: this.tab, busy: this.busy, why: this.why, slots: this.shelves.map(s => ({ key: s.key, name: s.name, need: false, on: this.worn(s), options: s.options.map(o => ({ key: o.key, name: o.name, color: o.color })) })) }; }
 
   enter(low) {
     const m = this.m; this.open = true; this.bare = false; this.why = ""; m.stage.enter(low); m.moves.ease(); this.go(this.tab = "sets");
@@ -49,14 +52,17 @@ export class Closet {
     const s = this.shelves.find(x => x.key === part), o = s?.options.find(x => x.key === key); if (!s || (!o && key !== "none")) return; let on = new Set(this.on), nails = this.nails;
     if (part === "nails") nails = key === nails ? "none" : key;
     else if (part === "sets") {
-      const lit = this.worn(s), off = !o || lit.includes(key), gone = this.body(on); if (!o && !lit.length) return;
-      for (const k of gone) on.delete(k); for (const k of off ? [this.mix, ...PLAIN.off].find(l => l?.length && !l.some(x => gone.includes(x))) : o.on) this.add(on, k); this.whole(on);
-    }
-    else if (o && !on.has(key)) this.whole(this.add(on, key));
-    else {
-      const gone = (o ? [o] : s.options).map(x => x.key); for (const k of gone) on.delete(k);
-      if (part === "inner" && !this.has(on, "legs")) return this.no("Stays on under a skirt");
-      this.whole(on, o ? gone : []);
+      const lit = this.worn(s);
+      if (!o && !lit.length) return;
+
+      for (const k of this.body(on)) on.delete(k);
+      if (o && !lit.includes(key)) {
+        for (const k of o.on) this.add(on, k);
+      }
+    } else if (o && !on.has(key)) {
+      this.add(on, key);
+    } else {
+      for (const piece of o ? [o] : s.options) on.delete(piece.key);
     }
     await this.put(on, nails, part, key);
   }

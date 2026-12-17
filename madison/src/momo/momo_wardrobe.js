@@ -103,7 +103,6 @@ export class MomoWardrobe {
 
   async wear(choice = {}) {
     const c = { ...this.choice, ...choice }; if (!choice.items && this.W.slots.some(s => s.key in choice)) { delete c.items; delete c.hide; }
-    if (c.items && !dressed(this.W, c.items, c.hide)) throw new Error("not dressed");
     this.choice = c; const hide = new Set(c.items && c.hide || []);
     const act = this.worn();
     await Promise.all(act.map(t => this.load(t)));

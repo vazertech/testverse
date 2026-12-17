@@ -282,11 +282,11 @@ struct Wardrobe: View {
             }
             .padding(.horizontal, 20)
             HStack(spacing: 0) {
-                if !s.need { card(s, nil).padding(.leading, 16) }
+                card(s, nil).padding(.leading, 16)
                 ScrollViewReader { to in
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) { ForEach(s.items) { card(s, $0) } }
-                            .padding(.leading, s.need ? 16 : 10).padding(.trailing, 16)
+                            .padding(.leading, 10).padding(.trailing, 16)
                     }
                     .onChange(of: s.key, initial: true) { _, _ in if let on = s.worn.first { to.scrollTo(s.key + "." + on.key, anchor: .center) } }
                 }
