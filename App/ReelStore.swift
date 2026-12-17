@@ -95,9 +95,9 @@ final class ReelStore: ObservableObject {
         Array(order.compactMap { items[$0] }.filter { $0.kind != "post" && !skip.contains($0.code) }.prefix(Self.cap))
     }
 
-    func videoFile(_ code: String) -> URL { dir.appendingPathComponent(code + ".mp4") }
+    func videoFile(_ code: String) -> URL { StoryShelf.owns(code) ? StoryShelf.file(code) : dir.appendingPathComponent(code + ".mp4") }
     func coverFile(_ code: String) -> URL { dir.appendingPathComponent(code + ".jpg") }
-    func hasVideo(_ code: String) -> Bool { onDisk.contains(code + ".mp4") }
+    func hasVideo(_ code: String) -> Bool { StoryShelf.owns(code) ? StoryShelf.shared.has(code) : onDisk.contains(code + ".mp4") }
     func hasCover(_ code: String) -> Bool { onDisk.contains(code + ".jpg") }
 
     func refresh() {
@@ -250,6 +250,7 @@ final class ReelStore: ObservableObject {
     }
 
     func picture(_ code: String) -> UIImage? {
+        if StoryShelf.owns(code) { return StoryShelf.shared.picture(code) }
         if let i = pics.object(forKey: code as NSString) { return i }
         guard let i = UIImage(contentsOfFile: coverFile(code).path) else { return nil }
         pics.setObject(i, forKey: code as NSString)
@@ -342,6 +343,8 @@ final class ReelStore: ObservableObject {
         trouble[code] = "Couldn't play this one."
         InstaWeb.shared.remember("Saved reel \(code): wouldn't play" + (why.isEmpty ? "" : " (\(why))"))
     }
+
+    func calm(_ code: String) { trouble[code] = nil }
 
     private static func why(_ status: Int) -> String {
         switch status {

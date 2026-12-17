@@ -3,6 +3,7 @@ const CLOSE = { tops: { V: .92, top: -.42, W: .78 }, bottoms: { V: 1.24, floor: 
   bracelet: { V: .58, top: -.66, W: .56 }, nails: { V: .50, top: -.66, W: .5 } };
 const HANDS = { bracelet: 1, nails: 1 };
 const BODY = ["top", "over", "low", "belt"];
+const PLAIN = { top: ["redtop", "croptop"], low: ["jeans", "pants"], off: [["croptop", "jeans"], ["croptop", "pants"], ["redtop", "pants"]] };
 const LIKES = { sets: ["down", "peace", "hair"], tops: ["down", "peace"], bottoms: ["down"], feet: ["down"], necklace: ["touched"], earrings: ["hair"], head: ["cheeks", "hair"] };
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
@@ -23,9 +24,10 @@ export class Closet {
     this.K.post?.({ thumbs: d.thumbs }); const c = this.m.wr.choice, items = this.m.wr.worn(), hide = c.items && c.hide || [];
     this.on = new Set([...this.P.values()].filter(p => p.items.every(t => items.includes(t)) && !hide.includes(p.mesh)).map(p => p.key)); this.keep();
   }
-  keep() { for (const k of this.on) { const h = this.P.get(k).has || []; if (h.includes("top") && !h.includes("low")) this.top = k; if (h.includes("low") && !h.includes("top")) this.low = k; } }
-  worn(s) { if (s.key === "nails") return [this.nails]; if (s.key !== "sets") return s.options.filter(o => this.on.has(o.key)).map(o => o.key); const b = [...this.on].filter(k => this.P.get(k).at.some(a => BODY.includes(a))).sort().join(); return s.options.filter(o => [...o.on].sort().join() === b).map(o => o.key); }
-  state() { return { open: this.open, bare: !!this.bare, tab: this.tab, busy: this.busy, why: this.why, slots: this.shelves.map(s => ({ key: s.key, name: s.name, need: !!s.need, on: this.worn(s), options: s.options.map(o => ({ key: o.key, name: o.name, color: o.color })) })) }; }
+  keep() { for (const k of this.on) { const h = this.P.get(k).has || []; if (h.includes("top") && !h.includes("low")) this.top = k; if (h.includes("low") && !h.includes("top")) this.low = k; } if (!this.worn({ key: "sets", options: this.shelves.find(s => s.key === "sets")?.options || [] }).length) this.mix = this.body(this.on); }
+  body(on) { return [...on].filter(k => this.P.get(k).at.some(a => BODY.includes(a))); }
+  worn(s) { if (s.key === "nails") return [this.nails]; if (s.key !== "sets") return s.options.filter(o => this.on.has(o.key)).map(o => o.key); const b = this.body(this.on).sort().join(); return s.options.filter(o => [...o.on].sort().join() === b).map(o => o.key); }
+  state() { return { open: this.open, bare: !!this.bare, tab: this.tab, busy: this.busy, why: this.why, slots: this.shelves.map(s => ({ key: s.key, name: s.name, need: !!s.need && s.key !== "sets", on: this.worn(s), options: s.options.map(o => ({ key: o.key, name: o.name, color: o.color })) })) }; }
 
   enter(low) {
     const m = this.m; this.open = true; this.bare = false; this.why = ""; m.stage.enter(low); m.moves.ease(); this.go(this.tab = "sets");
@@ -41,18 +43,20 @@ export class Closet {
 
   has(on, what) { return [...on].some(k => this.P.get(k).has?.includes(what)); }
   add(on, key) { const p = this.P.get(key); for (const k of on) if (k !== key && this.P.get(k).at.some(a => p.at.includes(a))) on.delete(k); on.add(key); return on; }
-  whole(on) { if (!this.has(on, "top")) this.add(on, this.top); if (!this.has(on, "low")) this.add(on, this.low); if (!this.has(on, "legs")) on.add("inner"); return on; }
+  whole(on, gone = []) { for (const w of ["top", "low"]) if (!this.has(on, w)) this.add(on, gone.includes(this[w]) ? PLAIN[w].find(k => !gone.includes(k)) : this[w]); if (!this.has(on, "legs")) on.add("inner"); return on; }
   no(why) { this.why = why; this.K.tell?.(); }
   async wear(part, key) {
     const s = this.shelves.find(x => x.key === part), o = s?.options.find(x => x.key === key); if (!s || (!o && key !== "none")) return; let on = new Set(this.on), nails = this.nails;
     if (part === "nails") nails = key === nails ? "none" : key;
-    else if (part === "sets") { if (!o) return; for (const k of on) if (this.P.get(k).at.some(a => BODY.includes(a))) on.delete(k); for (const k of o.on) this.add(on, k); this.whole(on); }
+    else if (part === "sets") {
+      const lit = this.worn(s), off = !o || lit.includes(key), gone = this.body(on); if (!o && !lit.length) return;
+      for (const k of gone) on.delete(k); for (const k of off ? [this.mix, ...PLAIN.off].find(l => l?.length && !l.some(x => gone.includes(x))) : o.on) this.add(on, k); this.whole(on);
+    }
     else if (o && !on.has(key)) this.whole(this.add(on, key));
     else {
-      for (const x of o ? [o] : s.options) on.delete(x.key);
-      if (!this.has(on, "top")) return this.no("One top stays on: tap another");
-      if (!this.has(on, "low")) return this.no("One stays on: tap another");
-      if (!on.has("inner") && !this.has(on, "legs")) return this.no("Stays on under a skirt");
+      const gone = (o ? [o] : s.options).map(x => x.key); for (const k of gone) on.delete(k);
+      if (part === "inner" && !this.has(on, "legs")) return this.no("Stays on under a skirt");
+      this.whole(on, o ? gone : []);
     }
     await this.put(on, nails, part, key);
   }
@@ -61,7 +65,7 @@ export class Closet {
     const m = this.m, wr = m.wr, run = ++this.seq, was = [this.on, this.nails], more = [...on].some(k => !this.on.has(k)), next = this.build(on, nails); this.on = on; this.nails = nails; this.busy = part + "." + key; this.why = ""; this.K.tell?.();
     try {
       await Promise.all(next.items.map(t => wr.load(t))); if (run !== this.seq || m.wr !== wr) return;
-      await wr.wear(next); m.contact.dress(); m.nodes.dress(); m.shine = performance.now(); m.settle?.(); this.keep();
+      await wr.wear(next); m.contact.dress(); m.nodes.dress(); m.moves.solid?.dress(wr); m.shine = performance.now(); m.settle?.(); this.keep();
       this.K.set("kosmos.momo.wear", JSON.stringify(next));
       const act = (LIKES[part] || []).filter(n => m.talk.ok(n, performance.now(), 9)); m.feel.accent("smile", 1, performance.now() + 250); if (more && act.length && !m.moves.busy) setTimeout(() => { if (run === this.seq && m.ready) m.talk.play(m.moves, pick(act), performance.now()); }, 350);
       this.old = [...wr.worn(), ...this.old].filter((t, i, a) => a.indexOf(t) === i); this.free(6);

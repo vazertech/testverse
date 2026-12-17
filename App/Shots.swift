@@ -1,4 +1,5 @@
 #if targetEnvironment(simulator)
+import AVFoundation
 import SwiftUI
 
 @MainActor
@@ -25,6 +26,104 @@ struct StoryShot: View {
         .overlay(alignment: .bottomTrailing) { StorySaveButton(at: "/stories/someone/1/").padding(.trailing, 12).padding(.bottom, 84) }
         .modifier(StorySaveAsk())
         .onAppear { if Shots.name == "storyask" { StorySaver.shared.asking = true } }
+    }
+}
+
+struct ReelsShot: View {
+    @State private var ready = false
+
+    var body: some View {
+        ZStack {
+            Color.white.ignoresSafeArea()
+            if ready { SavedReelsView() }
+        }
+        .task {
+            await Self.make()
+            ready = true
+        }
+    }
+
+    @MainActor private static func make() async {
+        let fm = FileManager.default
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let reels = base.appendingPathComponent("SavedReels", isDirectory: true)
+        let own = fm.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Downloads", isDirectory: true)
+        for d in [reels, own] { try? fm.createDirectory(at: d, withIntermediateDirectories: true) }
+        Downloads.useOwn()
+        UserDefaults.standard.set(Shots.name == "reelsauto", forKey: "reels.auto")
+        let clip = "some.one_story_2026-12-17_1405_000004.mp4"
+        await video(own.appendingPathComponent(clip), 0.55)
+        for (n, who) in ["some.one", "another", "some.one", "wide"].enumerated() {
+            let size = who == "wide" ? CGSize(width: 1200, height: 900) : CGSize(width: 1080, height: 1920)
+            try? photo(size, 0.1 + Double(n) * 0.2).write(to: own.appendingPathComponent("\(who)_story_2026-12-1\(3 + n)_0930_00000\(n).jpg"))
+        }
+        for (n, code) in ["AAAAA1", "AAAAA2"].enumerated() {
+            await video(reels.appendingPathComponent(code + ".mp4"), 0.8 + Double(n) * 0.1)
+            try? photo(CGSize(width: 540, height: 960), 0.8 + Double(n) * 0.1).write(to: reels.appendingPathComponent(code + ".jpg"))
+        }
+        let items = ["AAAAA1", "AAAAA2"].map { c in
+            "\"\(c)\":{\"code\":\"\(c)\",\"kind\":\"reel\",\"video\":\"\",\"cover\":\"\",\"caption\":\"A reel's own words, long enough to go over more than one line here\",\"user\":\"reel.maker\",\"w\":540,\"h\":960}"
+        }
+        let index = "{\"order\":[\"AAAAA1\",\"AAAAA2\"],\"items\":{" + items.joined(separator: ",") + "},\"skip\":[],\"kept\":[\"AAAAA1\",\"AAAAA2\"]}"
+        if Shots.name == "reelsgrid" {
+            try? fm.removeItem(at: reels.appendingPathComponent("index.json"))
+        } else {
+            try? Data(index.utf8).write(to: reels.appendingPathComponent("index.json"))
+        }
+        if Shots.name == "reelsreel" { ReelOpen.shared.code = "AAAAA1"; return }
+        StoryShelf.shared.wake()
+        for _ in 0..<50 where StoryShelf.shared.list.count < 5 { try? await Task.sleep(nanoseconds: 100_000_000) }
+        let list = StoryShelf.shared.list
+        switch Shots.name {
+        case "reelsphoto", "reelsauto": ReelOpen.shared.code = list.first { $0.photo && $0.user == "another" }?.code
+        case "reelswide": ReelOpen.shared.code = list.first { $0.user == "wide" }?.code
+        case "reelsstory": ReelOpen.shared.code = StoryShelf.code(clip)
+        default: ReelOpen.shared.code = nil
+        }
+    }
+
+    @MainActor private static func photo(_ size: CGSize, _ hue: Double) -> Data {
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: f).jpegData(withCompressionQuality: 0.9) { c in
+            for y in stride(from: 0, to: size.height, by: 60) {
+                UIColor(hue: hue, saturation: 0.6, brightness: 0.35 + 0.6 * y / size.height, alpha: 1).setFill()
+                c.fill(CGRect(x: 0, y: y, width: size.width, height: 60))
+            }
+            UIColor.white.setFill()
+            c.cgContext.fillEllipse(in: CGRect(x: size.width / 2 - 150, y: size.height / 2 - 150, width: 300, height: 300))
+        }
+    }
+
+    @MainActor private static func video(_ to: URL, _ hue: Double) async {
+        try? FileManager.default.removeItem(at: to)
+        let w = 540, h = 960
+        guard let out = try? AVAssetWriter(outputURL: to, fileType: .mp4) else { return }
+        let track = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h])
+        let into = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: track, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h])
+        out.add(track)
+        guard out.startWriting() else { return }
+        out.startSession(atSourceTime: .zero)
+        for n in 0..<40 {
+            while !track.isReadyForMoreMediaData { try? await Task.sleep(nanoseconds: 5_000_000) }
+            var made: CVPixelBuffer?
+            CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, nil, &made)
+            guard let b = made else { continue }
+            CVPixelBufferLockBaseAddress(b, [])
+            if let c = CGContext(data: CVPixelBufferGetBaseAddress(b), width: w, height: h, bitsPerComponent: 8,
+                                 bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: CGColorSpaceCreateDeviceRGB(),
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) {
+                c.setFillColor(UIColor(hue: hue, saturation: 0.5, brightness: 0.7, alpha: 1).cgColor)
+                c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+                c.setFillColor(UIColor.white.cgColor)
+                c.fillEllipse(in: CGRect(x: 190, y: 780 - n * 18, width: 160, height: 160))
+            }
+            CVPixelBufferUnlockBaseAddress(b, [])
+            _ = into.append(b, withPresentationTime: CMTime(value: CMTimeValue(n), timescale: 4))
+        }
+        track.markAsFinished()
+        await out.finishWriting()
     }
 }
 
@@ -119,6 +218,7 @@ struct ShotView: View {
     @MainActor private func make() -> AnyView {
         if Shots.name.hasPrefix("gym") { return gym() }
         if Shots.name.hasPrefix("story") { return AnyView(StoryShot()) }
+        if Shots.name.hasPrefix("reels") { return AnyView(ReelsShot()) }
         Shots.clean()
         let store = RoutineStore.shared, day = RTime.today(), cur = RTime.nowRel()
         func find(_ id: String) -> RBlock { store.blocks(day).first { $0.id == id } ?? store.blocks(day)[0] }

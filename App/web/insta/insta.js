@@ -38,6 +38,7 @@ html[data-moo-page], html[data-moo-page] body { background: #FFFFFF !important; 
 html[data-moo-page] body { font-family: -apple-system, "SF Pro Text", system-ui, sans-serif !important; }
 html[data-moo-page] :is(h1, h1 span, h2, h2 span, strong, b) { font-weight: 600 !important; }
 [data-moo-hide] { display: none !important; }
+[data-moo-room] { margin-top: var(--moo-room, 0px) !important; }
 [data-moo-pill] { border-color: transparent !important; background: #F2F2F4 !important; }
 [data-moo-pill] > div, [data-moo-pill] > div > div { background: transparent !important; }
 html[data-moo-page="one"], html[data-moo-page="one"] body { overflow: hidden !important; overscroll-behavior: none !important; }
@@ -621,8 +622,8 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
   };
   const rvSync = () => {
     const html = document.documentElement, k = html.dataset.mooPage;
-    const root = vOn ? viewRoot() : null;
-    const v = root || k === "one" ? curVideo() : null;
+    const st = story(location.pathname), root = vOn && !st ? viewRoot() : null;
+    const v = !st && (root || k === "one") ? curVideo() : null;
     if (!v) {
       if (html.hasAttribute("data-moo-rv")) { html.removeAttribute("data-moo-rv"); html.removeAttribute("data-moo-rvpop"); }
       if (rvRoot) rvRoot.removeAttribute("data-moo-rvroot");
@@ -957,6 +958,32 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
   const wide = e => e.offsetWidth >= innerWidth - 4;
   const pinned = e => { const s = getComputedStyle(e); return (s.position === "fixed" || s.position === "sticky") && wide(e); };
   const isActs = g => g.offsetWidth > 0 && g.offsetWidth < 140 && g.querySelectorAll("[role=button]").length >= 3;
+  const scrollOf = e => {
+    for (let x = e; x && x !== document.body && x !== document.documentElement; x = x.parentElement)
+      if (/auto|scroll/.test(getComputedStyle(x).overflowY) && x.scrollHeight > x.clientHeight + 2) return x;
+    return document.scrollingElement || document.documentElement;
+  };
+  const roomTop = (main, sc) => {
+    let top = Infinity, n = 0;
+    const w = document.createTreeWalker(main, NodeFilter.SHOW_ELEMENT);
+    for (let e = w.nextNode(), i = 0; e && n < 24 && i < 600; e = w.nextNode(), i++) {
+      const leaf = /^(IMG|VIDEO|CANVAS|INPUT|svg)$/.test(e.tagName) || [...e.childNodes].some(c => c.nodeType === 3 && c.data.trim());
+      if (!leaf) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2 || getComputedStyle(e).visibility === "hidden") continue;
+      n++;
+      top = Math.min(top, r.top);
+    }
+    if (n < 4) return;
+    const has = main.hasAttribute("data-moo-room"), now = parseFloat(getComputedStyle(main).marginTop) || 0;
+    if (!has) main.mooRoom = now;
+    const base = main.mooRoom || 0, at = top + sc.scrollTop;
+    if (at > 220 || (has ? Math.abs(at - 16) < 2 : at <= 24)) return;
+    const to = Math.round(Math.min(base, Math.max(base - 200, now - (at - 16))));
+    if (to >= base) { main.removeAttribute("data-moo-room"); return; }
+    main.style.setProperty("--moo-room", to + "px");
+    if (!has) main.setAttribute("data-moo-room", "");
+  };
   let want = "", wantAt = 0;
   function tidy(k) {
     if (k === "list" || k === "chat") sessionStorage.removeItem(FK);
@@ -1006,10 +1033,18 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       sessionStorage.setItem(PK, pageOf(location.pathname));
       const main = document.querySelector("main"), bar = (y, h) => up(document.elementFromPoint(innerWidth / 2, y), x => pinned(x) && x.offsetHeight < h, 20);
       const own = b => b && !(main && b.contains(main)) && !b.querySelector("[role=tablist]") && !b.closest("[role=dialog]") && !gridLinks().some(a => b.contains(a));
-      const t = bar(10, 110);
-      if (own(t) && t.getBoundingClientRect().top < 10) t.setAttribute("data-moo-hide", "p");
+      const sc = main && scrollOf(main);
+      if (!sc || sc.scrollTop < 4) {
+        let t = bar(10, 110);
+        if (own(t) && t.getBoundingClientRect().top < 10) {
+          while (main && t.parentElement && t.parentElement !== document.body && !t.parentElement.contains(main) && !main.contains(t)
+            && t.parentElement.offsetHeight < 140 && t.parentElement.textContent.trim() === t.textContent.trim()) t = t.parentElement;
+          t.setAttribute("data-moo-hide", "p");
+        }
+        if (main) roomTop(main, sc);
+      }
       for (const y of [innerHeight - 8, innerHeight - 40, innerHeight - 70]) { const b = bar(y, 200); if (own(b)) b.setAttribute("data-moo-hide", "p"); }
-    } else document.querySelectorAll('[data-moo-hide="p"]').forEach(e => e.removeAttribute("data-moo-hide"));
+    } else document.querySelectorAll('[data-moo-hide="p"], [data-moo-room]').forEach(e => { if (e.getAttribute("data-moo-hide") === "p") e.removeAttribute("data-moo-hide"); e.removeAttribute("data-moo-room"); });
     document.querySelectorAll('a[href="/"], a[href="/explore/"], a[href="/reels/"], a[href*="apps.apple.com"], a[href*="itunes.apple.com"], a[href^="itms-apps:"], a[href^="instagram:"]')
       .forEach(a => { if (a.closest("[data-moo-one]")) return; const bar = up(a, pinned); if (bar) hide(bar); else if (a.getAttribute("href") !== "/") hide(a); });
     const vc = document.querySelector('svg[aria-label="Voice Clip"], svg[aria-label="Add Photo or Video"], svg[aria-label="Choose a GIF or sticker"]');

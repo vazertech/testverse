@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-  const ME = "momo3d", SRC = "/ios/madison/momo.js?v=96", $ = id => document.getElementById(id);
+  const ME = "momo3d", SRC = "/ios/madison/momo.js?v=97", $ = id => document.getElementById(id);
   let asked = false, why = "", tries = 0;
   const need = () => {
     if (asked) return; asked = true;

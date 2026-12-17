@@ -14,6 +14,8 @@ export const NODES = {
 };
 const CLOTH = {
   sdbody: { gather: 5, lift: 1, side: .004, under: .004, h: .018, attach: 2600, stretch: .06, short: .55, bend: 2400, loose: 90, tau: .0008 }, jeans: { trim: .17, over: .008, line: 1, h: .03, attach: 900, loose: 70, tau: .003 }, cc06: { h: .022, attach: 1200, loose: 150, tau: .0006 },
+  mbshirt: { weave: 1, grip: .35, h: .022, attach: 2400, loose: 420, stretch: .012, short: .97, bend: 5200, tau: .002 }, egdress: { weave: 1, grip: .45, h: .022, attach: 2600, loose: 420, stretch: .012, short: .97, bend: 5200, tau: .002 },
+  mscheer: { weave: .7, grip: .5, h: .022, attach: 2200, loose: 260, stretch: .02, short: .94, bend: 3600, tau: .0015 }, mbskirt: { weave: .7, grip: .6, h: .022, attach: 1800, loose: 160, stretch: .02, short: .94, bend: 2600, tau: .0015 }, oliskirt: { weave: .8, grip: .5, h: .022, attach: 2200, loose: 260, stretch: .015, short: .96, bend: 3600, tau: .0015 },
   cjcurb: { h: .012, attach: 160, loose: 120, tau: .001, rope: 1 }, default: { h: .022, attach: 1500, loose: 90, tau: .0015 },
 };
 
@@ -28,7 +30,7 @@ export class MomoNodes {
     this.dress();
   }
 
-  _item(name, meshes, spacing, sew = 0) {
+  _item(name, meshes, spacing, sew = 0, edges = false) {
     const P = [], N = [], B = [], K = [], at = [], weld = new Map(), id = [], p = new V(), nn = new V(), tris = []; let off = 0;
     for (const o of meshes) {
       const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, no = g.attributes.normal, n = si.count, ix = g.index, local = new Int32Array(n), pec = o.skeleton.bones.map(b => /^l_pectoral/.test(b.name) ? 1 : /^r_pectoral/.test(b.name) ? -1 : 0);
@@ -43,7 +45,7 @@ export class MomoNodes {
       const m = ix ? ix.count : n; for (let i = 0; i < m; i += 3) { const a = local[ix ? ix.getX(i) : i], b = local[ix ? ix.getX(i + 1) : i + 1], c = local[ix ? ix.getX(i + 2) : i + 2]; if (a !== b && b !== c && a !== c) tris.push(a, b, c); }
       at.push({ o, local }); off += n;
     }
-    const n = P.length / 3, I = { sew, name, meshes: at, n, P: new Float32Array(P), N: new Float32Array(N), B, K, tris };
+    const n = P.length / 3, I = { sew, edges, name, meshes: at, n, P: new Float32Array(P), N: new Float32Array(N), B, K, tris };
     for (let i = 0; i < n; i++) { const l = Math.hypot(I.N[3 * i], I.N[3 * i + 1], I.N[3 * i + 2]) || 1; I.N[3 * i] /= l; I.N[3 * i + 1] /= l; I.N[3 * i + 2] /= l; }
     I.info = i => this._info(I, i); if (name === "body") this._split(I); I.h = new Float32Array(n); for (let i = 0; i < n; i++) I.h[i] = spacing(I.info(i), i, I);
     this._spread(I); return I;
@@ -70,6 +72,10 @@ export class MomoNodes {
     const { P, n, tris } = I, cell = .02, grid = new Map(), key = (x, y, z) => (x + 512) * 1048576 + (y + 512) * 1024 + (z + 512), node = [], own = new Int32Array(n).fill(-1), dist = new Float32Array(n).fill(9);
     const c3 = i => [Math.floor(P[3 * i] / cell), Math.floor(P[3 * i + 1] / cell), Math.floor(P[3 * i + 2] / cell)];
     const ord = Array.from({ length: n }, (_, i) => i); for (let i = n - 1, s = 9; i > 0; i--) { s = (s * 16807) % 2147483647; const j = s % (i + 1); [ord[i], ord[j]] = [ord[j], ord[i]]; }
+    if (I.edges) {
+      const e = new Map(), rim = new Uint8Array(n); for (let i = 0; i < tris.length; i += 3) for (let k = 0; k < 3; k++) { const a = tris[i + k], b = tris[i + (k + 1) % 3], q = a < b ? a * 1048576 + b : b * 1048576 + a; e.set(q, (e.get(q) || 0) + 1); } for (const [q, c] of e) if (c === 1) rim[Math.floor(q / 1048576)] = rim[q % 1048576] = 1;
+      ord.sort((a, b) => rim[b] - rim[a]);
+    }
     for (const i of ord) {
       const h = I.h[i], r = Math.ceil(h / cell), [x, y, z] = c3(i); let ok = true;
       for (let a = -r; a <= r && ok; a++) for (let b = -r; b <= r && ok; b++) for (let c = -r; c <= r && ok; c++) for (const k of grid.get(key(x + a, y + b, z + c)) || []) { const j = node[k], d = Math.hypot(P[3 * i] - P[3 * j], P[3 * i + 1] - P[3 * j + 1], P[3 * i + 2] - P[3 * j + 2]); if (d < h && I.N[3 * i] * I.N[3 * j] + I.N[3 * i + 1] * I.N[3 * j + 1] + I.N[3 * i + 2] * I.N[3 * j + 2] > -.2) { ok = false; break; } }
@@ -109,7 +115,7 @@ export class MomoNodes {
   dress() {
     const by = {}; this.root.traverse(o => { if (!o.isSkinnedMesh || !/^Wear_/.test(o.name)) return; let v = o.visible; for (let p = o.parent; p; p = p.parent) v = v && p.visible; if (!v) return; const t = o.name.split("_")[1]; if ((this.wear[t]?.kind || "cloth") !== "cloth" && !CLOTH[t]?.rope) return; (by[t] = by[t] || []).push(o); });
     const key = Object.entries(by).map(([t, l]) => t + ":" + l.map(o => o.name + (o.morphTargetInfluences || []).map(x => +(x > .5)).join("")).join()).join("|"); if (key === this.key) return; this.key = key;
-    this.cloth = Object.entries(by).map(([t, l]) => { const k = t + "|" + l.map(o => o.uuid + (o.morphTargetInfluences || []).map(x => +(x > .5)).join("")).join(), C = CLOTH[t] || CLOTH.default; if (!this.items[k]) try { const I = this._item(t, l, () => C.h, .006); I.C = C; if (C.line) this._lining(I); this._onSkin(I); this.items[k] = I; } catch (e) { console.warn("Momo: " + t + " goes on without physics", e); } return this.items[k]; }).filter(Boolean);
+    this.cloth = Object.entries(by).map(([t, l]) => { const k = t + "|" + l.map(o => o.uuid + (o.morphTargetInfluences || []).map(x => +(x > .5)).join("")).join(), C = CLOTH[t] || CLOTH.default; if (!this.items[k]) try { const I = this._item(t, l, () => C.h, .006, !!C.weave); I.C = C; if (C.line) this._lining(I); this._onSkin(I); this.items[k] = I; } catch (e) { console.warn("Momo: " + t + " goes on without physics", e); } return this.items[k]; }).filter(Boolean);
     this._join();
   }
   forget(tag) { for (const k in this.items) if (k.startsWith(tag + "|")) delete this.items[k]; }
@@ -146,6 +152,7 @@ export class MomoNodes {
     }
   }
   _onSkin(I) {
+    if (I.C.weave) { const f = I.node.map(v => { const s = I.info(v), a = s.arm + s.fore, b = s.thi; return Math.max(4 * a * (1 - a) * (1 - sm((I.P[3 * v + 1] - 1.36) / .04)), b > .98 ? 0 : 2 * b * (1 - b)); }); let g = f.map(x => sm(x / .6)); for (let t = 0; t < 2; t++) g = g.map((x, k) => { let m = x; for (const j of I.nb[k]) m = Math.max(m, g[j] * .7); return m; }); I.fold = new Float32Array(g); }
     const S = this.body, m = I.node.length; I.skin = new Int32Array(m).fill(-1); I.gap = new Float32Array(m); I.tight = new Float32Array(m);
     if (I.C.rope) {
       I.under = new Float32Array(m); const h = new Float32Array(I.n), b = new Int32Array(I.n); for (let i = 0; i < I.n; i++) { const [a] = this._under(I.P[3 * i], I.P[3 * i + 1], I.P[3 * i + 2]); b[i] = a; h[i] = a < 0 ? 9 : (I.P[3 * i] - S.P[3 * a]) * S.N[3 * a] + (I.P[3 * i + 1] - S.P[3 * a + 1]) * S.N[3 * a + 1] + (I.P[3 * i + 2] - S.P[3 * a + 2]) * S.N[3 * a + 2]; }
@@ -170,7 +177,7 @@ export class MomoNodes {
           if (f && f.pec > .01 && (C0.gather || C0.lift || C0.side || C0.under)) { const L = this.rest[3 * i] > 0, o = this.piv[L ? "l" : "r"], d = new V(this.rest[3 * i], this.rest[3 * i + 1], this.rest[3 * i + 2]).sub(o), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-(C0.lift || 0) * Math.PI / 180, (L ? -1 : 1) * (C0.gather || 0) * Math.PI / 180, 0, "YXZ")), e = d.clone().applyQuaternion(q).sub(d).multiplyScalar(sm(f.pec / .7) * sm(Math.abs(this.rest[3 * i]) / .03));
             const nx = this.rn[3 * i], ny = this.rn[3 * i + 1], nz = this.rn[3 * i + 2], g = -sm(f.pec / .5) * ((C0.side || 0) * Math.max(0, L ? nx : -nx) + (C0.under || 0) * Math.max(0, -ny)); e.x += g * nx; e.y += g * ny; e.z += g * nz; this.of.set([e.x, e.y, e.z], 3 * i); } this.im[i] = 1; this.w2[i] = C0.loose + (C0.attach - C0.loose) * t; this.dm[i] = 7; this.mx[i] = t > .5 ? .03 : .03 + Math.min(.05, I.gap[k]); this.gr[i] = .35; this.th[i] = .001; this.lazy[i] = C0.rope ? 1 : 0; }
       });
-      I.nb.forEach((s, a) => { for (const b of s) if (b > a) { const i = I.at + a, j = I.at + b; if (this.im[i] + this.im[j] === 0) continue; E.push(i, j); EL.push(Math.hypot(this.rest[3 * i] - this.rest[3 * j], this.rest[3 * i + 1] - this.rest[3 * j + 1], this.rest[3 * i + 2] - this.rest[3 * j + 2])); EK.push(C0 ? 1 : 0); ES.push(C0 ? C0.short || .8 : 1 - NODES.give); EH.push(C0 ? 1 + (C0.stretch || .03) : 1 + NODES.give); } });
+      I.nb.forEach((s, a) => { for (const b of s) if (b > a) { const i = I.at + a, j = I.at + b; if (this.im[i] + this.im[j] === 0) continue; E.push(i, j); EL.push(Math.hypot(this.rest[3 * i] - this.rest[3 * j], this.rest[3 * i + 1] - this.rest[3 * j + 1], this.rest[3 * i + 2] - this.rest[3 * j + 2])); const fo = C0?.weave ? (I.fold[a] + I.fold[b]) / 2 : 0; EK.push(C0 ? C0.weave && fo < .3 ? 2 : 1 : 0); ES.push(C0 ? (C0.short || .8) + (.6 - (C0.short || .8)) * fo : 1 - NODES.give); EH.push(C0 ? 1 + (C0.stretch || .03) : 1 + NODES.give); } });
     }
     const skOf = k => { if (!sk.has(k)) { sk.set(k, this.sk.length); this.sk.push(k); } return sk.get(k); };
     this.E = new Int32Array(E); this.EL = new Float32Array(EL); this.L = new Float32Array(EL.length); this.EK = new Uint8Array(EK); this.ES = new Float32Array(ES); this.EH = new Float32Array(EH);
@@ -182,7 +189,7 @@ export class MomoNodes {
     const skinPt = (I, k, b, lim) => {
       const ids = [], ws = [], p = n + C.length, t = skOf(B.K[b]); for (let c = 0; c < 8; c++) { const w = B.bw[8 * b + c]; if (w > .01) { ids.push(B.bi[8 * b + c]); ws.push(w); } } { const sum = ws.reduce((x, y) => x + y, 0); ws.forEach((w, c) => ws[c] = w / sum); }
       for (let a = 0; a < 3; a++) { this.rest[3 * p + a] = B.P[3 * b + a]; this.rn[3 * p + a] = B.N[3 * b + a]; } B.B[b].forEach(([x, w], c) => { this.sb[4 * p + c] = t * 1024 + x; this.sw[4 * p + c] = w; });
-      C.push({ i: I.at + k, ids, ws, d: I.C.tau + (I.C.rope ? I.under[k] : 0), g: I.C.rope ? 0 : .85 * I.tight[k] }); if (I.gap[k] < .012) for (const j of ids) this.th[j] = Math.max(this.th[j], .003 + I.C.tau); C.at(-1).lim = lim;
+      C.push({ i: I.at + k, ids, ws, d: I.C.tau + (I.C.rope ? I.under[k] : 0), g: I.C.rope ? 0 : (I.C.grip || .85) * I.tight[k] }); if (I.gap[k] < .012) for (const j of ids) this.th[j] = Math.max(this.th[j], .003 + I.C.tau); C.at(-1).lim = lim;
     };
     for (const I of this.cloth) I.node.forEach((v, k) => {
       const b = I.skin[k]; if (b < 0) return; if (!I.C.rope) return skinPt(I, k, b, 0);
@@ -191,6 +198,14 @@ export class MomoNodes {
     this.nc = C.length; this.na = n + C.length; this.cl = new Float32Array(C.map(c => c.lim * c.lim)); this.ci = new Int32Array(C.map(c => c.i)); this.cb = new Int32Array(8 * C.length).fill(-1); this.cw = new Float32Array(8 * C.length); this.cd = new Float32Array(C.map(c => c.d)); this.cg = new Float32Array(C.map(c => c.g)); C.forEach((c, q) => c.ids.forEach((j, a) => { this.cb[8 * q + a] = j; this.cw[8 * q + a] = c.ws[a]; }));
     const st = B.node.map((v, k) => [Math.abs(B.P[3 * v]) + Math.abs(B.info(v).pec - .05) * .1 + (B.N[3 * v + 2] < .3 ? 9 : 0) + (B.info(v).pec > .01 ? 0 : 1), k]).sort((a, b) => a[0] - b[0])[0][1]; this.mid = st;
     this.bust = []; for (let k = 0; k < B.node.length; k++) if (/bust/.test(B.part[k])) { const sg = B.part[k] === "bustL" ? 1 : -1; this.bust.push([k, sg, Math.min(.0004, Math.max(0, sg * B.P[3 * B.node[k]]))]); }
+    this.tuck = new Float32Array(n); if (this.cloth.some(I => I.C.weave)) {
+      const c = .03, key = (x, y, z) => (Math.floor(x / c) + 512) * 1048576 + (Math.floor(y / c) + 512) * 1024 + Math.floor(z / c) + 512, g = new Map(); for (const I of this.cloth) if (I.C.weave) for (let i = 0; i < I.n; i++) { const k = key(I.P[3 * i], I.P[3 * i + 1], I.P[3 * i + 2]); if (!g.has(k)) g.set(k, []); g.get(k).push(I.P[3 * i], I.P[3 * i + 1], I.P[3 * i + 2]); }
+      let on = B.node.map(v => { const [x, y, z] = [B.P[3 * v], B.P[3 * v + 1], B.P[3 * v + 2]]; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) { const l = g.get(key(x + i * c, y + j * c, z + k * c)); if (l) for (let q = 0; q < l.length; q += 3) { const dx = l[q] - x, dy = l[q + 1] - y, dz = l[q + 2] - z; if (dx * dx + dy * dy + dz * dz < c * c && dx * B.N[3 * v] + dy * B.N[3 * v + 1] + dz * B.N[3 * v + 2] > -.004) return 1; } } return 0; });
+      if (!B.edge) { const e = new Map(), T = B.tris, s = new Set(), at = []; for (let i = 0; i < T.length; i += 3) for (let k = 0; k < 3; k++) { const a = T[i + k], b = T[i + (k + 1) % 3], q = a < b ? a * 1048576 + b : b * 1048576 + a; e.set(q, (e.get(q) || 0) + 1); } for (const [q, c] of e) if (c === 1) s.add(q % 1048576); for (const v of s) at.push(B.P[3 * v], B.P[3 * v + 1], B.P[3 * v + 2]);
+        B.edge = B.node.map(v => { for (let q = 0; q < at.length; q += 3) if (Math.hypot(at[q] - B.P[3 * v], at[q + 1] - B.P[3 * v + 1], at[q + 2] - B.P[3 * v + 2]) < .04) return 1; return 0; }); }
+      on = on.map((x, k) => { if (B.edge[k]) return 0; for (const j of B.nb[k]) x = Math.min(x, B.edge[j] ? 0 : on[j]); return x; }); on.forEach((x, k) => { let s = x, c = 1; for (const j of B.nb[k]) { s += on[j]; c++; } this.tuck[k] = .0065 * x * s / c; });
+    }
+    this.weave = this.cloth.filter(I => I.C.weave).map(I => { const m = I.node.length, at = [0], to = [], r = [], w = []; I.nb.forEach((s, k) => { const i = 3 * (I.at + k); for (const b of s) { const j = 3 * (I.at + b); to.push(I.at + b); r.push(this.rest[j] - this.rest[i], this.rest[j + 1] - this.rest[i + 1], this.rest[j + 2] - this.rest[i + 2]); w.push(1); } at.push(to.length); }); return { i0: I.at, m, at: new Int32Array(at), to: new Int32Array(to), r: new Float32Array(r), k: I.C.weave, q: new Float32Array(4 * m).fill(0), hold: new Float32Array(m).map((_, k) => .02 + .16 * I.tight[k] + 2.5 * I.fold[k]) }; });
     const H = Math.ceil(n / this.W); if (this.tex.value) this.tex.value.dispose(); this.D = new Float32Array(this.W * H * 4); const tx = new THREE.DataTexture(this.D, this.W, H, THREE.RGBAFormat, THREE.FloatType); tx.needsUpdate = true; this.tex.value = tx;
     for (const I of list) for (const { o, local } of I.meshes) this._bind(I, o, local);
     { let top = -9, l = []; for (const I of this.cloth) if (I.C.over) I.node.forEach((v, k) => { if (I.skin[k] >= 0 && I.gap[k] < .04) { l.push([I.P[3 * v + 1], I.gap[k]]); top = Math.max(top, I.P[3 * v + 1]); } }); l = l.filter(x => x[0] > top - .15).map(x => x[1]).sort((a, b) => a - b); this.contact.pants = l.length ? [l[Math.floor(l.length * .6)], top] : null; }
@@ -202,7 +217,7 @@ export class MomoNodes {
   _trims(I) {
     if (I.trim) return I.trim; const { n, P, tris } = I, up = new Int32Array(n).map((_, i) => i), f = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, box = new Map(); for (let i = 0; i < tris.length; i += 3) { up[f(tris[i])] = f(tris[i + 1]); up[f(tris[i + 1])] = f(tris[i + 2]); }
     for (let i = 0; i < n; i++) { const k = f(i); if (!box.has(k)) box.set(k, [9, 9, 9, -9, -9, -9]); const b = box.get(k); for (let a = 0; a < 3; a++) { b[a] = Math.min(b[a], P[3 * i + a]); b[a + 3] = Math.max(b[a + 3], P[3 * i + a]); } }
-    I.trim = new Uint8Array(n); for (let i = 0; i < n; i++) { const b = box.get(f(i)); I.trim[i] = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]) < I.C.trim ? 1 : 0; } return I.trim;
+    I.trim = new Uint8Array(n); for (let i = 0; i < n; i++) { const b = box.get(f(i)); I.trim[i] = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]) < (I.C.trim || .1) ? 1 : 0; } return I.trim;
   }
   _bind(I, o, local) {
     const g = o.geometry, n = local.length, a = new Float32Array(4 * n), w = new Float32Array(4 * n), pack = (A, B, i, at, J, v) => { for (let c = 0; c < 8; c++) (c < 4 ? A : B)[4 * i + (c & 3)] = at + J.bi[8 * v + c] + Math.min(.999, J.bw[8 * v + c]); }; let any = 0;
@@ -217,7 +232,7 @@ export class MomoNodes {
       g.setAttribute("momoB", new THREE.BufferAttribute(b4, 4)); g.setAttribute("momoC", new THREE.BufferAttribute(c4, 4)); g.setAttribute("momoL", new THREE.BufferAttribute(al, 4));
     }
     const rope = !!(I.C && I.C.rope), cloth = !!I.C && !rope;
-    if (cloth && I.C.trim && g.attributes.momoGive) {
+    if (cloth && g.attributes.momoGive) {
       const T = this._trims(I), gv = g.attributes.momoGive; for (let i = 0; i < n; i++) if (T[local[i]]) gv.setX(i, 0); gv.needsUpdate = true;
     }
     if (!I.C && !g.attributes.momoS) { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = I.sd[local[i]]; g.setAttribute("momoS", new THREE.BufferAttribute(a, 1)); }
@@ -255,10 +270,10 @@ export class MomoNodes {
 
   update(dt) {
     if (!this.on || !this.n) return; this.root.updateMatrixWorld(true); this.contact.update();
-    const { n, X, Q, Y, S, T, T0, U, M, im, w2, dm, mx, gr, th, NN, E, EL, L, EK, ES, EH, armOf, beside, kind, lazy, held } = this; T0.set(T); this._pose();
+    const { n, X, Q, Y, S, T, T0, U, M, im, w2, dm, mx, gr, th, NN, E, EL, L, EK, ES, EH, armOf, beside, kind, lazy, held } = this; T0.set(T); this._pose(); this._cut();
     let far = 0; if (this.ready) for (let i = 0; i < n; i += 7) far = Math.max(far, Math.abs(T[3 * i] - T0[3 * i]) + Math.abs(T[3 * i + 1] - T0[3 * i + 1]) + Math.abs(T[3 * i + 2] - T0[3 * i + 2])); if (!this.ready || far > .35) { X.set(T); T0.set(T); U.fill(0); this.ready = true; this.settle = 60; }
     const sub = this.settle ? 1 : Math.min(10, Math.max(2, Math.round(dt / NODES.step))), h = (this.settle ? 1 / 30 : dt) / sub, warm = this.settle ? 90 : 1; this.settle = 0; if (!(h > 1e-6)) return;
-    for (let e = 0; e < L.length; e++) { const i = 3 * E[2 * e], j = 3 * E[2 * e + 1], l = Math.hypot(T[i] - T[j], T[i + 1] - T[j + 1], T[i + 2] - T[j + 2]); L[e] = EK[e] ? Math.max(l, EL[e]) : l; }
+    for (let e = 0; e < L.length; e++) { const i = 3 * E[2 * e], j = 3 * E[2 * e + 1], l = Math.hypot(T[i] - T[j], T[i + 1] - T[j + 1], T[i + 2] - T[j + 2]); L[e] = EK[e] === 2 ? EL[e] + Math.max(-.1 * EL[e], Math.min(.06 * EL[e], l - EL[e])) : EK[e] ? Math.max(l, EL[e]) : l; }
     for (const p in this.vol) this.vol[p].v0 = this._vol(this.vol[p], T);
     this._normals();
     const im4 = this.im4 || (this.im4 = new THREE.Matrix4()), caps = this.contact.caps, near = []; im4.copy(this.mesh.matrixWorld).invert(); const p = new V();
@@ -296,8 +311,27 @@ export class MomoNodes {
       }
     }
     const D = this.D, D0 = this.D0, fresh = warm > 1; // (the mean of two pictures: what is caught between an arm and her never chatters; a point that got lost goes back to its place)
-    for (let i = 0; i < n; i++) { const k = 3 * i, o = 4 * i, lost = !(Math.abs(X[k] - S[k]) + Math.abs(X[k + 1] - S[k + 1]) + Math.abs(X[k + 2] - S[k + 2]) < .6); if (lost) { this.lost = (this.lost || 0) + 1; for (let a = 0; a < 3; a++) { X[k + a] = T[k + a]; U[k + a] = 0; } } for (let a = 0; a < 3; a++) { const d = X[k + a] - S[k + a]; D[o + a] = fresh || lost ? d : (d + D0[k + a]) / 2; D0[k + a] = d; } }
+    for (let i = 0; i < n; i++) { const k = 3 * i, o = 4 * i, lost = !(Math.abs(X[k] - S[k]) + Math.abs(X[k + 1] - S[k + 1]) + Math.abs(X[k + 2] - S[k + 2]) < .6); if (lost) { this.lost = (this.lost || 0) + 1; for (let a = 0; a < 3; a++) { X[k + a] = T[k + a]; U[k + a] = 0; } } for (let a = 0; a < 3; a++) { const d = X[k + a] - S[k + a]; D[o + a] = fresh || lost ? d : (d + D0[k + a]) / 2; D0[k + a] = d; } const u = this.tuck[i]; if (u > 0) for (let a = 0; a < 3; a++) D[o + a] -= u * this.NN[k + a]; }
     this.tex.value.needsUpdate = true;
+  }
+  _cut() {
+    const { T, M } = this; for (const W of this.weave || []) {
+      const { i0, m, at, to, r, k, q, hold } = W, Z = W.Z || (W.Z = new Float32Array(3 * m)), R = W.R || (W.R = new Float32Array(9 * m)); Z.set(T.subarray(3 * i0, 3 * (i0 + m)));
+      for (let i = 0; i < m; i++) { const a = 9 * (i0 + i), b = 9 * i; let l = Math.hypot(M[a], M[a + 3], M[a + 6]) || 1; const x0 = M[a] / l, x1 = M[a + 3] / l, x2 = M[a + 6] / l, d = x0 * M[a + 1] + x1 * M[a + 4] + x2 * M[a + 7]; let y0 = M[a + 1] - d * x0, y1 = M[a + 4] - d * x1, y2 = M[a + 7] - d * x2; l = Math.hypot(y0, y1, y2) || 1; y0 /= l; y1 /= l; y2 /= l; R[b] = x0; R[b + 3] = x1; R[b + 6] = x2; R[b + 1] = y0; R[b + 4] = y1; R[b + 7] = y2; R[b + 2] = x1 * y2 - x2 * y1; R[b + 5] = x2 * y0 - x0 * y2; R[b + 8] = x0 * y1 - x1 * y0; }
+      for (let it = 0; it < 10; it++) {
+        if (it % 2 === 0) for (let i = 0; i < m; i++) {
+          const b = 9 * i, p = 3 * (i0 + i); let a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0, a8 = 0; for (let e = at[i]; e < at[i + 1]; e++) { const j = 3 * to[e], x = T[j] - T[p], y = T[j + 1] - T[p + 1], z = T[j + 2] - T[p + 2], u = r[3 * e], v = r[3 * e + 1], s = r[3 * e + 2]; a0 += x * u; a1 += x * v; a2 += x * s; a3 += y * u; a4 += y * v; a5 += y * s; a6 += z * u; a7 += z * v; a8 += z * s; }
+          for (let n = 0; n < 2; n++) {
+            const ox = R[b + 3] * a6 - R[b + 6] * a3 + R[b + 4] * a7 - R[b + 7] * a4 + R[b + 5] * a8 - R[b + 8] * a5, oy = R[b + 6] * a0 - R[b] * a6 + R[b + 7] * a1 - R[b + 1] * a7 + R[b + 8] * a2 - R[b + 2] * a8, oz = R[b] * a3 - R[b + 3] * a0 + R[b + 1] * a4 - R[b + 4] * a1 + R[b + 2] * a5 - R[b + 5] * a2, d = Math.abs(R[b] * a0 + R[b + 1] * a1 + R[b + 2] * a2 + R[b + 3] * a3 + R[b + 4] * a4 + R[b + 5] * a5 + R[b + 6] * a6 + R[b + 7] * a7 + R[b + 8] * a8) + 1e-9, wx = ox / d, wy = oy / d, wz = oz / d, w = Math.sqrt(wx * wx + wy * wy + wz * wz); if (w < 1e-6) break;
+            const x = wx / w, y = wy / w, z = wz / w, c = Math.cos(w), s = Math.sin(w), t = 1 - c; for (let g = 0; g < 3; g++) { const u = R[b + g], v = R[b + 3 + g], h = R[b + 6 + g], dt = (x * u + y * v + z * h) * t; R[b + g] = u * c + (y * h - z * v) * s + x * dt; R[b + 3 + g] = v * c + (z * u - x * h) * s + y * dt; R[b + 6 + g] = h * c + (x * v - y * u) * s + z * dt; }
+          }
+        }
+        for (let i = 0; i < m; i++) {
+          const p = 3 * (i0 + i), b = 9 * i, n = at[i + 1] - at[i]; if (!n) continue; let x = 0, y = 0, z = 0; for (let e = at[i]; e < at[i + 1]; e++) { const j = 3 * to[e], c = 9 * (to[e] - i0), u = r[3 * e], v = r[3 * e + 1], s = r[3 * e + 2]; x += T[j] - .5 * ((R[b] + R[c]) * u + (R[b + 1] + R[c + 1]) * v + (R[b + 2] + R[c + 2]) * s); y += T[j + 1] - .5 * ((R[b + 3] + R[c + 3]) * u + (R[b + 4] + R[c + 4]) * v + (R[b + 5] + R[c + 5]) * s); z += T[j + 2] - .5 * ((R[b + 6] + R[c + 6]) * u + (R[b + 7] + R[c + 7]) * v + (R[b + 8] + R[c + 8]) * s); }
+          const h = hold[i] + (1 - k) * .5, f = 1 / (1 + h); T[p] = (x / n + h * Z[3 * i]) * f; T[p + 1] = (y / n + h * Z[3 * i + 1]) * f; T[p + 2] = (z / n + h * Z[3 * i + 2]) * f;
+        }
+      }
+    }
   }
   _hold(h2) {
     const { X, Y, dd, ns, na_, ni, nk, im, n } = this; for (let i = 0; i < n; i++) { const k = 3 * i; if (im[i] === 0) { dd[k] = dd[k + 1] = dd[k + 2] = 0; continue; } dd[k] = X[k] - Y[k]; dd[k + 1] = X[k + 1] - Y[k + 1]; dd[k + 2] = X[k + 2] - Y[k + 2]; }

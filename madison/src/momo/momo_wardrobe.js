@@ -91,7 +91,7 @@ export class MomoWardrobe {
     g.scene.traverse(o => {
       if (!o.isMesh) return;
       if (/^ij/.test(tag)) o.castShadow = o.receiveShadow = false;
-      else o.layers.enable(COVER_LAYER);
+      else if (!(this.W.slots.find(s => s.key === "bracelet")?.options || []).some(x => x.items.includes(tag))) o.layers.enable(COVER_LAYER);
       if (o.geometry.attributes._mh) coverMask(o.material);
       layerLift(o.material, e.layer);
       if (WHOLE.has(tag)) o.material.alphaTest = 0;

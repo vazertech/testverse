@@ -20,8 +20,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "0.97"
-        CFBundleVersion: "97"
+        CFBundleShortVersionString: "0.98"
+        CFBundleVersion: "98"
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleURLTypes:
@@ -65,8 +65,8 @@ targets:
       path: Widget/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "0.97"
-        CFBundleVersion: "97"
+        CFBundleShortVersionString: "0.98"
+        CFBundleVersion: "98"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

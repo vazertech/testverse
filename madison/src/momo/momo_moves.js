@@ -12,7 +12,7 @@ const PARTS = [
   [/^neck/, "head", .08], [/^head$/, "head", .1], [/_shoulder$/, "arm", .05], [/_upperarm/, "arm", .07], [/_forearm/, "arm", .12],
   [/_hand$/, "arm", .18], [/metacarpal|thumb|index|mid|ring|pinky/, "fingers", .22],
 ];
-const LAG = .24;
+const LAG = .24, LEAD = { clasp: "R", cross: "R" };
 const swapSide = n => (/^[lr]_/.test(n) ? (n[0] === "l" ? "r" : "l") + n.slice(1) : n);
 
 export class MomoMoves {
@@ -179,8 +179,11 @@ export class MomoMoves {
       const d = top(b).clone().sub(top(a)), al = d.dot(ax); if (Math.abs(al) < .01) continue; n.addScaledVector(ax, -clamp(d.dot(n) / al, -.3, .3)).normalize();
     }
     const n1 = n.clone(), turn = n1.angleTo(n0); if (turn > .5) n.copy(n0).lerp(n1, .5 / turn).normalize();
-    const c = top(heel).clone().lerp(top(tips), .5), hi = Math.max(...flat.map(([p]) => p.dot(n))); c.addScaledVector(n, hi - c.dot(n));
+    const c = top(heel).clone().lerp(top(tips), .5); let hi = Math.max(...flat.map(([p]) => p.dot(n)));
+    if (this.solid) for (const p of this.solid.arm[s === "l" ? "L" : "R"].skin) if (!p.fore && p.f !== 4) hi = Math.max(hi, p.l.clone().applyQuaternion(p.b.w).add(p.b.p).sub(H.p).applyQuaternion(iq).dot(n) - .0008);
+
     c.addScaledVector(w, (m1.dot(w) * .5 - c.dot(w)));
+    c.addScaledVector(n, hi - c.dot(n));
     f.addScaledVector(n, -f.dot(n)).normalize(); return { n, f, c, gaps: flat.map(([p, b]) => [hi - p.dot(n), b]) };
   }
   _palms(w, gap, twist = 0) {
@@ -199,7 +202,7 @@ export class MomoMoves {
     if (!this.D.emotes[name]) return false;
     const e = this.D.emotes[name], S = this.st;
     if (S && !this.em && S.to.far.length === 1 && !(e.use.L && e.use.R)) { const own = e.use.R ? "R" : "L", used = mirror ? (own === "L" ? "R" : "L") : own; if (S.to.far[0] === used) mirror = !mirror; }
-    const snap = this.em ? this._snap() : null;
+    const snap = this.em ? this._snap() : null, high = this.em && this.em.name === "stretch" ? this.B.head.p.y + .1 : 99; if (snap) snap.over = { L: this.B.l_hand.p.y > high, R: this.B.r_hand.p.y > high };
     this.em = { name, e: this.D.emotes[name], mirror, size, t: 0, snap, dur: Math.max(this.D.emotes[name].keys.at(-1).t, snap ? 1.15 : 0) };
     this.nextFidget = this.t + this.em.dur + 8 + 8 * this.rnd(); this.nextStance = Math.max(this.nextStance, this.t + this.em.dur + 5);
     return true;
@@ -236,6 +239,7 @@ export class MomoMoves {
   }
 
   _setStance(name, mirror, time) {
+    this.then = null; if (time && this.st && LEAD[name] && LEAD[this.st.name] && this.st.name !== name) { this.then = { name, mirror, time }; name = "easy"; mirror = false; time *= .8; }
     const S = this.D.stances[name], P = this.poses[S.p], to = { q: {}, feet: {}, hips: mirror ? [-S.hips[0], S.hips[1]] : [...S.hips], add: this._add(S.add, mirror), touch: this._touches(S.touch, S.p, mirror), far: (S.far || []).map(a => (mirror ? (a === "L" ? "R" : "L") : a)) };
     for (const n in P) {
       const x = this.B[n], q = this._pose(P, n, mirror).clone();
@@ -253,12 +257,13 @@ export class MomoMoves {
     const free = from.hips[0] - (from.feet.l[0] + from.feet.r[0]) / 2 > 0 ? "r" : "l", steps = {};
     const mv = [free, free === "l" ? "r" : "l"].filter(s => dist(s) > .001);
     mv.forEach((s, i) => { steps[s] = mv.length === 1 ? [.22, .66] : [.1 + .42 * i, .5 + .42 * i]; });
-    this.st = { name, mirror, from, to, t: time ? 0 : 1, T: time || 1, steps };
+    const top = (n, m) => { const a = LEAD[n]; return a && (m ? (a === "L" ? "R" : "L") : a); }, inn = top(name, mirror), off = this.st && top(this.st.name, this.st.mirror), late = inn ? (inn === "L" ? "R" : "L") : off || "";
+    this.st = { name, mirror, from, to, t: time ? 0 : 1, T: time || 1, steps, late, turn: !!(inn || off) };
     if (time) this.nextStance = this.t + 15 + 13 * this.rnd();
   }
   _stanceNow() {
     const S = this.st, u = clamp(S.t / S.T), o = { q: {}, feet: {}, hips: [0, 0], add: {}, touch: {}, front: u < .5 ? S.from.front : S.to.front, far: u < .5 ? S.from.far : S.to.far, way: u < .5 ? S.from.way : S.to.way, out: { L: null, R: null }, lift: { l: 0, r: 0 }, pitch: { l: 0, r: 0 } };
-    for (const n in S.to.q) { const x = this.B[n]; const e = soft((u - x.lag) / (1 - LAG)); o.q[n] = x.part === "arm" && S.from.far.includes(x.side) !== S.to.far.includes(x.side) ? this._drop(S.from.q[n], this.poses.easy[n], S.to.q[n], e) : x.part === "arm" && S.from.front !== S.to.front && (S.from.touch[x.side] || S.to.touch[x.side]) ? this._drop(S.from.q[n], this._pose(this.poses.via, n, x.side === "L"), S.to.q[n], e) : S.from.q[n].clone().slerp(S.to.q[n], e); }
+    for (const n in S.to.q) { const x = this.B[n]; const v = S.turn && x.part === "arm" ? clamp((u - (x.side === S.late ? .26 : 0)) / .74) : u, e = soft((v - x.lag) / (1 - LAG)); o.q[n] = x.part === "arm" && S.from.far.includes(x.side) !== S.to.far.includes(x.side) ? this._drop(S.from.q[n], this.poses.easy[n], S.to.q[n], e) : x.part === "arm" && S.from.front !== S.to.front && (S.from.touch[x.side] || S.to.touch[x.side]) ? this._drop(S.from.q[n], this._pose(this.poses.via, n, x.side === "L"), S.to.q[n], e) : S.from.q[n].clone().slerp(S.to.q[n], e); }
     { const h = soft((u - .18) / (1 - LAG)), list = [];
       for (const [k, c] of Object.entries(S.from.touch)) { const c0 = c.w === undefined ? 1 : c.w; if (c0 * (1 - h) > .001) list.push([k, c, c0 * (1 - h)]); }
       for (const [k, c] of Object.entries(S.to.touch)) if (h > .001) list.push([k, c, h]);
@@ -291,11 +296,12 @@ export class MomoMoves {
   _emoteAt(base) {
     const E = this.em, e = E.e, K = e.keys, t = E.t, q = {}, add = {}; let dip = 0;
     const use = p => (e.use[E.mirror && p === "L" ? "R" : E.mirror && p === "R" ? "L" : p] || 0) * E.size;
-    const seg = lag => {
+    const ld = LEAD[E.name], upper = ld && (E.mirror ? (ld === "L" ? "R" : "L") : ld);
+    const seg = (lag, arm) => {
       let a = null, t0 = 0;
       for (const k of K) {
-        const d = k.t - t0, late = lag * Math.min(d, .9);
-        const u = (t - t0 - late) / Math.max(.05, d - LAG * Math.min(d, .9));
+        const d = k.t - t0, m = Math.min(d, .9), tw = upper && arm && !(a && a.p && k.p) ? .3 : 0, late = (lag + ((arm === upper) === !k.p ? tw : 0)) * m;
+        const u = (t - t0 - late) / Math.max(.05, d - (LAG + tw) * m);
         if (u < 1) return [a, k, Math.max(0, u)];
         a = k; t0 = k.t + (k.hold || 0);
       }
@@ -304,7 +310,7 @@ export class MomoMoves {
     const S = {}, idle = { L: !!E.snap && !use("L"), R: !!E.snap && !use("R") }, home = lag => soft((t / 1.15 - lag) / (1 - LAG));
     for (const n in base.q) {
       const x = this.B[n]; if (idle[x.side] && (x.part === "arm" || x.part === "fingers")) { q[n] = x.part === "arm" && base.far.includes(x.side) && E.snap.arm[x.side] > .5 ? this._drop(E.snap.q[n], this.poses.easy[n], base.q[n], home(x.lag)) : E.snap.q[n].clone().slerp(base.q[n], home(x.lag)); S[x.lag] = S[x.lag] || seg(x.lag); continue; }
-      const sg = S[x.lag] || (S[x.lag] = seg(x.lag)), [ka, kb, u] = sg;
+      const ar = upper && x.part === "arm" ? x.side : "", sg = S[ar + x.lag] || (S[ar + x.lag] = seg(x.lag, ar)), [ka, kb, u] = sg;
       const w = x.part === "arm" || x.part === "fingers" ? use(x.side) : x.part === "torso" ? use("torso") : x.part === "head" ? use("head") : 0;
       const at = k => {
         const b = base.q[n];
@@ -318,7 +324,7 @@ export class MomoMoves {
       const A = at(ka), C = at(kb);
       const limb = x.part === "arm" || x.part === "fingers", on = k => !!(k ? k.p : E.snap ? E.snap.arm[x.side] > .5 : false);
       if (A === C) q[n] = A.clone();
-      else if (limb && x.part === "arm" && w && on(ka) !== on(kb)) {
+      else if (limb && x.part === "arm" && w && (on(ka) !== on(kb) || !ka && kb.p && E.snap && E.snap.over[x.side])) {
         const v = this._pose(this.poses.via, n, x.side === "L"), S2 = clamp(s);
         let a = A, c = C;
         if (base.far.includes(x.side)) { const h = this.poses.easy[n]; if (on(kb)) a = A.clone().slerp(h, smoother(S2 * 2.2)); else c = C.clone().slerp(h, smoother((1 - S2) * 2.2)); }
@@ -335,10 +341,12 @@ export class MomoMoves {
     const arm = {}, touch = {}, arc = { L: 0, R: 0 }, out = { L: null, R: null }, tk = this._mirTouch(E);
     for (const sd of ["L", "R"]) {
       const [ka, kb, u] = seg(.18), s = soft(u), on = k => (k ? (k.p ? use(sd) : 0) : E.snap ? E.snap.arm[sd] : 0);
-      if (idle[sd]) { const h = home(.18); arm[sd] = E.snap.arm[sd] * (1 - h); arc[sd] = E.snap.arm[sd] * bump(h); if (base.far.includes(sd) && E.snap.arm[sd] > .5) out[sd] = [base.way[sd], 1 - h]; touch[sd] = (E.snap.touch[sd] || []).map(([c, w]) => [c, w * (1 - h)]).filter(x => x[1] > .001); continue; }
+      const so = E.snap && E.snap.out[sd];
+      if (idle[sd]) { const h = home(.18); arm[sd] = E.snap.arm[sd] * (1 - h); arc[sd] = E.snap.arm[sd] * bump(h); if (so) out[sd] = [so[0], so[1] * (1 - h)]; else if (base.far.includes(sd) && E.snap.arm[sd] > .5) out[sd] = [base.way[sd], 1 - h]; touch[sd] = (E.snap.touch[sd] || []).map(([c, w]) => [c, w * (1 - h)]).filter(x => x[1] > .001); continue; }
       arm[sd] = on(ka) * (1 - s) + on(kb) * s;
-      arc[sd] = Math.abs(on(ka) - on(kb)) * bump(s);
+      arc[sd] = (!ka && kb.p && E.snap && E.snap.over[sd] ? 1 : Math.abs(on(ka) - on(kb))) * bump(s);
       if (arc[sd] && base.far.includes(sd) && !(E.snap && !ka && E.snap.arm[sd] > .02)) out[sd] = [base.way[sd], on(kb) > on(ka) ? s : 1 - s];
+      else if (so && !ka) out[sd] = [so[0], on(kb) ? so[1] + (1 - so[1]) * s : so[1] * (1 - s)];
       const tc = k => (k && k.p && !k.free && tk[sd] ? 1 : 0), w = tc(ka) * (1 - s) + tc(kb) * s;
       if (w > .001) touch[sd] = [[tk[sd], w]]; else touch[sd] = [];
       if (!ka && E.snap && E.snap.touch[sd]) for (const [c, w0] of E.snap.touch[sd]) if (w0 * (1 - s) > .001) touch[sd].unshift([c, w0 * (1 - s)]);
@@ -354,7 +362,16 @@ export class MomoMoves {
     return { q, add, dip, arm, touch, arc, out, palms };
   }
   _mirTouch(E) { return E.tk || (E.tk = E.e.touch ? this._touches(E.e.touch, E.e.touchPose || E.e.keys[0].p, E.mirror) : {}); }
-  _snap() { const b = this._stanceNow(), e = this._emoteAt(b); return { q: e.q, add: e.add, arm: e.arm, touch: e.touch }; }
+  _even(dt, at) {
+    const A = this.was || (this.was = {}), W = A[at] || (A[at] = {}), far = dt > .09, hand = at === "hand", T = hand ? .16 : .4, lim = Math.max(dt, 1 / 60) * 60 * (hand ? 38 : 21) * Math.PI / 180, r = this._er || (this._er = new Q()); let any = false;
+    for (const n of this.order) {
+      const x = this.B[n]; if (x.part !== "arm") continue; const q = x.q; let w = W[n]; if (!w) { W[n] = { raw: q.clone(), out: q.clone(), res: new Q(), t: 9 }; continue; }
+      const a = 2 * Math.acos(Math.min(1, Math.abs(q.dot(w.raw)))); w.raw.copy(q); w.t += dt; if (far) w.t = 9; else if (a > lim) { w.res.copy(w.out).multiply(r.copy(q).invert()); w.t = 0; }
+      if (w.t < T) { r.identity().slerp(w.res, 1 - smoother(w.t / T)); q.premultiply(r); any = true; } w.out.copy(q);
+    }
+    if (any) for (const n of this.order) { const x = this.B[n]; if (x.part === "arm" || x.part === "fingers") this._fk(x, this.B[x.par]); }
+  }
+  _snap() { const b = this._stanceNow(), e = this._emoteAt(b); return { q: e.q, add: e.add, arm: e.arm, touch: e.touch, out: e.out }; }
   _track(list, t, cur) { let o = cur; for (const k of list || []) if (t >= k[0]) o = k; return o; }
 
   _fk(x, u) { x.q.normalize(); if (u) { x.w.copy(u.w).multiply(x.q); x.p.copy(x.t).applyQuaternion(u.w).add(u.p); } else { x.w.copy(x.q); x.p.copy(x.t); } x.w.normalize(); }
@@ -370,7 +387,7 @@ export class MomoMoves {
   update(dt) {
     this.dt = dt;
     this.t += dt;
-    const t = this.t, S = this.st; S.t += dt;
+    if (this.then && this.st.t > this.st.T * .8) { const n = this.then; this._setStance(n.name, n.mirror, n.time); } const t = this.t, S = this.st; S.t += dt;
     if (this.em) {
       const E = this.em, K = E.e.keys, far = this._far(E), edge = K.length > 1 && (E.t < K[0].t || E.t > K.at(-2).t + (K.at(-2).hold || 0));
       E.t += dt * (far && edge ? (S.to.far.length ? .55 : .7) : 1); if (E.t >= E.dur) this.em = null;
@@ -481,6 +498,8 @@ export class MomoMoves {
     if (this.clear !== false && !(E.palms && E.palms[0] > .5)) this._apart();
     if (E.palms && E.palms[0] > .002) this._palms(...E.palms);
     if (this.clear !== false && E.palms && E.palms[0] > .002 && E.palms[0] < .97) for (const k of ["L", "R"]) this._skirt(k);
+    this._even(dt, "pose");
+    if (this.solid) { this.solid.solve(dt, E); this._even(dt, "hand"); }
     for (const n of this.order) B[n].b.quaternion.copy(B[n].q);
     hip.b.position.copy(hip.t);
 

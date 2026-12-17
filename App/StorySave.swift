@@ -29,8 +29,24 @@ enum Downloads {
         return own(file, name)
     }
 
+    private static var ownDir: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Downloads", isDirectory: true)
+    }
+
+    static func each(_ want: (String) -> Bool, _ take: (URL) -> Void) {
+        for f in (try? FileManager.default.contentsOfDirectory(at: ownDir, includingPropertiesForKeys: nil)) ?? [] where want(f.lastPathComponent) { take(f) }
+        var stale = false
+        guard let b = UserDefaults.standard.data(forKey: key), let dir = try? URL(resolvingBookmarkData: b, bookmarkDataIsStale: &stale),
+              dir.startAccessingSecurityScopedResource() else { return }
+        defer { dir.stopAccessingSecurityScopedResource() }
+        for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where want(f.lastPathComponent) {
+            var no: NSError?
+            NSFileCoordinator().coordinate(readingItemAt: f, options: .withoutChanges, error: &no) { take($0) }
+        }
+    }
+
     private static func own(_ file: URL, _ name: String) -> String? {
-        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Downloads", isDirectory: true)
+        let dir = ownDir
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try copy(file, dir.appendingPathComponent(name))
@@ -127,11 +143,16 @@ final class StorySaver: ObservableObject {
         let at = (r["at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } ?? .now
         let name = Downloads.storyName((r["user"] as? String) ?? "", at, (r["id"] as? String) ?? "", ending)
         if !answered { await withCheckedContinuation { waiting.append($0) } }
-        let said = await Task.detached(priority: .userInitiated) { Downloads.put(tmp, name) }.value
+        let said = await Task.detached(priority: .userInitiated) { () -> String? in
+            let s = Downloads.put(tmp, name)
+            if s != nil { StoryShelf.keep(tmp, name) }
+            return s
+        }.value
         guard let said else {
             insta.remember("A story to save: the file couldn't be written")
             return "Couldn't save it: is the phone full?"
         }
+        StoryShelf.shared.load()
         insta.say(said)
         return nil
     }

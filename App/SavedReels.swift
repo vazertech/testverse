@@ -6,9 +6,11 @@ import UIKit
 
 struct SavedReelsView: View {
     @ObservedObject private var store = ReelStore.shared
+    @ObservedObject private var shelf = StoryShelf.shared
     @ObservedObject private var link = MooLink.shared
     @ObservedObject private var reopen = ReelOpen.shared
     @State private var playing: String?
+    @State private var stories = false
     @State private var size: Int64 = 0
     @State private var askAll = false
     private let cols = Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
@@ -16,8 +18,17 @@ struct SavedReelsView: View {
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
-                CardChatTop("Saved reels", line: line, leadingLabel: "Back", leading: { link.tab = "moo" }) { menu }
-                if store.shown.isEmpty { empty } else { grid }
+                CardChatTop("Saved reels", line: line, leadingLabel: "Back", leading: { link.tab = "moo" }) { if !stories { menu } }
+                if !shelf.list.isEmpty {
+                    Picker("Show", selection: $stories) {
+                        Text("Reels").tag(false)
+                        Text("Stories").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                }
+                if stories { StoryGrid { playing = $0 } } else if store.shown.isEmpty { empty } else { grid }
             }
             .background(Color.white.ignoresSafeArea(edges: .bottom))
             if let p = playing {
@@ -29,14 +40,15 @@ struct SavedReelsView: View {
             store.wake()
             store.refresh()
             size = store.size()
-            if let c = reopen.code { playing = c; reopen.code = nil }
+            shelf.wake()
+            if store.shown.isEmpty, !shelf.list.isEmpty { stories = true }
+            if let c = reopen.code { open(c) }
         }
+        .onChange(of: shelf.list.isEmpty) { _, none in if none { stories = false } }
         .onDisappear { store.leave() }
         .onChange(of: store.copying) { _, _ in size = store.size() }
         .onChange(of: reopen.code) { _, c in
-            guard let c else { return }
-            playing = c
-            reopen.code = nil
+            if let c { open(c) }
         }
         .confirmationDialog("Keep all saved reels offline?", isPresented: $askAll, titleVisibility: .visible) {
             Button("Keep all offline") { store.setKeepAll(true) }
@@ -45,7 +57,17 @@ struct SavedReelsView: View {
         }
     }
 
+    private func open(_ code: String) {
+        stories = StoryShelf.owns(code)
+        playing = code
+        reopen.code = nil
+    }
+
     private var line: String {
+        if stories {
+            let n = shelf.list.count
+            return "\(n) \(n == 1 ? "story" : "stories") on this phone · " + ByteCountFormatter.string(fromByteCount: shelf.size, countStyle: .file)
+        }
         let list = store.shown
         guard !list.isEmpty else { return "from your Saved on Instagram" }
         let on = list.filter { store.hasVideo($0.code) }.count
@@ -173,11 +195,18 @@ final class ReelDeck: ObservableObject {
     @Published var current: String?
     @Published var still = false
 
-    init(_ start: String) { current = start }
+    let stories: Bool
+
+    init(_ start: String) {
+        current = start
+        stories = StoryShelf.owns(start)
+    }
+
+    var list: [SavedReel] { stories ? StoryShelf.shared.list : ReelStore.shared.shown }
 
     func advance(from code: String) -> Bool {
         guard current == code else { return true }
-        let list = ReelStore.shared.shown
+        let list = self.list
         guard let i = list.firstIndex(where: { $0.code == code }), i + 1 < list.count else { return false }
         withAnimation(.easeOut(duration: 0.28)) { current = list[i + 1].code }
         return true
@@ -186,6 +215,7 @@ final class ReelDeck: ObservableObject {
 
 struct ReelPager: View {
     @ObservedObject private var store = ReelStore.shared
+    @ObservedObject private var shelf = StoryShelf.shared
     let start: String
     let close: () -> Void
     @StateObject private var deck: ReelDeck
@@ -204,8 +234,14 @@ struct ReelPager: View {
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     LazyVStack(spacing: 0) {
-                        ForEach(store.shown) { r in
-                            ReelPage(reel: r, active: deck.current == r.code, sound: sound, deck: deck, close: close)
+                        ForEach(deck.list) { r in
+                            Group {
+                                if r.photo {
+                                    StillPage(reel: r, active: deck.current == r.code, deck: deck)
+                                } else {
+                                    ReelPage(reel: r, active: deck.current == r.code, sound: sound, deck: deck, close: close)
+                                }
+                            }
                                 .containerRelativeFrame([.horizontal, .vertical])
                                 .id(r.code)
                                 .onAppear { store.near(r.code) }
@@ -249,8 +285,8 @@ struct ReelPager: View {
             ReelPiP.pagerOpen = false
             if ReelPiP.live == nil { ReelAudio.off() }
         }
-        .onChange(of: store.shown.isEmpty) { _, none in if none { close() } }
-        .onChange(of: store.shown.map(\.code)) { old, now in
+        .onChange(of: deck.list.isEmpty) { _, none in if none { close() } }
+        .onChange(of: deck.list.map(\.code)) { old, now in
             guard let c = deck.current, !now.contains(c), let i = old.firstIndex(of: c), !now.isEmpty else { return }
             deck.current = now[min(i, now.count - 1)]
         }
@@ -290,7 +326,6 @@ struct ReelPage: View {
     @Environment(\.scenePhase) private var phase
     @State private var player: AVPlayer?
     @State private var paused = false
-    @State private var open = false
     @State private var live = false
     @State private var retried = false
     @State private var removing = false
@@ -327,7 +362,7 @@ struct ReelPage: View {
             }
             .scaleEffect(zoom, anchor: anchor)
             ReelTouch(tap: { toggle() }, hold: { held($0) }, pinch: { s, a, done in pinched(s, a, done) })
-            words.opacity(bare ? 0 : 1)
+            ReelWords(reel: reel).opacity(bare ? 0 : 1)
             bar.opacity(zoomed ? 0 : 1)
         }
         .overlay {
@@ -337,7 +372,7 @@ struct ReelPage: View {
                     .foregroundStyle(.white.opacity(0.85))
                     .shadow(color: .black.opacity(0.4), radius: 6)
                     .allowsHitTesting(false)
-            } else if active && player == nil && !have && reel.kind != "post" {
+            } else if active && player == nil && (!have || (reel.local && store.trouble[reel.code] != nil)) && reel.kind != "post" {
                 if let why = store.trouble[reel.code] {
                     VStack(spacing: 10) {
                         Text(why)
@@ -346,7 +381,7 @@ struct ReelPage: View {
                             .multilineTextAlignment(.center)
                         Button {
                             retried = false
-                            store.resolve(reel.code, again: true)
+                            if reel.local { store.calm(reel.code); sync() } else { store.resolve(reel.code, again: true) }
                         } label: {
                             Text("Try again")
                                 .font(.system(size: 15, weight: .semibold))
@@ -386,18 +421,18 @@ struct ReelPage: View {
         .overlay(alignment: .bottomTrailing) {
             VStack(spacing: 4) {
                 if player != nil {
-                    side("arrow.up.left.and.arrow.down.right", "Full screen") { goFull() }
-                    if pip.possible { side("pip.enter", "Picture in picture") { startPiP() } }
+                    Self.side("arrow.up.left.and.arrow.down.right", "Full screen") { goFull() }
+                    if pip.possible { Self.side("pip.enter", "Picture in picture") { startPiP() } }
                 }
-                offline
+                if reel.local { Self.side("trash", "Remove") { removing = true } } else { offline }
                 more
             }
             .opacity(bare ? 0 : 1)
         }
-        .confirmationDialog("Remove from offline?", isPresented: $removing, titleVisibility: .visible) {
-            Button("Remove from offline", role: .destructive) { unkeep() }
+        .confirmationDialog(reel.local ? "Remove this story?" : "Remove from offline?", isPresented: $removing, titleVisibility: .visible) {
+            Button(reel.local ? "Remove" : "Remove from offline", role: .destructive) { unkeep() }
         } message: {
-            Text("It stays in your saved reels and plays from Instagram.")
+            Text(reel.local ? StoryGrid.stays : "It stays in your saved reels and plays from Instagram.")
         }
         .onAppear {
             pip.code = reel.code
@@ -411,7 +446,7 @@ struct ReelPage: View {
             guard t != nil else { return }
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
-                if store.trouble[reel.code] != nil, !store.hasVideo(reel.code),
+                if store.trouble[reel.code] != nil, reel.local || !store.hasVideo(reel.code),
                    UserDefaults.standard.bool(forKey: "reels.auto") { _ = deck.advance(from: reel.code) }
             }
         }
@@ -421,24 +456,6 @@ struct ReelPage: View {
             if pip.on { pip.stop() }
             if let q = player, !paused, !pip.full, q.timeControlStatus == .paused { q.play() }
         }
-    }
-
-    private var words: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !reel.user.isEmpty { Text(reel.user).font(.system(size: 15, weight: .semibold)).allowsHitTesting(false) }
-            if !reel.caption.isEmpty {
-                ScrollView { Text(reel.caption).font(.system(size: 14)).frame(maxWidth: .infinity, alignment: .leading) }
-                    .frame(maxHeight: open ? 260 : 40)
-                    .scrollDisabled(!open)
-                    .onTapGesture { open.toggle() }
-            }
-        }
-        .foregroundStyle(.white)
-        .shadow(color: .black.opacity(0.55), radius: 3, y: 1)
-        .padding(.leading, 16)
-        .padding(.trailing, 72)
-        .padding(.bottom, 64)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var bar: some View {
@@ -528,7 +545,7 @@ struct ReelPage: View {
         if active { deck.still = zoom > 1.01 || fast }
     }
 
-    private func side(_ icon: String, _ label: String, _ act: @escaping () -> Void) -> some View {
+    static func side(_ icon: String, _ label: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             Image(systemName: icon)
                 .font(.system(size: 20, weight: .semibold))
@@ -572,16 +589,23 @@ struct ReelPage: View {
     }
 
     private func unkeep() {
+        if reel.local {
+            stop()
+            StoryShelf.shared.remove(reel.code)
+            return
+        }
         let wasLocal = !live && player != nil
         store.unkeep(reel.code)
         if wasLocal { stop(); sync() }
     }
 
-    private var link: URL? { URL(string: "https://www.instagram.com/reel/\(reel.code)/") }
+    private var link: URL? { reel.local ? nil : URL(string: "https://www.instagram.com/reel/\(reel.code)/") }
 
     private var more: some View {
         Menu {
-            if store.hasVideo(reel.code) {
+            if reel.local {
+                Button(role: .destructive) { removing = true } label: { Label("Remove", systemImage: "trash") }
+            } else if store.hasVideo(reel.code) {
                 Button(role: .destructive) { removing = true } label: {
                     Label("Remove from offline", systemImage: "xmark.circle")
                 }
@@ -605,19 +629,23 @@ struct ReelPage: View {
             if store.hasVideo(reel.code) {
                 ShareLink(item: store.videoFile(reel.code)) { Label("Share video", systemImage: "film") }
             }
-            Button { SavedReelsView.leave(then: "instareel/" + reel.code) } label: {
-                Label("Open on Instagram", systemImage: "arrow.up.forward.app")
+            if !reel.local {
+                Button { SavedReelsView.leave(then: "instareel/" + reel.code) } label: {
+                    Label("Open on Instagram", systemImage: "arrow.up.forward.app")
+                }
             }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.55), radius: 3)
-                .frame(width: 44, height: 44)
-        }
+        } label: { Self.dots }
         .accessibilityLabel("More")
         .padding(.trailing, 8)
         .padding(.bottom, 58)
+    }
+
+    static var dots: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: 22, weight: .semibold))
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.55), radius: 3)
+            .frame(width: 44, height: 44)
     }
 
     private func setSpeed(_ s: Float) {
@@ -697,6 +725,7 @@ struct ReelPage: View {
     private func failed(_ code: String, live wasLive: Bool, _ err: String) {
         stop()
         guard wasLive else {
+            if reel.local { store.cantPlay(code, err); return }
             InstaWeb.shared.remember("Saved reel \(code): its copy wouldn't play (\(err))")
             store.broken(code)
             sync()
@@ -755,6 +784,31 @@ struct ReelPage: View {
     private func startPiP() {
         pip.closeReels = close
         pip.start()
+    }
+}
+
+struct ReelWords: View {
+    let reel: SavedReel
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !reel.user.isEmpty { Text(reel.user).font(.system(size: 15, weight: .semibold)).allowsHitTesting(false) }
+            if reel.local {
+                Text(reel.caption).font(.system(size: 14)).allowsHitTesting(false)
+            } else if !reel.caption.isEmpty {
+                ScrollView { Text(reel.caption).font(.system(size: 14)).frame(maxWidth: .infinity, alignment: .leading) }
+                    .frame(maxHeight: open ? 260 : 40)
+                    .scrollDisabled(!open)
+                    .onTapGesture { open.toggle() }
+            }
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.55), radius: 3, y: 1)
+        .padding(.leading, 16)
+        .padding(.trailing, 72)
+        .padding(.bottom, 64)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

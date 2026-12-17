@@ -15,6 +15,7 @@ import { MomoWardrobe } from "./momo/momo_wardrobe.js";
 import { MomoSprings } from "./momo/momo_physics.js";
 import { MomoMoves } from "./momo/momo_moves.js";
 import { MomoContact } from "./momo/momo_contact.js";
+import { MomoSolid } from "./momo/momo_solid.js";
 import { MomoNodes } from "./momo/momo_nodes.js";
 
 const BASE = "/api/avatar/", ME = "momo3d";
@@ -298,6 +299,7 @@ class Momo {
     contact.dress(); nodes.dress();
     this.springs = new MomoSprings(root, Object.fromEntries(Object.entries(cfg.cfg.looks.jiggle || {}).filter(([k]) => !/pectoral|glute/.test(k))), { colliders: cfg.cfg.looks.colliders || [], contact: null });
     const mv = this.moves = new MomoMoves(root, cfg.moves, { face, contact, seed: (Math.random() * 1e9) | 0 });
+    try { mv.solid = new MomoSolid(await MomoSolid.open(await this.file("momo-solid.json")), mv, root); mv.solid.dress(wr); } catch (e) { mv.solid = null; console.warn("Momo: her hands aren't solid", e); } if (gone()) return;      // her hands stop at her skin
     mv.mood = "none"; this.box = { top: 0, low: 0 };
     root.updateMatrixWorld(true);
     this.tongue = ["tongue02", "tongue03", "tongue04", "tongue05"].map(n => root.getObjectByName(n)).filter(Boolean).map(b => [b, b.quaternion.clone()]);
