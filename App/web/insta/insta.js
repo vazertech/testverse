@@ -752,11 +752,13 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
   };
   const biggest = list => (Array.isArray(list) ? list : []).filter(x => x && typeof x.url === "string" && /^https:/.test(x.url))
     .sort((a, b) => (b.width || 0) * (b.height || 0) - (a.width || 0) * (a.height || 0))[0] || null;
+  const fileOf = u => { try { return new URL(u).pathname.split("/").pop(); } catch (e) { return ""; } };
   const storyOne = (j, id) => {
     const vs = Array.isArray(j.video_versions) && j.video_versions.length > 0, video = vs || j.media_type === 2 || j.is_video === true;
     const x = video ? biggest(j.video_versions) : biggest(j.image_versions2 && j.image_versions2.candidates);
     const who = (j.user && j.user.username) || (j.owner && j.owner.username) || "", at = Number(j.taken_at);
-    return { id, kind: video ? "video" : "photo", url: x ? x.url : "", user: String(who).slice(0, 60), at: at > 1e9 && at < 1e11 ? at : 0 };
+    return { id, kind: video ? "video" : "photo", url: x ? x.url : "", user: String(who).slice(0, 60), at: at > 1e9 && at < 1e11 ? at : 0,
+      files: [j.video_versions, j.image_versions2 && j.image_versions2.candidates].flatMap(l => Array.isArray(l) ? l : []).map(v => fileOf(v && v.url)).filter(Boolean) };
   };
   const storyWalk = (j, depth) => {
     if (!j || typeof j !== "object" || depth > 26) return;
@@ -770,10 +772,12 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     }
     for (const k in j) { const x = j[k]; if (x && typeof x === "object") storyWalk(x, depth + 1); }
   };
+  const overMiddle = e => {
+    const x = innerWidth / 2, y = innerHeight / 2, r = e.getBoundingClientRect();
+    return r.width >= innerWidth * 0.5 && r.height >= innerHeight * 0.3 && r.left < x && r.right > x && r.top < y && r.bottom > y;
+  };
   const storyHere = () => {
-    const x = innerWidth / 2, y = innerHeight / 2;
-    const on = e => { const r = e.getBoundingClientRect(); return r.width >= innerWidth * 0.5 && r.height >= innerHeight * 0.3 && r.left < x && r.right > x && r.top < y && r.bottom > y; };
-    const v = [...document.querySelectorAll("video")].find(on);
+    const on = overMiddle, v = [...document.querySelectorAll("video")].find(on);
     if (v) { const s = v.currentSrc || v.src || ""; return /^https:/.test(s) ? { kind: "video", url: s } : null; }
     const i = [...document.querySelectorAll("img")].filter(e => on(e) && e.naturalWidth >= 300).sort((a, b) => b.naturalWidth * b.naturalHeight - a.naturalWidth * a.naturalHeight)[0];
     if (!i) return null;
@@ -782,13 +786,26 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     const s = set ? set[0] : i.currentSrc || i.src || "";
     return /^https:/.test(s) ? { kind: "photo", url: s } : null;
   };
+  const storyOn = (id, here) => {
+    const at = new Set();
+    for (const e of document.querySelectorAll("video, img")) if (overMiddle(e)) for (const u of [e.currentSrc, e.src, e.poster]) if (u && /^https:/.test(u)) at.add(fileOf(u));
+    const of = f => [...storyMeta.values()].filter(m => m.files.some(f)).map(m => m.id), ids = of(x => at.has(x));
+    if (!ids.length || ids.includes(id)) return id;
+    if (ids.length === 1) return ids[0];
+    return id || (here && of(x => x === fileOf(here.url))[0]) || "";
+  };
   Object.defineProperty(window, Symbol.for("moo.insta.story"), { value: async () => {
     if (quiet()) return { status: -2 };
     const seg = location.pathname.split("/").filter(Boolean);
     if (seg[0] !== "stories") return { status: -4 };
     const user = seg[1] !== "highlights" && /^[A-Za-z0-9._]{1,30}$/.test(seg[1] || "") ? seg[1] : "";
-    const id = user && /^\d{5,25}$/.test(seg[2] || "") ? seg[2] : "";
     const here = storyHere();
+    let id = user && /^\d{5,25}$/.test(seg[2] || "") ? seg[2] : "";
+    id = storyOn(id, here);
+    if (!id) {
+      for (const sc of document.querySelectorAll('script[type="application/json"]')) reelText(sc.textContent || "", storyWalk);
+      id = storyOn("", here);
+    }
     const out = m => ({ status: 200, id, kind: m.kind, url: m.url, user: user || m.user || "", at: m.at || 0 });
     if (!id) return here ? out(here) : { status: 404 };
     const has = () => { const m = storyMeta.get(id); return m && m.url ? m : null; };

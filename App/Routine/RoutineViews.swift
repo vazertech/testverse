@@ -180,6 +180,7 @@ struct RoutinePage: View {
                     if let off = store.dayData(day).off { offCard(off) }
                     yesterdayCard
                     if isToday { nowCard }
+                    tickLine
                     timeline
                     if swiped < 3 { Text("Swipe an activity right to edit it, left to cancel it.").font(.footnote).foregroundStyle(.secondary) }
                     alarmNote
@@ -216,6 +217,7 @@ struct RoutinePage: View {
                 case "late": NavigationStack { LateSheet(day: day) }.presentationDetents([.medium, .large])
                 case "sunday": NavigationStack { SundaySheet(day: day) }.presentationDetents([.medium, .large])
                 case "week": NavigationStack { RoutineWeek() }
+                case "ticks": NavigationStack { RtTickOff(day: day) { sheet = nil } }
                 case "alarms": NavigationStack { RtAlarms() }
                 case "timer": NavigationStack { RtTimerPage() }
                 default: NavigationStack { RoutineSettingsView() }
@@ -418,6 +420,28 @@ struct RoutinePage: View {
         return cuts.map { c in Part(id: c.0, list: all.filter { $0.start >= c.1 && $0.start < c.2 }) }.filter { !$0.list.isEmpty }
     }
 
+    @ViewBuilder private var tickLine: some View {
+        let list = store.blocks(day).filter { store.canTick(day, $0, now) }
+        if !list.isEmpty {
+            let missed = list.filter { store.missed(day, $0, now) }.count
+            Button { sheet = "ticks" } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "checklist").font(.body).frame(width: 26)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Tick off as planned")
+                        Text(missed > 0 ? "\(missed) not answered" : "Away from the phone? These won't ring.")
+                            .font(.subheadline).foregroundStyle(missed > 0 ? Color.orange : Color.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .rtCard(22)
+        }
+    }
+
     private var timeline: some View {
         let ans = store.answers(day), run = isToday ? store.on(now) : []
         return VStack(alignment: .leading, spacing: 26) {
@@ -439,7 +463,7 @@ struct RoutinePage: View {
         let off = a == nil && store.isOff(b, day)
         let cur = RTime.nowRel(now)
         let ended = a != nil || store.dayData(day).finished?[b.id] != nil
-        let due = isToday && !off && !ended && on == nil && b.start <= cur && store.phase(day, b, now) == .start && cur < max(b.end, b.start + 120)
+        let due = isToday && !off && !ended && on == nil && !store.ticked(day, b) && b.start <= cur && store.phase(day, b, now) == .start && cur < max(b.end, b.start + 120)
         let here = on != nil || due
         let quiet = off || (ended && on == nil)
         let gone = off || a.map { RtDone.off($0) } ?? false
@@ -474,6 +498,12 @@ struct RoutinePage: View {
                     Button { go(b) } label: { Label(store.step(day, b, now).title, systemImage: "play") }
                 }
                 Button { open = b } label: { Label("Open", systemImage: "checkmark.circle") }
+                if store.canTick(day, b, now) {
+                    let set = store.ticked(day, b), past = store.missed(day, b, now)
+                    Button { store.tick(day, b) } label: {
+                        Label(set ? "Let it ring" : past ? "Went to plan" : "Goes to plan, don't ring", systemImage: set ? "bell" : "bell.slash")
+                    }
+                }
                 Button { act = Act(what: "edit", block: b) } label: { Label("Edit", systemImage: "square.and.pencil") }
                 if isToday { Button { act = Act(what: "why", block: b) } label: { Label("Delay", systemImage: "clock.arrow.circlepath") } }
                 Button { act = Act(what: "cancel", block: b) } label: { Label("Cancel", systemImage: "xmark.circle") }
@@ -505,6 +535,7 @@ struct RoutinePage: View {
             HStack(spacing: 6) {
                 if !b.ring { Image(systemName: "bell.slash").font(.footnote).accessibilityLabel("Doesn't ring") }
                 Text(Routine.span(b.mins)).font(.footnote.monospacedDigit())
+                if store.canTick(day, b, now) { RtAheadTick(title: b.bare, on: store.ticked(day, b)) { store.tick(day, b) } }
             }
             .foregroundStyle(.tertiary)
         }
@@ -513,6 +544,7 @@ struct RoutinePage: View {
     private func subLine(_ b: RBlock, _ a: RoutineAnswer?, _ off: Bool, _ due: Bool) -> String {
         if let a {
             if a.choice == "bed" { return "In bed at " + a.at }
+            if store.partly(day, b) { return store.food(day, b) + (store.ranLine(day, b).map { ", " + $0 } ?? "") }
             let slept = b.kind == "wake" ? store.slept(day).map { ", " + Routine.span($0) } ?? "" : ""
             return Self.short(a, b) + slept + (store.ranLine(day, b).map { ", " + $0 } ?? "")
         }
@@ -520,6 +552,7 @@ struct RoutinePage: View {
         if let e = store.covering(b, day) { return "Instead: " + e.name }
         if off { return "" }
         var parts: [String] = []
+        if store.ticked(day, b) { parts.append(b.kind == "bed" ? "Doesn't ring" : "Goes to plan") }          // 0.99
         if let l = store.startedLine(day, b) { parts.append(l) } else if due {
             parts.append(b.start >= RTime.nowRel(now) - 1 ? "Starts now" : Routine.notYet(b.kind))
         }

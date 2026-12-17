@@ -52,23 +52,17 @@ final class StoryShelf: ObservableObject {
             Downloads.each({ n in
                 Self.reel(n) != nil && !gone.contains(n) && !FileManager.default.fileExists(atPath: Self.file(Self.code(n)).path)
             }, { f in
-                if Self.copy(f, f.lastPathComponent) { new = true }
+                if (try? Downloads.add(f, f.lastPathComponent, to: Self.dir)) != nil { new = true }
             })
             if new { await StoryShelf.shared.load() }
         }
     }
 
     nonisolated static func keep(_ file: URL, _ name: String) {
-        if let gone = UserDefaults.standard.stringArray(forKey: goneKey), gone.contains(name) {
-            UserDefaults.standard.set(gone.filter { $0 != name }, forKey: goneKey)
+        guard let kept = try? Downloads.add(file, name, to: dir) else { return }
+        if let gone = UserDefaults.standard.stringArray(forKey: goneKey), gone.contains(kept) {
+            UserDefaults.standard.set(gone.filter { $0 != kept }, forKey: goneKey)
         }
-        _ = copy(file, name)
-    }
-
-    nonisolated private static func copy(_ file: URL, _ name: String) -> Bool {
-        let to = Self.file(code(name))
-        try? FileManager.default.removeItem(at: to)
-        return (try? FileManager.default.copyItem(at: file, to: to)) != nil
     }
 
     func load() {

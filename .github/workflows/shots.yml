@@ -68,7 +68,7 @@ jobs:
           shoot day day 12
           for s in answer bath week settings late why whypicked waits alarms ringing start started startday startedday workwhy food on onsheet onover onoversheet onwait onlist ondone onlock oninstead onmeal onmealsheet; do shoot $s $s; done
           for s in gymhome gymplan gymplanb gymsetup gymwork gymfirst gymlast gymorder gymlift gympick gympickown gymdone; do shoot $s $s; done
-          for s in plate plateswapped swap swappaneer swapegg swapadd meals details detailsdone instead insteadpick insteadon insteadday pcon; do shoot $s $s; done
+          for s in plate platepicked plateswapped swap swappaneer swapegg swapadd meals details detailsdone instead insteadpick insteadon insteadday pcon; do shoot $s $s; done
           for s in cancel event placegym story storyask; do shoot $s $s; done
           for s in reelsgrid reelsphoto reelswide reelsauto reelsstory reelsreel; do shoot $s $s 9; done
           for s in seenwork seenmeal seensleep seenlist seengym seenother seenoff seenplan; do shoot $s $s 5 22; done
@@ -76,11 +76,13 @@ jobs:
           for s in offwhy offran offelse swipeday swipemid swipeend swipecall swipeout swipeoutsheet; do shoot $s $s 5 22; done
           for s in night nightbed nightin; do shoot $s $s 5 3; done
           shoot early early 5 8
+          for s in ticks tickday ticksheet; do shoot $s $s 5 16; done
           for s in up upplain lastbed slept quick quickday; do shoot $s $s 5 11; done
           xcrun simctl ui "$dev" appearance dark
-          for s in late start waits why on onsheet onlock gymhome gymplan plate swap details insteadpick; do shoot $s $s-dark; done
+          for s in late start waits why on onsheet onlock gymhome gymplan plate platepicked swap details insteadpick; do shoot $s $s-dark; done
           for s in seenwork editwork editgym offwhy swipeday; do shoot $s $s-dark 5 22; done
           shoot night night-dark 5 3
+          shoot ticks ticks-dark 5 16
           shoot up up-dark 5 11
       - uses: actions/upload-artifact@v4
         if: always()

@@ -37,7 +37,7 @@ extension RoutineStore {
 
     func nudges(_ now: Date = Date()) -> [(at: Date, title: String, body: String)] {
         let day = RTime.today(now)
-        guard gymPlace, Places.shared.atHome == true, dayData(day).away == nil, let b = gymBlock(day), gymWaits(day, b),
+        guard gymPlace, Places.shared.atHome == true, dayData(day).away == nil, let b = gymBlock(day), gymWaits(day, b), !ticked(day, b),
               !GymBook.shared.doneToday, GymBook.shared.live == nil else { return [] }
         let walls: [Int] = blocks(day).filter { Routine.fixed.contains($0.kind) && $0.start > b.start && !isOff($0, day) }.map { $0.start }
         let last = (walls.min() ?? 1440) - 60

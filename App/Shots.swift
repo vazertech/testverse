@@ -57,6 +57,13 @@ struct ReelsShot: View {
             let size = who == "wide" ? CGSize(width: 1200, height: 900) : CGSize(width: 1080, height: 1920)
             try? photo(size, 0.1 + Double(n) * 0.2).write(to: own.appendingPathComponent("\(who)_story_2026-12-1\(3 + n)_0930_00000\(n).jpg"))
         }
+        if Shots.name == "reelsgrid" {
+            for n in 0..<2 {
+                let f = fm.temporaryDirectory.appendingPathComponent("same-\(n).jpg")
+                try? photo(CGSize(width: 1080, height: 1920), 0.35 + Double(n) * 0.3).write(to: f)
+                if let p = Downloads.put(f, "same.name_story_2026-12-17_1200_000009.jpg") { StoryShelf.keep(f, p.name) }
+            }
+        }
         for (n, code) in ["AAAAA1", "AAAAA2"].enumerated() {
             await video(reels.appendingPathComponent(code + ".mp4"), 0.8 + Double(n) * 0.1)
             try? photo(CGSize(width: 540, height: 960), 0.8 + Double(n) * 0.1).write(to: reels.appendingPathComponent(code + ".jpg"))
@@ -256,6 +263,13 @@ struct ShotView: View {
         case "event": return nav(RtEventForm(day: day, block: find("f1")) {})
         case "endday": return nav(RtEndDay(day: day, block: lunch) {})
         case "off": return nav(OffSheet(day: day))
+        case "ticks", "tickday", "ticksheet":
+            for id in ["brk1", "lunch"] { if let a = store.answers(day)[id] { store.undo(a) } }
+            store.move(day, find("lunch"), to: RTime.clock(max(0, cur - 90)), every: false, push: false)
+            let later = store.blocks(day).filter { $0.start > cur && store.canTick(day, $0) }
+            store.tick(day, Dictionary(later.prefix(4).map { ($0.key, true) }, uniquingKeysWith: { $1 }))
+            if Shots.name == "ticks" { return nav(RtTickOff(day: day) {}) }
+            return Shots.name == "tickday" ? AnyView(RoutinePage()) : AnyView(BlockSheet(day: day, block: later.first ?? bed, full: true))
         case "settings": return nav(RoutineSettingsView())
         case "week": return nav(RoutineWeek())
         case "busy":
@@ -312,6 +326,9 @@ struct ShotView: View {
             store.answer(day, lunch, "planned")
             return Shots.name == "onmeal" ? AnyView(RoutinePage()) : AnyView(BlockSheet(day: day, block: find("lunch"), full: true))
         case "plate": return AnyView(BlockSheet(day: day, block: lunch, full: true))
+        case "platepicked":
+            if let b = store.blocks(day).first(where: { $0.id == "breakfast" }) { store.setParts(day, b, Array(store.parts(day, b).prefix(1)), every: false) }
+            return AnyView(BlockSheet(day: day, block: find("lunch"), full: true, having: 2))
         case "plateswapped":
             store.setParts(day, lunch, RtPlan.parts("1 katori rice, 1 katori rajma, 1 katori sabzi, 1 katori curd", meal: "lunch"), every: false)
             return AnyView(BlockSheet(day: day, block: find("lunch"), full: true))

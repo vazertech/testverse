@@ -6,6 +6,7 @@ struct RtPart: Hashable {
     var n = 1.0
     var grams = false
     var typed = ""
+    var have = true
 
     var kcal: Double { (food?.kcal ?? 0) * n }
     var protein: Double { (food?.protein ?? 0) * n }
@@ -102,6 +103,11 @@ enum RtPlan {
         return p
     }
 
+    static func marked(_ parts: [RtPart], _ have: Bool) -> [RtPart] {
+        var all = parts
+        for i in all.indices { all[i].have = have }
+        return all
+    }
     static func text(_ parts: [RtPart]) -> String { String(parts.map(\.words).joined(separator: ", ").prefix(300)) }
     static func total(_ parts: [RtPart]) -> String {
         "\(Int(parts.map(\.kcal).reduce(0, +).rounded())) kcal, \(Int(parts.map(\.protein).reduce(0, +).rounded())) g protein"
@@ -182,6 +188,36 @@ extension RoutineStore {
     func usualFood(_ b: RBlock) -> String { Self.foodKeys(b).compactMap { settings.meals[$0] }.filter { !$0.isEmpty }.joined(separator: ", ") }
     func parts(_ day: String, _ b: RBlock) -> [RtPart] { Self.foodKeys(b).flatMap { RtPlan.parts(food(day, $0), meal: $0) } }
 
+    func menu(_ day: String, _ b: RBlock) -> [RtPart] {
+        guard let a = answers(day)[b.key], a.choice == "planned" || a.choice == "other" else { return RtPlan.marked(parts(day, b), false) }
+        let had = ate(day, b), there = Set(had.map { $0.food?.key ?? $0.typed })
+        let usual: [RtPart] = Self.foodKeys(b).flatMap { RtPlan.parts(settings.meals[$0] ?? "", meal: $0) }
+        return had + RtPlan.marked(usual.filter { !there.contains($0.food?.key ?? $0.typed) }, false)
+    }
+    func ate(_ day: String, _ b: RBlock) -> [RtPart] {
+        guard let a = answers(day)[b.key] else { return ticked(day, b) ? parts(day, b) : [] }
+        return a.choice == "planned" ? parts(day, b) : a.choice == "other" ? RtPlan.parts(a.note, meal: b.meal) : []
+    }
+    func setUsual(_ b: RBlock, _ parts: [RtPart]) {
+        let keys = Self.foodKeys(b)
+        for k in keys { setMeal(k, RtPlan.text(parts.filter { $0.meal == k || (!keys.contains($0.meal) && k == keys.first) })) }
+    }
+    func short(_ day: String, _ b: RBlock, kcal: Double, protein: Double) -> RtShort {
+        func sum(_ list: [RtPart]) -> (k: Double, p: Double) { (list.map(\.kcal).reduce(0, +), list.map(\.protein).reduce(0, +)) }
+        var s = RtShort()
+        let plan = sum(RtPlan.parts(usualFood(b)))
+        s.meal = plan.k - kcal
+        s.protein = plan.p - protein
+        let said = answers(day)
+        for x in blocks(day) where x.kind == "meal" && x.of.isEmpty && x.start < b.start && !isOff(x, day) {
+            let want = sum(RtPlan.parts(usualFood(x))), had = sum(ate(day, x))
+            s.before += want.k - had.k
+            s.protein += want.p - had.p
+            if said[x.key] == nil && !ticked(day, x) { s.open.append(Self.head(x.title)) }
+        }
+        return s
+    }
+
     func setParts(_ day: String, _ b: RBlock, _ parts: [RtPart], every: Bool) {
         let keys = Self.foodKeys(b)
         for k in keys {
@@ -195,10 +231,39 @@ extension RoutineStore {
     }
 }
 
+struct RtShort {
+    var meal = 0.0
+    var before = 0.0
+    var protein = 0.0
+    var open: [String] = []
+}
+
+struct RtDeficit: View {
+    let name: String
+    let short: RtShort
+    var body: some View {
+        let from = Routine.deficitFrom(meal: short.meal, before: short.before)
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Deficit by " + RoutineStore.low(RoutineStore.head(name))).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            Text(Routine.deficit(kcal: short.meal + short.before, protein: short.protein))
+                .font(.title3.weight(.semibold).monospacedDigit()).contentTransition(.numericText())
+            if !from.isEmpty { Text(from).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
+            if !short.open.isEmpty {
+                Text("Not answered, so not counted as eaten: " + short.open.joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.orange)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .rtCard(24)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct RtPlate: View {
     let parts: [RtPart]
     var usual: [RtPart]?
     var title = "What to eat"
+    var picks = false
     var scopes = true
     let change: ([RtPart], Bool) -> Void
 
@@ -210,13 +275,16 @@ struct RtPlate: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.body.weight(.semibold))
                 Spacer(minLength: 8)
-                Text(RtPlan.total(parts)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                Text(RtPlan.total(picks ? parts.filter(\.have) : parts)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
             .padding(.bottom, 4)
             ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
-                Button { pick = Pick(i: i) } label: { row(p) }.buttonStyle(.plain)
+                if picks { tickRow(i, p) } else { Button { pick = Pick(i: i) } label: { row(p) }.buttonStyle(.plain) }
             }
-            HStack(spacing: 8) {
+            FlowRow(spacing: 8) {
+                if picks && parts.contains(where: { !$0.have }) {
+                    RtChip(title: "All of it", on: false) { change(RtPlan.marked(parts, true), false) }
+                }
                 RtChip(title: "Add something", on: false) { pick = Pick(i: -1) }
                 if let usual { RtChip(title: "Back to usual", on: false) { change(usual, false) } }
             }
@@ -227,8 +295,8 @@ struct RtPlate: View {
             NavigationStack {
                 RtSwap(part: p.i >= 0 && p.i < parts.count ? parts[p.i] : nil, scopes: scopes) { new, every in
                     var all = parts
-                    if p.i < 0 { if var n = new { n.meal = parts.last?.meal ?? ""; all.append(n) } } else if p.i < all.count {
-                        if let n = new { all[p.i] = n } else { all.remove(at: p.i) }
+                    if p.i < 0 { if var n = new { n.meal = parts.last?.meal ?? ""; n.have = true; all.append(n) } } else if p.i < all.count {
+                        if var n = new { n.have = true; all[p.i] = n } else { all.remove(at: p.i) }
                     }
                     change(all, every)
                 }
@@ -237,15 +305,46 @@ struct RtPlate: View {
         }
     }
 
+    private func tickRow(_ i: Int, _ p: RtPart) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                var all = parts
+                all[i].have.toggle()
+                change(all, false)
+                Haptic.tap()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: p.have ? "checkmark.circle.fill" : "circle").font(.title3)
+                        .foregroundStyle(p.have ? Color.primary : Color.secondary.opacity(0.5))
+                    words(p)
+                    Spacer(minLength: 8)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(p.have ? .isSelected : [])
+            Button { pick = Pick(i: i) } label: { arrows }.buttonStyle(.plain).accessibilityLabel("Something instead of " + p.title)
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func words(_ p: RtPart) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(p.head).font(.body).foregroundStyle(Color.primary).multilineTextAlignment(.leading)
+            Text(p.food == nil ? "Not on the list, so it isn't counted" : RtPlan.total([p])).font(.subheadline.monospacedDigit()).foregroundStyle(Color.secondary)
+        }
+    }
+
+    private var arrows: some View {
+        Image(systemName: "arrow.left.arrow.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.primary)
+            .frame(width: 38, height: 38).background(Circle().fill(RtFill.chip)).contentShape(Circle())
+    }
+
     private func row(_ p: RtPart) -> some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(p.head).font(.body).foregroundStyle(Color.primary).multilineTextAlignment(.leading)
-                Text(p.food == nil ? "Not on the list, so it isn't counted" : RtPlan.total([p])).font(.subheadline.monospacedDigit()).foregroundStyle(Color.secondary)
-            }
+            words(p)
             Spacer(minLength: 8)
-            Image(systemName: "arrow.left.arrow.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.primary)
-                .frame(width: 38, height: 38).background(Circle().fill(RtFill.chip))
+            arrows
         }
         .padding(.vertical, 6)
         .contentShape(Rectangle())

@@ -81,7 +81,7 @@ struct RtRecord: View {
         let ends = on || early || alone || block.kind == "meal" || took > 0
         if what == .did && asksBed && bed == nil { return false }
         switch what {
-        case .did: return ends && (block.kind != "meal" || !parts.isEmpty)
+        case .did: return ends && (block.kind != "meal" || parts.contains { $0.have })
         case .other: return ends && !other.isEmpty
         case .not: return true
         }
@@ -121,7 +121,7 @@ struct RtRecord: View {
             RtRows { RtProject(day: day, block: block, project: $project) { project = $0 }.padding(.horizontal, 16).frame(minHeight: 50) }
         }
         if block.kind == "meal" {
-            RtPlate(parts: parts, title: on ? "What you eat" : "What you ate") { new, always in
+            RtPlate(parts: parts, title: on ? "What you eat" : "What you ate", picks: true) { new, always in
                 withAnimation { parts = new }
                 fed = true
                 if always { every = true }
@@ -218,7 +218,7 @@ struct RtRecord: View {
         stars = a?.rating ?? (block.rate == "sleep" ? 5 : nil)
         project = a.map { $0.project.isEmpty ? block.project : $0.project } ?? block.project
         ticked = Set(a.map { $0.items } ?? store.usualItems(day, block))
-        parts = block.kind == "meal" && a?.choice == "other" ? RtPlan.parts(a?.note ?? "", meal: block.meal) : store.parts(day, block)
+        parts = block.kind == "meal" ? store.menu(day, block) : []
         fed = a?.choice == "other"
         note = RoutineStore.hasDetails(block) ? store.noteOn(day, block) : ""
         if block.kind == "wake" {
@@ -261,9 +261,17 @@ struct RtRecord: View {
         let s = store, at = clock(from)
         if swapped != nil { s.notInstead(day, b) }
         if s.startedAt(day, b) != at { s.began(day, b, at: at) }
-        if fed { s.setParts(day, b, parts, every: every) }
+        if fed {
+            saveFood(b)
+            if b.kind == "meal", let a = answer, a.choice == "other" { s.answer(day, b, "planned", at: a.at, filed: true) }
+        }
         if b.kind == "work", !project.isEmpty, project != b.project { s.setProject(day, b, project, every: false) }
         if RoutineStore.hasDetails(b) { s.setNote(day, b, words) }
+    }
+
+    private func saveFood(_ b: RBlock) {
+        if every { store.setUsual(b, parts) }
+        store.setParts(day, b, parts.filter(\.have), every: false)
     }
 
     private func wasDone(_ b: RBlock) {
@@ -282,7 +290,7 @@ struct RtRecord: View {
             let next = RTime.add(day, 1)
             if s.dayData(next).late != nil, s.answers(next)["wake"] == nil { s.lateStart(next, s.lateWake(day, bed: t)) }
         case "meal":
-            if fed { s.setParts(day, b, parts, every: every) }
+            if fed { saveFood(b) }
             var end = RTime.clock(min(1439, RTime.rel(at) + b.mins))
             if let e = s.dayData(day).finished?[b.id], RTime.rel(e) > RTime.rel(at) { end = e }
             s.record(day, b, "planned", from: at, to: end, at: at)

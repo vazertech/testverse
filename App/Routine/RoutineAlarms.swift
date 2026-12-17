@@ -79,7 +79,7 @@ final class RoutineAlarms: ObservableObject {
         var out: [(day: String, b: RBlock, at: Date)] = []
         for day in [today, RTime.add(today, 1)] {
             let ans = store.answers(day)
-            for b in store.blocks(day) where b.ring && ans[b.key] == nil && !store.isOff(b, day) && !store.begun(day, b) {
+            for b in store.blocks(day) where b.ring && ans[b.key] == nil && !store.isOff(b, day) && !store.settled(day, b) {
                 if !b.of.isEmpty && Routine.stays.contains(b.kind) { continue }
                 guard let at = RTime.moment(day, b.at) else { continue }
                 out.append((day, b, store.ringsAt(day, b, now).flatMap { RTime.moment(day, RTime.clock($0)) } ?? at))
@@ -139,7 +139,7 @@ final class RoutineAlarms: ObservableObject {
         let there = try? manager.alarms
         let plan = Routine.changes(have: sets, want: want, now: stamp, live: there.map { Set($0.map { $0.id.uuidString }) }) { s in
             guard let b = store.blocks(s.day).first(where: { $0.id == s.block }) else { return false }
-            return store.answers(s.day)[b.key] == nil && !store.begun(s.day, b) && !store.isOff(b, s.day) && b.start <= RTime.nowRel(now)
+            return store.answers(s.day)[b.key] == nil && !store.settled(s.day, b) && !store.isOff(b, s.day) && b.start <= RTime.nowRel(now)
         }
         let ringing = Set((there ?? []).filter { $0.state == .alerting }.map { $0.id.uuidString })
         for d in plan.drop {
@@ -276,6 +276,7 @@ final class RoutineAlarms: ObservableObject {
         for day in [today, RTime.add(today, 1)] {
             let ans = store.answers(day)
             for b in store.blocks(day) where !(b.ring && Routine.stays.contains(b.kind)) && !store.isOff(b, day) && ans[b.key] == nil {
+                if store.ticked(day, b) { continue }
                 let on = store.onNow(day, b, now)
                 guard store.dayData(day).finished?[b.id] == nil, let at = on?.start ?? RTime.moment(day, b.at) else { continue }
                 let end = on?.end ?? at.addingTimeInterval(Double(b.mins) * 60)

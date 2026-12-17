@@ -104,7 +104,7 @@ final class RoutineStore: ObservableObject {
         let day = RTime.today(now), ans = answers(day), cur = RTime.nowRel(now)
         return blocks(day).filter { b in
             guard b.ring, b.start <= cur, ans[b.key] == nil, !isOff(b, day) else { return false }
-            guard !begun(day, b) else { return false }
+            guard !settled(day, b) else { return false }
             if let h = waitsHome(day, b, now), cur < h { return false }
             return Routine.stays.contains(b.kind) ? b.of.isEmpty : cur < b.end
         }
@@ -200,6 +200,7 @@ final class RoutineStore: ObservableObject {
         let begins = !filed && day == RTime.today() && Routine.starts(block.kind, choice) && phase(day, block) != .over
         if dayData(day).type == nil { let t = type(day); change(day) { $0.type = t } }
         saved.answers.append(a)
+        untick(day, block)
         if choice != "none" && choice != "skip" { countOnTime(day, block, at: startedAt(day, block) ?? when) }
         if begins {
             change(day) { d in
@@ -309,6 +310,7 @@ final class RoutineStore: ObservableObject {
                 d.started = (d.started ?? [:]).merging([b.id: at]) { $1 }
                 d.finished?[b.id] = nil
             }
+            untick(day, b)
             countOnTime(day, b, at: at)
             write()
             finishOthers(day, b, at: at)
@@ -409,7 +411,23 @@ final class RoutineStore: ObservableObject {
         for o in on() where o.day == day && o.block.id != b.id { finish(day, o.block, at: at) }
     }
 
+    func partly(_ day: String, _ b: RBlock) -> Bool { b.kind == "meal" && answers(day)[b.key]?.choice == "planned" && food(day, b) != usualFood(b) }
+    var aheadDays: [String] { saved.days.filter { !($0.value.ahead ?? []).isEmpty }.map { $0.key }.sorted() }
+    func setAhead(_ day: String, _ marks: [String: Bool]) {
+        change(day) { d in
+            var keys = Set(d.ahead ?? [])
+            for (k, on) in marks { if on { keys.insert(k) } else { keys.remove(k) } }
+            d.ahead = keys.isEmpty ? nil : keys.sorted()
+        }
+        write()
+    }
+    private func untick(_ day: String, _ b: RBlock) {
+        guard dayData(day).ahead != nil else { return }
+        change(day) { d in d.ahead = d.ahead?.filter { $0 != b.key } }
+    }
+
     func closeOver(_ now: Date = Date()) {
+        fileAhead(now)
         let day = RTime.today(now), cur = RTime.nowRel(now), ans = answers(day)
         let was = silent
         silent = true; defer { silent = was }
@@ -603,6 +621,7 @@ final class RoutineStore: ObservableObject {
         var p = plan(day)
         guard p.delay(block.key, to: at, reason: reason, note: note, now: RTime.clock(RTime.nowRel())) else { return }
         take(p)
+        untick(day, block)
         send("/api/routine/change", ["what": "delay", "day": day, "block": block.key, "at": at, "reason": reason, "note": note])
         if !silent { Haptic.done() }
         write()
@@ -673,7 +692,7 @@ final class RoutineStore: ObservableObject {
     }
 
     func isLate(_ day: String, _ b: RBlock, _ now: Date = Date()) -> Bool {
-        guard b.ring, b.of.isEmpty, day == RTime.today(now), answers(day)[b.key] == nil, !begun(day, b), !isOff(b, day) else { return false }
+        guard b.ring, b.of.isEmpty, day == RTime.today(now), answers(day)[b.key] == nil, !settled(day, b), !isOff(b, day) else { return false }
         let cur = RTime.nowRel(now)
         guard cur > b.start + Routine.onTime else { return false }
         return cur >= b.start + settings.ringSet.every || (cur >= b.start && !stops(day, b).isEmpty)

@@ -323,6 +323,23 @@ struct RoutinePlan {
 extension Routine {
     typealias Ring = (day: String, block: RBlock, at: Date, n: Int)
 
+    static func deficit(kcal: Double, protein: Double) -> String {
+        let k = Int((kcal / 10).rounded()) * 10, p = Int(protein.rounded())
+        var out: [String] = []
+        if k >= 20 { out.append("\(k) kcal") }
+        if p >= 2 { out.append("\(p) g protein") }
+        if !out.isEmpty { return out.joined(separator: ", ") }
+        return k <= -20 ? "None, \(-k) kcal over the plan" : "None, you're on plan"
+    }
+    static func deficitFrom(meal: Double, before: Double) -> String {
+        func one(_ x: Double, _ from: String) -> String? {
+            let k = Int((x / 10).rounded()) * 10
+            return k >= 20 ? "\(k) kcal short " + from : k <= -20 ? "\(-k) kcal extra " + from : nil
+        }
+        let parts: [String] = [one(meal, "at this meal"), one(before, "from earlier")].compactMap { $0 }
+        return parts.joined(separator: ", ")
+    }
+
     static func rings(_ blocks: [(day: String, b: RBlock, at: Date)], repeats: [Int], now: Date, most: Int = 50) -> [Ring] {
         let all = blocks.sorted { $0.at < $1.at }
         var list: [Ring] = []

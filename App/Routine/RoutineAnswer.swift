@@ -21,6 +21,8 @@ struct BlockSheet: View {
     @State private var more = ""
     @State private var sheet: String?
     @State private var ready = false
+    var having = 0
+    @State private var menu: [RtPart] = []
     @State private var eaten = RtEaten()
     @State private var bedAt: Date?
     @State private var fixBed = false
@@ -94,6 +96,7 @@ struct BlockSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     head
+                    if picks { RtDeficit(name: block.title, short: short) }
                     if writing && block.kind != "meal" { RtInstead(block: block, over: on == nil && phase == .over, other: $other) } else if told {
                         RtDone(day: day, block: fresh, asking: asksHow)
                         if asksHow { howItWent; noteField }
@@ -158,6 +161,7 @@ struct BlockSheet: View {
         note = RoutineStore.hasDetails(block) ? store.noteOn(day, block) : ""
         more = swapped?.details ?? ""
         project = fresh.project
+        menu = picks ? store.menu(day, block) : []
     }
 
     private var doneButtons: some View {
@@ -175,6 +179,10 @@ struct BlockSheet: View {
         ready = true
         if let plate { eaten = plate; writing = true }
         if let picking { other = picking; writing = true }
+        if picks {
+            menu = store.menu(day, block)
+            for i in menu.indices where i < having { menu[i].have = true }
+        }
         note = RoutineStore.hasDetails(block) ? store.noteOn(day, block) : ""
         more = swapped?.details ?? ""
         if details && on != nil {
@@ -205,11 +213,49 @@ struct BlockSheet: View {
     }
 
     private var eats: some View {
-        let parts = store.parts(day, block), usual = store.usualFood(block)
+        let usual = store.usualFood(block)
+        if picks {
+            var plan: [RtPart]?
+            if given == nil && store.food(day, block) != usual {
+                let list: [RtPart] = RoutineStore.foodKeys(block).flatMap { RtPlan.parts(store.settings.meals[$0] ?? "", meal: $0) }
+                plan = RtPlan.marked(list, false)
+            }
+            let asks: String = given != nil ? "What you eat" : phase == .over ? "What did you eat?" : "What do you have?"
+            return RtPlate(parts: menu, usual: plan, title: asks, picks: true) { new, every in
+                withAnimation { took(new, every) }
+            }
+        }
+        let parts = store.parts(day, block)
         return RtPlate(parts: parts, usual: store.food(day, block) == usual ? nil : RoutineStore.foodKeys(block).flatMap { RtPlan.parts(store.settings.meals[$0] ?? "", meal: $0) }) { new, every in
             withAnimation { store.setParts(day, block, new, every: every) }
         }
     }
+
+    private var picks: Bool { block.kind == "meal" && day <= RTime.today() }
+    private var had: [RtPart] { menu.filter(\.have) }
+    private var short: RtShort {
+        if writing { return store.short(day, block, kcal: Double(eaten.kcal), protein: Double(eaten.protein)) }
+        let list = told || given?.choice == "other" ? store.ate(day, block) : had
+        return store.short(day, block, kcal: list.map(\.kcal).reduce(0, +), protein: list.map(\.protein).reduce(0, +))
+    }
+    private func took(_ new: [RtPart], _ every: Bool) {
+        let now = new.filter(\.have), other = new.map(\.words) != menu.map(\.words)
+        if given != nil {
+            guard !now.isEmpty else { return }
+            menu = new
+            if every { store.setUsual(block, new) }
+            store.setParts(day, block, now, every: false)
+        } else {
+            menu = new
+            if other { store.setParts(day, block, new, every: every) }
+        }
+    }
+    private func title(_ c: (String, String)) -> String {
+        guard picks && c.0 == "planned" else { return c.1 }
+        return had.isEmpty ? "Tick what you have" : phase == .over ? "Ate this" : "Eating this"
+    }
+    private func blocked(_ c: (String, String)) -> Bool { picks && c.0 == "planned" && had.isEmpty }
+    private func sum(_ c: (String, String)) -> String { picks && c.0 == "planned" && !had.isEmpty ? RtPlan.total(had) : "" }
 
     private var noteField: some View {
         TextField(on == nil ? "Add details: how it went, what you got done" : "Add details: what you're on, how it's going",
@@ -369,9 +415,9 @@ struct BlockSheet: View {
             } else {
                 if ahead {
                     RtButton(title: "Edit") { sheet = "edit" }
-                    if day == RTime.today(), let c = choices.first { RtButton(title: c.1, strong: false) { press(c.0) } }
+                    if day == RTime.today(), let c = choices.first { RtButton(title: title(c), strong: false, sub: sum(c)) { press(c.0) }.disabled(blocked(c)) }
                 } else {
-                    if let c = choices.first { RtButton(title: c.1) { press(c.0) }.disabled(lastNight && bedAt == nil) }
+                    if let c = choices.first { RtButton(title: title(c), sub: sum(c)) { press(c.0) }.disabled((lastNight && bedAt == nil) || blocked(c)) }
                     let more = Array(choices.dropFirst())
                     if !more.isEmpty {
                         HStack(spacing: 10) {
@@ -386,7 +432,12 @@ struct BlockSheet: View {
                         }
                     }
                 }
-                if given == nil && (ahead || !choices.contains { $0.0 == "none" }) { quiet("Cancel") { sheet = "cancel" } }
+                HStack(spacing: 0) {
+                    if !begun && store.canTick(day, block) {
+                        quiet(store.ticked(day, block) ? "Let it ring" : "Goes to plan, don't ring") { withAnimation { store.tick(day, block) } }
+                    }
+                    if given == nil && (ahead || !choices.contains { $0.0 == "none" }) { quiet("Cancel") { sheet = "cancel" } }
+                }
             }
         }
         .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 8)
@@ -453,6 +504,7 @@ struct BlockSheet: View {
         let late = wokeLate, short = quickDay, push = choice == "bed" && wakeLater ? pushed : nil
         var text = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
         if block.kind == "meal", let g = given { at = g.at }
+        if choice == "planned" && picks && given == nil { store.setParts(day, block, had, every: false) }
         if choice == "other" && block.kind == "meal" { text = eaten.text; RtFoods.remember(eaten) }
         if block.kind == "wake", let b = bedAt, let was = store.blocks(night).first(where: { $0.id == "bed" }) {
             store.answer(night, was, "bed", at: RTime.hhmm(rtMinutes(b)))

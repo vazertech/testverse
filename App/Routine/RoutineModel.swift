@@ -97,6 +97,15 @@ enum Routine {
     static let nudges = [0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90]
     static let realCall = 3, redial = 5
 
+    static func canTick(_ b: RBlock, cur: Int) -> Bool {
+        switch b.kind {
+        case "wake": return false
+        case "bed": return cur < b.start
+        default: return b.of.isEmpty
+        }
+    }
+    static func planned(_ kind: String) -> String? { kind == "wake" || kind == "bed" ? nil : kind == "meal" ? "planned" : "done" }
+    static func planEnd(_ list: [RBlock], _ key: String) -> Int { list.filter { $0.key == key }.map { $0.end }.max() ?? 0 }
     static func grace(_ b: RBlock) -> Int { b.kind == "meal" || RoutinePlan.isSmall(b) ? 0 : 30 }
     static func until(_ b: RBlock, from: Int) -> Int {
         if RoutinePlan.isSmall(b) || (b.kind == "meal" && from < b.start) { return from + b.mins }
@@ -412,6 +421,7 @@ struct RoutineDay: Codable, Equatable {
     var away: RoutineAway?
     var call: RoutineAway?
     var held: [String: String]?
+    var ahead: [String]?
 }
 
 struct RoutineAway: Codable, Equatable {

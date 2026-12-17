@@ -283,7 +283,7 @@ struct RtPlanned: View {
         RtRows {
             RtRow(title: "Takes") { Text(Routine.span(block.mins)).monospacedDigit() }
             if !block.project.isEmpty { RtRow(title: "Project") { Text(block.project).multilineTextAlignment(.trailing) } }
-            RtRow(title: "Rings") { Text(block.ring ? "At " + block.at : "No").monospacedDigit() }
+            RtRow(title: "Rings") { Text(store.ticked(day, block) ? "No, goes to plan" : block.ring ? "At " + block.at : "No").monospacedDigit() }
         }
     }
 }

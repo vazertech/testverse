@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -20,14 +21,34 @@ enum Downloads {
         return true
     }
 
-    static func put(_ file: URL, _ name: String) -> String? {
+    static func put(_ file: URL, _ name: String) -> (said: String, name: String)? {
         if let b = UserDefaults.standard.data(forKey: key) {
-            if let folder = write(file, name, b) { return "Saved to " + folder }
+            if let w = write(file, name, b) { return ("Saved to " + w.folder, w.name) }
             UserDefaults.standard.removeObject(forKey: key)
-            return own(file, name) == nil ? nil : "Couldn't open your folder. Saved in Files › Kosmos › Downloads"
+            return own(file, name).map { ("Couldn't open your folder. Saved in Files › Kosmos › Downloads", $0) }
         }
-        return own(file, name)
+        return own(file, name).map { ("Saved in Files › Kosmos › Downloads", $0) }
     }
+
+    static func add(_ file: URL, _ name: String, to dir: URL, _ copy: (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }) throws -> String {
+        let fm = FileManager.default
+        let stem = (name as NSString).deletingPathExtension, end = (name as NSString).pathExtension
+        for n in 1...999 {
+            let free = n == 1 ? name : "\(stem)_\(n).\(end)"
+            let to = dir.appendingPathComponent(free)
+            if fm.fileExists(atPath: dir.appendingPathComponent("." + free + ".icloud").path) { continue }
+            if !fm.fileExists(atPath: to.path) {
+                do {
+                    try copy(file, to)
+                    return free
+                } catch let e as CocoaError where e.code == .fileWriteFileExists {}
+            }
+            if size(file) == size(to), fm.contentsEqual(atPath: file.path, andPath: to.path) { return free }
+        }
+        throw CocoaError(.fileWriteFileExists)
+    }
+
+    private static func size(_ f: URL) -> Int { (try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? -1 }
 
     private static var ownDir: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Downloads", isDirectory: true)
@@ -46,32 +67,27 @@ enum Downloads {
     }
 
     private static func own(_ file: URL, _ name: String) -> String? {
-        let dir = ownDir
-        do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try copy(file, dir.appendingPathComponent(name))
-            return "Saved in Files › Kosmos › Downloads"
-        } catch { return nil }
+        try? FileManager.default.createDirectory(at: ownDir, withIntermediateDirectories: true)
+        return try? add(file, name, to: ownDir)
     }
 
-    private static func write(_ file: URL, _ name: String, _ bookmark: Data) -> String? {
+    private static func write(_ file: URL, _ name: String, _ bookmark: Data) -> (folder: String, name: String)? {
         var stale = false
         guard let dir = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale),
               dir.startAccessingSecurityScopedResource() else { return nil }
         defer { dir.stopAccessingSecurityScopedResource() }
         if stale, let b = try? dir.bookmarkData() { UserDefaults.standard.set(b, forKey: key) }
-        var no: NSError?
-        var ok = false
-        NSFileCoordinator().coordinate(writingItemAt: dir.appendingPathComponent(name), options: .forReplacing, error: &no) { to in
-            do { try copy(file, to); ok = true } catch { ok = false }
+        let coordinated: (URL, URL) throws -> Void = { from, to in
+            var no: NSError?
+            var bad: Error?
+            NSFileCoordinator().coordinate(writingItemAt: to, options: [], error: &no) { u in
+                do { try FileManager.default.copyItem(at: from, to: u) } catch { bad = error }
+            }
+            if let no { throw no }
+            if let bad { throw bad }
         }
-        guard ok, no == nil else { return nil }
-        return (try? dir.resourceValues(forKeys: [.localizedNameKey]))?.localizedName ?? dir.lastPathComponent
-    }
-
-    private static func copy(_ file: URL, _ to: URL) throws {
-        if FileManager.default.fileExists(atPath: to.path) { try FileManager.default.removeItem(at: to) }
-        try FileManager.default.copyItem(at: file, to: to)
+        guard let put = try? add(file, name, to: dir, coordinated) else { return nil }
+        return ((try? dir.resourceValues(forKeys: [.localizedNameKey]))?.localizedName ?? dir.lastPathComponent, put)
     }
 
     static func ending(_ d: Data) -> String? {
@@ -86,14 +102,14 @@ enum Downloads {
         return at8 == "avif" ? "avif" : "mp4"
     }
 
-    static func storyName(_ user: String, _ at: Date, _ id: String, _ ending: String) -> String {
+    static func storyName(_ user: String, _ at: Date, _ id: String, _ url: URL, _ ending: String) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd_HHmm"
         let who = user.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "_") }
             .trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        let end = id.isEmpty ? "" : "_" + id.suffix(6)
-        return (who.isEmpty ? "instagram" : who) + "_story_" + f.string(from: at) + end + "." + ending
+        let mark = id.isEmpty ? SHA256.hash(data: Data(url.lastPathComponent.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined() : String(id.suffix(6))
+        return (who.isEmpty ? "instagram" : who) + "_story_" + f.string(from: at) + "_" + mark + "." + ending
     }
 }
 
@@ -113,16 +129,27 @@ final class StorySaver: ObservableObject {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         saving.insert(at)
         if !Downloads.settled, answered { answered = false; asking = true }
+        let own = Self.numbered(at)
         Task { @MainActor in
-            let why = await bring()
-            saving.remove(at)
-            if let why { InstaWeb.shared.say(why) } else { saved.insert(at) }
+            let why = await bring { if !own { saving.remove(at) } }
+            if own { saving.remove(at) }
+            if let why { return InstaWeb.shared.say(why) }
+            saved.insert(at)
+            guard !own else { return }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            saved.remove(at)
         }
     }
 
-    private func bring() async -> String? {
+    private static func numbered(_ at: String) -> Bool {
+        let seg = at.split(separator: "/")
+        return seg.count >= 3 && seg[1] != "highlights" && seg[2].allSatisfy { $0.isNumber }
+    }
+
+    private func bring(_ known: () -> Void) async -> String? {
         let insta = InstaWeb.shared
         let r = await insta.storyNow()
+        known()
         let status = (r?["status"] as? NSNumber)?.intValue ?? -3
         guard status == 200, let r, let s = ReelStore.address(r["url"]), let url = URL(string: s) else {
             insta.remember("A story to save: Instagram answered \(status)")
@@ -141,12 +168,13 @@ final class StorySaver: ObservableObject {
             return "Couldn't download this story. Try again."
         }
         let at = (r["at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } ?? .now
-        let name = Downloads.storyName((r["user"] as? String) ?? "", at, (r["id"] as? String) ?? "", ending)
+        let who = (r["user"] as? String) ?? ""
+        let name = Downloads.storyName(who.isEmpty ? insta.profile : who, at, (r["id"] as? String) ?? "", url, ending)
         if !answered { await withCheckedContinuation { waiting.append($0) } }
         let said = await Task.detached(priority: .userInitiated) { () -> String? in
-            let s = Downloads.put(tmp, name)
-            if s != nil { StoryShelf.keep(tmp, name) }
-            return s
+            guard let put = Downloads.put(tmp, name) else { return nil }
+            StoryShelf.keep(tmp, put.name)
+            return put.said
         }.value
         guard let said else {
             insta.remember("A story to save: the file couldn't be written")
