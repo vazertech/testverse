@@ -42,6 +42,8 @@ html[data-moo-page] :is(h1, h1 span, h2, h2 span, strong, b) { font-weight: 600 
 [data-moo-pill] > div, [data-moo-pill] > div > div { background: transparent !important; }
 html[data-moo-page="one"], html[data-moo-page="one"] body { overflow: hidden !important; overscroll-behavior: none !important; }
 html[data-moo-page="story"], html[data-moo-page="story"] body { background: #000000 !important; overflow: hidden !important; overscroll-behavior: none !important; }
+html[data-moo-page="story"] body { -webkit-touch-callout: none; }
+html[data-moo-page="story"] body :not(input, textarea, [contenteditable], [contenteditable] *) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 [data-moo-one] { overflow: hidden !important; overscroll-behavior: none !important; height: 100% !important; max-height: none !important; }
 [data-moo-x] { opacity: 0 !important; pointer-events: none !important; }
 [data-moo-down] { translate: 0 var(--moo-st, 0px) !important; }
@@ -151,6 +153,11 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     const m = /^\/([A-Za-z0-9._]{1,30})\/?$/.exec(u.pathname);
     return m && !NOT_PEOPLE.has(m[1].toLowerCase()) ? m[1] : "";
   };
+  const pageOf = p => {
+    const m = /^\/([A-Za-z0-9._]{1,30})(?:\/(?:(?:reels|tagged|reposts|guides|channel|feed|followers|following)(?:\/[^/]+)?\/?)?)?$/.exec(p || "");
+    return m && !NOT_PEOPLE.has(m[1].toLowerCase()) && !signIn(p) ? m[1].toLowerCase() : "";
+  };
+  const PK = "moo.person";
   const WK = "moo.insta.who";
   let whoMap = null, whoSave = 0, learnedAt = 0;
   const picKey = s => { try { return (new URL(s, location.href).pathname.split("/").pop() || "").toLowerCase(); } catch (e) { return ""; } };
@@ -278,7 +285,7 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
   };
   const page = () => {
     const d = document.documentElement.dataset, p = location.pathname;
-    const k = quiet() ? "" : chats(p) ? (inChat() ? "chat" : "list") : savedPage(p) ? "saved" : story(p) ? "story" : shared(p) ? "one" : "other";
+    const k = quiet() ? "" : chats(p) ? (inChat() ? "chat" : "list") : savedPage(p) ? "saved" : story(p) ? "story" : shared(p) ? "one" : pageOf(p) ? "profile" : "other";
     if (k) { if (d.mooPage !== k) d.mooPage = k; } else if (d.mooPage) delete d.mooPage;
     return k;
   };
@@ -731,26 +738,91 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     }
     for (const k in j) { const x = j[k]; if (x && typeof x === "object") reelWalk(x, depth + 1); }
   };
-  const reelText = t => {
+  const reelText = (t, walk = reelWalk) => {
     if (typeof t !== "string" || t.length < 20 || t.length > 12e6 || t.indexOf("_versions") < 0) return;
-    const one = x => { try { reelWalk(JSON.parse(x.replace(/^for \(;;\);/, "")), 0); return true; } catch (e) { return false; } };
+    const one = x => { try { walk(JSON.parse(x.replace(/^for \(;;\);/, "")), 0); return true; } catch (e) { return false; } };
     if (!one(t)) t.split("\n").forEach(l => { if (l.indexOf("_versions") >= 0) one(l); });
   };
+  const wantStory = () => !quiet() && story(location.pathname);
+  const storyMeta = new Map();
+  const storyId = j => {
+    const s = [j.id, j.pk, j.strong_id__].find(x => typeof x === "string" && /^\d{5,25}(_\d+)?$/.test(x));
+    return s ? s.split("_")[0] : "";
+  };
+  const biggest = list => (Array.isArray(list) ? list : []).filter(x => x && typeof x.url === "string" && /^https:/.test(x.url))
+    .sort((a, b) => (b.width || 0) * (b.height || 0) - (a.width || 0) * (a.height || 0))[0] || null;
+  const storyOne = (j, id) => {
+    const vs = Array.isArray(j.video_versions) && j.video_versions.length > 0, video = vs || j.media_type === 2 || j.is_video === true;
+    const x = video ? biggest(j.video_versions) : biggest(j.image_versions2 && j.image_versions2.candidates);
+    const who = (j.user && j.user.username) || (j.owner && j.owner.username) || "", at = Number(j.taken_at);
+    return { id, kind: video ? "video" : "photo", url: x ? x.url : "", user: String(who).slice(0, 60), at: at > 1e9 && at < 1e11 ? at : 0 };
+  };
+  const storyWalk = (j, depth) => {
+    if (!j || typeof j !== "object" || depth > 26) return;
+    if (Array.isArray(j)) { for (const x of j) storyWalk(x, depth + 1); return; }
+    const id = j.video_versions || j.image_versions2 ? storyId(j) : "";
+    if (id) {
+      const m = storyOne(j, id), had = storyMeta.get(id);
+      if (storyMeta.size > 600) storyMeta.clear();
+      if (m.url || !had) storyMeta.set(id, m);
+      return;
+    }
+    for (const k in j) { const x = j[k]; if (x && typeof x === "object") storyWalk(x, depth + 1); }
+  };
+  const storyHere = () => {
+    const x = innerWidth / 2, y = innerHeight / 2;
+    const on = e => { const r = e.getBoundingClientRect(); return r.width >= innerWidth * 0.5 && r.height >= innerHeight * 0.3 && r.left < x && r.right > x && r.top < y && r.bottom > y; };
+    const v = [...document.querySelectorAll("video")].find(on);
+    if (v) { const s = v.currentSrc || v.src || ""; return /^https:/.test(s) ? { kind: "video", url: s } : null; }
+    const i = [...document.querySelectorAll("img")].filter(e => on(e) && e.naturalWidth >= 300).sort((a, b) => b.naturalWidth * b.naturalHeight - a.naturalWidth * a.naturalHeight)[0];
+    if (!i) return null;
+    const set = (i.getAttribute("srcset") || "").split(/,\s+(?=https:)/).map(s => s.trim().split(/\s+/)).filter(p => /^https:/.test(p[0] || ""))
+      .sort((a, b) => parseFloat(b[1] || "0") - parseFloat(a[1] || "0"))[0];
+    const s = set ? set[0] : i.currentSrc || i.src || "";
+    return /^https:/.test(s) ? { kind: "photo", url: s } : null;
+  };
+  Object.defineProperty(window, Symbol.for("moo.insta.story"), { value: async () => {
+    if (quiet()) return { status: -2 };
+    const seg = location.pathname.split("/").filter(Boolean);
+    if (seg[0] !== "stories") return { status: -4 };
+    const user = seg[1] !== "highlights" && /^[A-Za-z0-9._]{1,30}$/.test(seg[1] || "") ? seg[1] : "";
+    const id = user && /^\d{5,25}$/.test(seg[2] || "") ? seg[2] : "";
+    const here = storyHere();
+    const out = m => ({ status: 200, id, kind: m.kind, url: m.url, user: user || m.user || "", at: m.at || 0 });
+    if (!id) return here ? out(here) : { status: 404 };
+    const has = () => { const m = storyMeta.get(id); return m && m.url ? m : null; };
+    if (!has()) for (const sc of document.querySelectorAll('script[type="application/json"]')) {
+      const t = sc.textContent || "";
+      if (t.indexOf(id) >= 0) reelText(t, storyWalk);
+    }
+    if (has()) return out(has());
+    const a = await igGet("/api/v1/media/" + id + "/info/");
+    if (a.status === 200) {
+      const it = Array.isArray(a.j.items) ? a.j.items[0] : null, m = it ? storyOne(it, id) : null;
+      if (m && m.url) { storyMeta.set(id, m); return out(m); }
+      if (m && here && m.kind !== here.kind) return { status: 404 };
+    }
+    if (here) return out(here);
+    return { status: a.status === 200 ? 404 : a.status };
+  } });
   {
     const f = window.fetch;
     if (f) window.fetch = function () {
-      const r = f.apply(this, arguments);
-      if (wantReels()) r.then(x => {
-        if (x && x.ok && !/^(image|video|audio|font)\//.test(x.headers.get("content-type") || "")) x.clone().text().then(reelText, () => {});
+      const r = f.apply(this, arguments), reels = wantReels(), st = wantStory();
+      if (reels || st) r.then(x => {
+        if (x && x.ok && !/^(image|video|audio|font)\//.test(x.headers.get("content-type") || "")) x.clone().text().then(t => {
+          if (reels) reelText(t);
+          if (st) reelText(t, storyWalk);
+        }, () => {});
       }, () => {});
       return r;
     };
     const X = XMLHttpRequest.prototype, send = X.send;
     X.send = function () {
-      if (wantReels()) this.addEventListener("load", () => {
+      for (const walk of [wantReels() && reelWalk, wantStory() && storyWalk]) if (walk) this.addEventListener("load", () => {
         try {
-          if (this.responseType === "" || this.responseType === "text") reelText(this.responseText);
-          else if (this.responseType === "json" && this.response) reelWalk(this.response, 0);
+          if (this.responseType === "" || this.responseType === "text") reelText(this.responseText, walk);
+          else if (this.responseType === "json" && this.response) walk(this.response, 0);
         } catch (e) { /* not one to read */ }
       });
       return send.apply(this, arguments);
@@ -929,6 +1001,15 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
       const btn = b && b.closest("[role=button], a, button");
       if (btn && !btn.closest("[data-moo-hide]")) hide(btn);
     }
+    if (k === "list" || k === "chat") sessionStorage.removeItem(PK);
+    if (k === "profile") {
+      sessionStorage.setItem(PK, pageOf(location.pathname));
+      const main = document.querySelector("main"), bar = (y, h) => up(document.elementFromPoint(innerWidth / 2, y), x => pinned(x) && x.offsetHeight < h, 20);
+      const own = b => b && !(main && b.contains(main)) && !b.querySelector("[role=tablist]") && !b.closest("[role=dialog]") && !gridLinks().some(a => b.contains(a));
+      const t = bar(10, 110);
+      if (own(t) && t.getBoundingClientRect().top < 10) t.setAttribute("data-moo-hide", "p");
+      for (const y of [innerHeight - 8, innerHeight - 40, innerHeight - 70]) { const b = bar(y, 200); if (own(b)) b.setAttribute("data-moo-hide", "p"); }
+    } else document.querySelectorAll('[data-moo-hide="p"]').forEach(e => e.removeAttribute("data-moo-hide"));
     document.querySelectorAll('a[href="/"], a[href="/explore/"], a[href="/reels/"], a[href*="apps.apple.com"], a[href*="itunes.apple.com"], a[href^="itms-apps:"], a[href^="instagram:"]')
       .forEach(a => { if (a.closest("[data-moo-one]")) return; const bar = up(a, pinned); if (bar) hide(bar); else if (a.getAttribute("href") !== "/") hide(a); });
     const vc = document.querySelector('svg[aria-label="Voice Clip"], svg[aria-label="Add Photo or Video"], svg[aria-label="Choose a GIF or sticker"]');
@@ -967,14 +1048,17 @@ html[data-moo-hop] body > * { visibility: hidden !important; }
     }
     if (!a) return;
     const who = inChat() ? personOf(a) : "";
-    if (who && (onPicture(a, e) || a.getBoundingClientRect().top >= 100)) { stop(e); post({ story: who }); return; }
+    if (who && onPicture(a, e)) { stop(e); post({ story: who }); return; }
     const btn = t.closest("[role=button], button");
     if (btn && btn !== a && a.contains(btn)) {
       if (inChat() && btn.querySelector('svg[aria-label="Back"]') && cameFromList()) { stop(e); history.back(); }
       return;
     }
+    if (who) return;
     const w = where(a);
     if (w.k === "ok") return;
+    const me = pageOf(location.pathname) || (shared(location.pathname) && sessionStorage.getItem(PK)) || "";
+    if (me && w.k === "no" && (pageOf(w.p) === me || (story(w.p) ? [me, "highlights"].includes(w.p.split("/")[2].toLowerCase()) : shared(w.p)))) return;
     if (w.k === "no" && inChat() && shared(w.p) && !viewer()) return;
     if (w.k === "no" && savedPage(location.pathname) && shared(w.p)) { sessionStorage.setItem(FK, "1"); return; }
     stop(e);

@@ -18,6 +18,8 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     private var storyFromList = false
     private var homeLoads: [Date] = []
     private var crashes: [Date] = []
+    @Published private(set) var profile = ""
+    @Published private(set) var storyAt = ""
     @Published private(set) var shared = false
     @Published var top: CGFloat = 0
     @Published var menu = false
@@ -153,13 +155,14 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         case .chats:
             lastPath = p; lastSignIn = false
             storyOf = ""
+            if !profile.isEmpty { profile = "" }
             place(p, shared: false)
         case .signIn:
             lastPath = p; lastSignIn = true
             place(p, shared: false)
         case .other:
             lastPath = p
-        case .shared where was.hasPrefix("/direct/t/") || InstaPage.sharedPath(was) || InstaPage.savedPath(was) || letIn(p) || (InstaPage.storyPath(p) && InstaPage.isList(was)):
+        case .shared where was.hasPrefix("/direct/t/") || InstaPage.sharedPath(was) || InstaPage.savedPath(was) || letIn(p) || fromProfile(p, was) || (InstaPage.storyPath(p) && InstaPage.isList(was)):
             lastPath = p; lastSignIn = false
             if p == allowOnce { allowOnce = "" }
             if InstaPage.storyPath(p), storyOf.isEmpty, InstaPage.isList(was) {
@@ -170,9 +173,16 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         case .saved:
             lastPath = p; lastSignIn = false
             if !hopping { place(p, shared: false) }
+        case .locked where profileIn(p, from: was):
+            lastPath = p; lastSignIn = false
+            if !storyOf.isEmpty { say("No story from them right now") }
+            endStory()
+            let who = InstaPage.profileUser(p)
+            if profile != who { profile = who }
+            place(p, shared: false)
         case .home:
             lastPath = p; lastSignIn = false
-            if InstaPage.storyPath(was), let item = lastChat(w) {
+            if InstaPage.storyPath(was), let item = lastProfile(w) ?? lastChat(w) {
                 endStory()
                 w.go(to: item)
             } else if let item = w.backForwardList.backList.last(where: { InstaPage.kind($0.url) == .chats && InstaPage.top($0.url.path) }) {
@@ -191,7 +201,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
                 endStory()
                 if let item = lastChat(w) { w.go(to: item); return }
             } else {
-                say("Only your chats open here")
+                say(only)
             }
             if w.canGoBack { w.goBack() } else { w.load(Self.english(Self.home)) }
         }
@@ -204,6 +214,26 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         return s == "/stories/" + storyOf || s.hasPrefix("/stories/" + storyOf + "/")
     }
 
+    private func profileIn(_ p: String, from was: String) -> Bool {
+        let who = InstaPage.profileUser(p)
+        guard !who.isEmpty else { return false }
+        if who == profile || was.hasPrefix("/direct/t/") { return true }
+        return who == storyOf && !storyFromList && InstaPage.storyPath(was) && was.split(separator: "/").count < 3
+    }
+
+    private func fromProfile(_ p: String, _ was: String) -> Bool {
+        guard !profile.isEmpty else { return false }
+        if InstaPage.storyPath(p) { return [profile, "highlights"].contains(InstaPage.storyUser(p)) }
+        return InstaPage.profileUser(was) == profile
+    }
+
+    private func lastProfile(_ w: WKWebView) -> WKBackForwardListItem? {
+        guard !profile.isEmpty else { return nil }
+        return w.backForwardList.backList.last { InstaPage.profileUser($0.url.path) == profile }
+    }
+
+    private var only: String { profile.isEmpty ? "Only your chats open here" : "Only this profile opens here" }
+
     private func endStory() {
         storyOf = ""
         storyFromList = false
@@ -215,8 +245,9 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     }
 
     private func place(_ p: String, shared s: Bool) {
-        let l = InstaPage.top(p), sv = InstaPage.savedPath(p)
+        let l = InstaPage.top(p), sv = InstaPage.savedPath(p), st = InstaPage.storyPath(p) ? p : ""
         if l && viewer { viewer = false }
+        if st != storyAt { storyAt = st }
         guard l != atList || s != shared || sv != saved else { return covered() }
         atList = l
         shared = s
@@ -237,7 +268,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     func back() {
         guard let w = web else { return }
-        if shared { return historyBack() }
+        if shared || !profile.isEmpty { return historyBack() }
         w.evaluateJavaScript("(() => { const f = window[Symbol.for('moo.insta.back')]; return f ? f() : false; })()") { [weak self] r, _ in
             let done = (r as? Bool) == true
             Task { @MainActor in if !done { self?.historyBack() } }
@@ -246,8 +277,12 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     private func historyBack() {
         guard let w = web else { return }
-        if InstaPage.storyPath(lastPath), let item = lastChat(w) {
+        if InstaPage.storyPath(lastPath), let item = lastProfile(w) ?? lastChat(w) {
             endStory()
+            w.go(to: item)
+            return
+        }
+        if !profile.isEmpty, InstaPage.profileUser(lastPath) == profile, lastPath.split(separator: "/").count == 1, let item = lastChat(w) {
             w.go(to: item)
             return
         }
@@ -314,11 +349,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 waited += 1
             }
-            let r = await withCheckedContinuation { (k: CheckedContinuation<[String: Any]?, Never>) in
-                w.callAsyncJavaScript(js, arguments: args, in: nil, in: .page) { r in
-                    if case .success(let v) = r { k.resume(returning: v as? [String: Any]) } else { k.resume(returning: nil) }
-                }
-            }
+            let r = await call(w, js, args)
             let s = (r?["status"] as? NSNumber)?.intValue ?? -1
             if n == 0, r == nil || s == -2 || s == -3 {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -327,6 +358,19 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             return r
         }
         return nil
+    }
+
+    private func call(_ w: WKWebView, _ js: String, _ args: [String: Any]) async -> [String: Any]? {
+        await withCheckedContinuation { (k: CheckedContinuation<[String: Any]?, Never>) in
+            w.callAsyncJavaScript(js, arguments: args, in: nil, in: .page) { r in
+                if case .success(let v) = r { k.resume(returning: v as? [String: Any]) } else { k.resume(returning: nil) }
+            }
+        }
+    }
+
+    func storyNow() async -> [String: Any]? {
+        guard !storyAt.isEmpty, let w = web else { return nil }
+        return await call(w, "const f = window[Symbol.for('moo.insta.story')]; return f ? await f() : { status: -3 };", [:])
     }
 
     func openStory(_ user: String, fromList: Bool = false) {
@@ -386,6 +430,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         case .shared:
             let from = w.url?.path ?? ""
             decisionHandler(from.hasPrefix("/direct/t/") || InstaPage.savedPath(from) || InstaPage.sharedPath(from) || letIn(url.path)
+                            || fromProfile(url.path, from)
                             || (InstaPage.storyPath(url.path) && InstaPage.isList(from)) ? .allow : .cancel)
         case .saved:
             decisionHandler(.allow)
@@ -395,6 +440,8 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         case .out(let to):
             decisionHandler(.cancel)
             if a.navigationType == .linkActivated { UIApplication.shared.open(to) } else { remember("stopped " + Self.bare(url)) }
+        case .locked where profileIn(url.path, from: w.url?.path ?? ""):
+            decisionHandler(.allow)
         case .locked:
             decisionHandler(.cancel)
             remember("stopped " + Self.bare(url))
@@ -402,7 +449,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
                 say("No story from them right now")
                 endStory()
             } else {
-                say("Only your chats open here")
+                say(only)
             }
         case .other:
             let ok = ["about", "blob", "data"].contains(url.scheme?.lowercased() ?? "")
@@ -430,6 +477,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
             case .chats: w.load(Self.english(url))
             case .signIn: w.load(a.request)
             case .shared where (w.url?.path ?? "").hasPrefix("/direct/t/"): w.load(a.request)
+            case .locked where profileIn(url.path, from: w.url?.path ?? ""): w.load(Self.english(url))
             default: remember("stopped a new window " + Self.bare(url))
             }
         }
@@ -463,7 +511,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let d = m.body as? [String: Any] else { return }
-        if d["locked"] != nil { say("Only your chats open here") }
+        if d["locked"] != nil { say(only) }
         if let s = d["why"] as? String { remember(s) }
         if let s = d["out"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
             UIApplication.shared.open(u)
@@ -549,6 +597,17 @@ enum InstaPage {
         return seg.count >= 2 && seg[0] == "stories" ? seg[1].lowercased() : ""
     }
 
+    static func profileUser(_ path: String) -> String {
+        let seg = path.split(separator: "/").map(String.init)
+        guard let name = seg.first?.lowercased(), seg.count <= 3, !notPeople.contains(name),
+              name.range(of: "^[a-z0-9._]{1,30}$", options: .regularExpression) != nil else { return "" }
+        return seg.count == 1 || profileTabs.contains(seg[1]) ? name : ""
+    }
+    private static let profileTabs: Set<String> = ["reels", "tagged", "reposts", "guides", "channel", "feed", "followers", "following"]
+    private static let notPeople: Set<String> = ["direct", "explore", "reels", "reel", "p", "tv", "stories", "accounts", "about", "legal",
+        "developer", "web", "emails", "challenge", "privacy", "your_activity", "settings", "notifications", "session", "oauth", "api", "graphql",
+        "ajax", "static", "directory", "topics", "locations", "music", "audio", "create", "lite", "help", "terms", "auth_platform", "two_factor", "consent"]
+
     static func isList(_ path: String) -> Bool { path == "/direct" || path == "/direct/" || path.hasPrefix("/direct/inbox") }
 
     static func sharedPath(_ path: String) -> Bool {
@@ -568,7 +627,8 @@ struct InstaView: View {
         let full = !insta.atList, cover = full && insta.cover
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
-                if full && insta.saved && !cover { savedTop }
+                if full && insta.saved && !cover { ownTop("Saved") }
+                if full && !insta.profile.isEmpty && !insta.saved && !cover { ownTop(insta.profile) }
                 InstaWebView()
                     .ignoresSafeArea(.all, edges: cover ? .all : [])
             }
@@ -588,6 +648,11 @@ struct InstaView: View {
         }
         .padding(.top, full ? 0 : max(insta.top, 0))
         .background { if cover { Color.black.ignoresSafeArea() } }
+        .overlay(alignment: .bottomTrailing) {
+            if cover && !insta.storyAt.isEmpty {
+                StorySaveButton(at: insta.storyAt).padding(.trailing, 12).padding(.bottom, 84)
+            }
+        }
         .statusBarHidden(cover)
         .overlay(alignment: .bottom) {
             if !insta.note.isEmpty {
@@ -596,13 +661,16 @@ struct InstaView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(Capsule().fill(Color.black.opacity(0.86)))
-                    .padding(.bottom, 90)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, insta.storyAt.isEmpty ? 90 : 146)
                     .transition(.opacity)
                     .allowsHitTesting(false)
             }
         }
         .overlay(alignment: .topLeading) { if insta.menu { chipMenu } }
         .onChange(of: bar.instaShown) { _, on in if !on { insta.menu = false } }
+        .modifier(StorySaveAsk())
         .confirmationDialog("Sign out of Instagram here?", isPresented: $asking, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { insta.signOut() }
         } message: {
@@ -628,6 +696,7 @@ struct InstaView: View {
                 VStack(spacing: 0) {
                     menuRow("New message", "square.and.pencil") { insta.newMessage() }
                     menuRow("Reload", "arrow.clockwise") { insta.reload() }
+                    if Downloads.settled { menuRow("Where stories save", "folder") { StorySaver.shared.pick() } }
                     if !insta.log.isEmpty { menuRow("What went wrong", "exclamationmark.bubble") { why = true } }
                     menuRow("Sign out of Instagram", "rectangle.portrait.and.arrow.right", red: true) { asking = true }
                 }
@@ -660,9 +729,9 @@ struct InstaView: View {
         .buttonStyle(.plain)
     }
 
-    private var savedTop: some View {
+    private func ownTop(_ title: String) -> some View {
         ZStack {
-            Text("Saved").font(.system(size: 17, weight: .semibold))
+            Text(title).font(.system(size: 17, weight: .semibold)).lineLimit(1).padding(.horizontal, 48)
             HStack {
                 Button { insta.back() } label: {
                     Image(systemName: "chevron.left")

@@ -12,6 +12,22 @@ enum Shots {
     }
 }
 
+struct StoryShot: View {
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [.orange, .pink, .purple], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 36, height: 36).background(Circle().fill(Color.black.opacity(0.6))).padding(.leading, 12).padding(.top, 8)
+            Text("Reply\u{2026}").foregroundStyle(.white).padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .overlay(Capsule().stroke(.white.opacity(0.7))).padding(.horizontal, 12).padding(.bottom, 12)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .overlay(alignment: .bottomTrailing) { StorySaveButton(at: "/stories/someone/1/").padding(.trailing, 12).padding(.bottom, 84) }
+        .modifier(StorySaveAsk())
+        .onAppear { if Shots.name == "storyask" { StorySaver.shared.asking = true } }
+    }
+}
+
 struct LockShot: View {
     let n: DayNow
     @ObservedObject private var look = Look.shared
@@ -102,6 +118,7 @@ struct ShotView: View {
 
     @MainActor private func make() -> AnyView {
         if Shots.name.hasPrefix("gym") { return gym() }
+        if Shots.name.hasPrefix("story") { return AnyView(StoryShot()) }
         Shots.clean()
         let store = RoutineStore.shared, day = RTime.today(), cur = RTime.nowRel()
         func find(_ id: String) -> RBlock { store.blocks(day).first { $0.id == id } ?? store.blocks(day)[0] }

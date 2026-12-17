@@ -69,7 +69,7 @@ jobs:
           for s in answer bath week settings late why whypicked waits alarms ringing start started startday startedday workwhy food on onsheet onover onoversheet onwait onlist ondone onlock oninstead onmeal onmealsheet; do shoot $s $s; done
           for s in gymhome gymplan gymplanb gymsetup gymwork gymfirst gymlast gymorder gymlift gympick gympickown gymdone; do shoot $s $s; done
           for s in plate plateswapped swap swappaneer swapegg swapadd meals details detailsdone instead insteadpick insteadon insteadday pcon; do shoot $s $s; done
-          for s in cancel event placegym; do shoot $s $s; done
+          for s in cancel event placegym story storyask; do shoot $s $s; done
           for s in seenwork seenmeal seensleep seenlist seengym seenother seenoff seenplan; do shoot $s $s 5 22; done
           for s in editwork editmeal editsleep editbed editlist editgym editother editoff editplan editplanmeal editevent editown editon; do shoot $s $s 5 22; done
           for s in offwhy offran offelse swipeday swipemid swipeend swipecall swipeout swipeoutsheet; do shoot $s $s 5 22; done
