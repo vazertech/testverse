@@ -13,7 +13,7 @@ struct RtOnFace: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     Circle().fill(tone).frame(width: 8, height: 8)
-                    Text(over ? "Time's up" : on.open == "out" ? "Out" : on.open == "call" ? "On the call" : "On now").font(.subheadline.weight(.semibold)).foregroundStyle(tone)
+                    Text(over ? "Time's up" : on.open == "out" ? "Out" : on.open == "call" ? "On the call" : on.open == "game" ? "Playing" : "On now").font(.subheadline.weight(.semibold)).foregroundStyle(tone)
                 }
                 if titled {
                     VStack(alignment: .leading, spacing: 3) {

@@ -61,6 +61,7 @@ final class RoutineSync: ObservableObject {
             while !Task.isCancelled {
                 RoutineStore.shared.tick()
                 await self?.pull()
+                await RoutinePlay.shared.look()
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
             }
         }

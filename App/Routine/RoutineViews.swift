@@ -559,7 +559,7 @@ struct RoutinePage: View {
         if !b.project.isEmpty { parts.append(b.project) }
         if b.kind == "meal" { let m = store.food(day, b); if !m.isEmpty { parts.append(m) } }
         if b.cut > 0 { parts.append("\(b.cut) min less today") }
-        if let d = (store.dayData(day).delays ?? []).last(where: { $0.block == b.id }) {
+        if store.dayData(day).due(b) == nil, let d = (store.dayData(day).delays ?? []).last(where: { $0.block == b.id }) {
             parts.append("from " + d.from + (d.reason.isEmpty ? "" : ", " + Routine.lateName(d.reason).lowercased()))
         }
         return parts.joined(separator: ", ")

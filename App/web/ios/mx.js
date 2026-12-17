@@ -547,7 +547,7 @@
       const btn = `<button type="button" class="on mx-det" data-mxopen="${to}/details" aria-label="Add details: ${what}">Add details</button>`
         + `<button type="button" class="on mx-fin" data-mxopen="${to}/done" aria-label="Done: ${what}">Done</button>`
         + (o.more ? `<button type="button" data-mxopen="${to}/more" aria-label="15 minutes more for ${what}">+15 min</button>` : "");
-      const far = o.open === "out" || o.open === "call" ? o.open : "";
+      const far = ["out", "call", "game"].includes(o.open) ? o.open : "";
       return `<div class="mx-ask mx-on" data-mxrun="${Number(o.start)}|${Number(o.end)}|${far}"><div role="button" tabindex="0" class="mx-ontop" data-mxopen="${to}" aria-label="${what}: open">`
         + `<span class="mx-onh"><em>On now</em></span><span class="mx-onm"><b>${what}</b><strong></strong></span><small>${sub}</small>${far ? "" : `<span class="mx-onbar"><i></i></span>`}</div>`
         + `<div class="mx-askb${o.more ? " two" : " one"}">${btn}</div></div>`;
@@ -566,7 +566,7 @@
       const t = c.querySelector("strong"), w = c.querySelector("em"), i = c.querySelector(".mx-onbar i");
       c.classList.toggle("over", over);
       if (t) t.textContent = (over ? "+" : "") + (h ? `${h}:${z(Math.floor(s % 3600 / 60))}:${z(s % 60)}` : `${Math.floor(s / 60)}:${z(s % 60)}`);
-      if (w) w.textContent = over ? "Time's up" : far === "out" ? "Out" : far === "call" ? "On the call" : "On now";
+      if (w) w.textContent = over ? "Time's up" : far === "out" ? "Out" : far === "call" ? "On the call" : far === "game" ? "Playing" : "On now";
       if (i) i.style.width = Math.min(100, Math.max(2, (now - a) / Math.max(1, b - a) * 100)) + "%";
     });
   }

@@ -219,6 +219,7 @@ struct RtRinging: View {
                     }
                 }
                 RtCallRow().rtCard(22)
+                RtPlayRow().rtCard(22)
                 Text("Each alarm has Stop and one button for what it is: Start, Going, Eating now or Going to bed. Stop only makes it quiet. It rings again until you start it, cancel it or its time is over.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text("The iPhone has no ring length of its own, so Kosmos plays a tone that goes silent after that long. \"Until I stop it\" uses the phone's own alarm sound.")

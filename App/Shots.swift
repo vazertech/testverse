@@ -263,6 +263,26 @@ struct ShotView: View {
         case "event": return nav(RtEventForm(day: day, block: find("f1")) {})
         case "endday": return nav(RtEndDay(day: day, block: lunch) {})
         case "off": return nav(OffSheet(day: day))
+        case "playing", "playsheet", "playlock", "played", "untaken", "latestart", "latesheet":
+            func ago(_ m: Int) -> Date { Date().addingTimeInterval(Double(-m * 60)) }
+            if Shots.name == "untaken" {
+                store.answer(day, lunch, "planned", at: lunch.at)
+                store.move(day, find("brk2"), to: RTime.clock(cur - 21), every: false, push: false)
+                store.closeOver()
+                return AnyView(BlockSheet(day: day, block: find("brk2"), full: true))
+            }
+            store.answer(day, lunch, "planned", at: lunch.at)
+            if Shots.name.hasPrefix("late") {
+                store.move(day, focus, to: RTime.clock(cur - 38), every: false, push: false)
+                store.start(day, id: "f1")
+                return Shots.name == "latesheet" ? AnyView(BlockSheet(day: day, block: find("f1"), full: true)) : AnyView(RoutinePage())
+            }
+            let on = Shots.name != "played"
+            store.move(day, find("game"), to: RTime.clock(cur - (on ? 50 : 100)), every: false, push: false)
+            RoutinePlay.shared.pretend([RoutinePlay.Sitting(from: ago(on ? 43 : 93), to: ago(on ? 0 : 14))])
+            store.played()
+            if Shots.name == "playlock", let o = store.on().first { return AnyView(LockShot(n: store.liveCard(o))) }
+            return Shots.name == "playsheet" ? AnyView(BlockSheet(day: day, block: find("game"), full: true)) : AnyView(RoutinePage())
         case "ticks", "tickday", "ticksheet":
             for id in ["brk1", "lunch"] { if let a = store.answers(day)[id] { store.undo(a) } }
             store.move(day, find("lunch"), to: RTime.clock(max(0, cur - 90)), every: false, push: false)

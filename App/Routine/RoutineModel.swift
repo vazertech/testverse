@@ -422,6 +422,7 @@ struct RoutineDay: Codable, Equatable {
     var call: RoutineAway?
     var held: [String: String]?
     var ahead: [String]?
+    var lapsed: [String]?
 }
 
 struct RoutineAway: Codable, Equatable {
@@ -446,6 +447,7 @@ struct RoutineOn: Equatable, Identifiable {
     var note = ""
     var instead = ""
     var open = ""
+    var due: Int?
     var id: String { block.id }
     func over(_ now: Date = Date()) -> Bool { open.isEmpty && end <= now }
     var tag: String { day + "|" + block.id + "|" + String(from) }
@@ -455,7 +457,8 @@ struct RoutineOn: Equatable, Identifiable {
     var line: String {
         if open == "out" { return "Left home at " + RTime.clock(from) + ". It ends when you're back." }        // 0.96
         if open == "call" { return "Since " + RTime.clock(from) + ". It ends when you hang up." }
-        let by = from - block.start
+        if open == "game" { return "Since " + RTime.clock(from) + ". It ends when you stop playing." }
+        let by = from - (due ?? block.start)
         return "Started " + RTime.clock(from) + (by > Routine.onTime ? ", " + Routine.span(by) + " late" : "") + ", until " + RTime.clock(until)
     }
 }

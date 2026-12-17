@@ -40,9 +40,11 @@ final class RoutineKeep: NSObject, ObservableObject, CLLocationManagerDelegate {
                 if whole { full = Date() }
                 let news = whole ? await sync.look() : await sync.pull()
                 if Task.isCancelled { return }
+                await RoutinePlay.shared.look()
+                if Task.isCancelled { return }
                 RoutineStore.shared.tick()
                 if news || RoutineAlarms.shared.stale { await RoutineAlarms.shared.apply() }
-                guard sync.pcHere || RoutineCalls.shared.since != nil || RoutineStore.shared.callSoon() || Date().timeIntervalSince(me.since) < Self.patience else { break }
+                guard sync.pcHere || RoutineCalls.shared.since != nil || RoutineStore.shared.callSoon() || RoutinePlay.shared.on() || Date().timeIntervalSince(me.since) < Self.patience else { break }
                 try? await Task.sleep(nanoseconds: UInt64(RoutineAlarms.shared.nextLook() * 1_000_000_000))
             }
             if !Task.isCancelled { self?.rest() }

@@ -76,6 +76,7 @@ jobs:
           for s in offwhy offran offelse swipeday swipemid swipeend swipecall swipeout swipeoutsheet; do shoot $s $s 5 22; done
           for s in night nightbed nightin; do shoot $s $s 5 3; done
           shoot early early 5 8
+          for s in playing playsheet playlock played untaken latestart latesheet; do shoot $s $s; done
           for s in ticks tickday ticksheet; do shoot $s $s 5 16; done
           for s in up upplain lastbed slept quick quickday; do shoot $s $s 5 11; done
           xcrun simctl ui "$dev" appearance dark

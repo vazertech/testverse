@@ -190,9 +190,12 @@ final class RoutineStore: ObservableObject {
         saved.days[day] = d
     }
 
-    func answer(_ day: String, _ block: RBlock, _ choice: String, project: String = "", rating: Int? = nil,
+    func answer(_ day: String, _ asked: RBlock, _ choice: String, project: String = "", rating: Int? = nil,
                 items: [String] = [], note: String = "", at: String? = nil, reason: String = "", asleep: Int? = nil, filed: Bool = false) {
         let when = at ?? RTime.hhmm(Calendar.current.component(.hour, from: Date()) * 60 + Calendar.current.component(.minute, from: Date()))
+        let fresh = !filed && day == RTime.today() && Routine.starts(asked.kind, choice) && phase(day, asked) != .over && startedAt(day, asked) == nil
+        let pressed = dayData(day).started?[asked.id].flatMap { RTime.rel($0) >= asked.start - 60 ? $0 : nil }
+        let block = fresh ? retime(day, asked, at: pressed ?? when) : asked
         var a = RoutineAnswer(day: day, block: block.key, choice: choice, project: project, rating: rating, items: items, note: note, at: when)
         if !reason.isEmpty { a.reason = reason }
         a.asleep = asleep
@@ -294,8 +297,8 @@ final class RoutineStore: ObservableObject {
     func begun(_ day: String, _ b: RBlock) -> Bool { saved.days[day]?.begun?[b.id] == b.at }
 
     func start(_ day: String, id: String, at t: Date = Date()) {
-        guard let b = blocks(day).first(where: { $0.id == id }), answers(day)[b.key] == nil else { return }
-        let at = RTime.hhmm(rtMinutes(t))
+        guard let was = blocks(day).first(where: { $0.id == id }), answers(day)[was.key] == nil else { return }
+        let at = RTime.hhmm(rtMinutes(t)), b = begun(day, was) ? was : retime(day, was, at: at)
         switch b.kind {
         case "bed": toBed(day, b, at: at)
         case "gym": answer(day, b, "going", at: at)
@@ -315,6 +318,17 @@ final class RoutineStore: ObservableObject {
             write()
             finishOthers(day, b, at: at)
         }
+    }
+
+    private func retime(_ day: String, _ b: RBlock, at: String) -> RBlock {
+        guard day == RTime.today(), answers(day)[b.key] == nil,
+              !blocks(day).contains(where: { $0.key == b.key && $0.id != b.id }), let to = Routine.lateTo(b, at: RTime.rel(at)) else { return b }
+        var p = plan(day)
+        let there = RTime.clock(to)
+        guard p.delay(b.key, to: there, reason: "", note: "", now: at) else { return b }
+        take(p)
+        send("/api/routine/change", ["what": "delay", "day": day, "block": b.key, "at": there, "reason": "", "note": ""])
+        return blocks(day).first { $0.id == b.id } ?? b
     }
 
     private func countOnTime(_ day: String, _ b: RBlock, at: String) {
@@ -340,6 +354,7 @@ final class RoutineStore: ObservableObject {
             let mine = d.details?[b.key] ?? RoutineDetail()
             var o = RoutineOn(day: day, block: b, from: from, until: until, note: [b.project, mine.note].filter { !$0.isEmpty }.joined(separator: ", "))
             o.open = open
+            o.due = d.due(b)
             if b.kind == "meal" { o.note = a?.choice == "planned" ? food(day, b) : a?.note ?? "" }
             if !mine.instead.isEmpty {
                 o.instead = mine.instead
@@ -431,6 +446,7 @@ final class RoutineStore: ObservableObject {
         let day = RTime.today(now), cur = RTime.nowRel(now), ans = answers(day)
         let was = silent
         silent = true; defer { silent = was }
+        lapse(day, cur, now)
         for b in blocks(day) where dayData(day).finished?[b.id] == nil && !isOff(b, day) {
             guard ans[b.key] == nil || ans[b.key]?.choice == "going", let s = startedAt(day, b) else { continue }
             let until = Routine.until(b, from: RTime.rel(s))
@@ -438,6 +454,17 @@ final class RoutineStore: ObservableObject {
             if !openEnd(day, b, now).isEmpty { continue }
             if b.kind == "gym" && neverLeft(day) { unstart(day, b); continue }
             finish(day, b, at: RTime.clock(until))
+        }
+    }
+
+    private func lapse(_ day: String, _ cur: Int, _ now: Date) {
+        guard day != RTime.today(now) || RoutineCalls.shared.since == nil else { return }
+        let said = answers(day)
+        for b in blocks(day) where said[b.key] == nil && Routine.lapsed(b, cur: cur, rang: dayData(day).held?[b.key].map { RTime.rel($0) }) {
+            guard startedAt(day, b) == nil, !ticked(day, b), !isOff(b, day), waitsHome(day, b, now).map({ cur >= $0 }) ?? true,
+                  !(dayData(day).lapsed ?? []).contains(b.key) else { continue }
+            change(day) { $0.lapsed = ($0.lapsed ?? []) + [b.key] }
+            answer(day, b, Routine.cancelChoice(b.kind), note: "Not taken", at: b.endClock, filed: true)
         }
     }
 
@@ -514,7 +541,7 @@ final class RoutineStore: ObservableObject {
         let n = upcoming(), to = RTime.clock(o.until)
         let then = n.map { "then " + Self.low($0.title) }
         if !o.open.isEmpty {
-            return DayNow(tag: o.tag, title: o.title, icon: Routine.icon(o.block), line: o.open == "out" ? "Ends when you're back home" : "Ends when you hang up",
+            return DayNow(tag: o.tag, title: o.title, icon: Routine.icon(o.block), line: o.open == "out" ? "Ends when you're back home" : o.open == "game" ? "Ends when you stop playing" : "Ends when you hang up",
                           over: "", more: false, gym: o.block.kind == "gym", start: o.start,
                           end: o.start.addingTimeInterval(Double(Routine.longest) * 60), open: o.open)
         }
@@ -581,7 +608,7 @@ final class RoutineStore: ObservableObject {
     }
     func startedLine(_ day: String, _ b: RBlock) -> String? {
         guard let s = startedAt(day, b) else { return nil }
-        let by = RTime.rel(s) - b.start
+        let by = RTime.rel(s) - (dayData(day).due(b) ?? b.start)
         return "Started " + s + (by > Routine.onTime ? ", " + Routine.span(by) + " late" : "")
     }
 
@@ -611,6 +638,7 @@ final class RoutineStore: ObservableObject {
         let day = RTime.add(RTime.today(now), -1), key = "routine.settled"
         guard UserDefaults.standard.string(forKey: key) != day else { return }
         UserDefaults.standard.set(day, forKey: key)
+        quietly { lapse(day, 1440, now) }
         let ans = answers(day)
         for b in blocks(day) where b.of.isEmpty && (ans[b.key] == nil || ans[b.key]?.choice == "going") && startedAt(day, b) != nil && !isOff(b, day) {
             wrapUp(day, b, at: dayData(day).finished?[b.id] ?? b.endClock)
@@ -869,6 +897,7 @@ final class RoutineStore: ObservableObject {
     func tick() {
         RoutineCalls.shared.look()
         closeCall()
+        played()
         closeOver()
         let c = card()
         if c != told { told = c; TabState.shared.tellRoutine(c); live() }

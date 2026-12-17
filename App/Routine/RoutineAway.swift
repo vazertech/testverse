@@ -15,6 +15,7 @@ extension RoutineStore {
 
     func openEnd(_ day: String, _ b: RBlock, _ now: Date) -> String {
         if b.kind == "gym" { return isOut(day, now) ? "out" : "" }
+        if b.kind == "game" { return day == RTime.today(now) && answers(day)[b.key] == nil && RoutinePlay.shared.on(now) ? "game" : "" }
         guard b.kind == "call", day == RTime.today(now), let c = dayData(day).call, c.back == nil, RoutineCalls.shared.since != nil else { return "" }
         return "call"
     }

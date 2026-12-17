@@ -321,6 +321,34 @@ struct RoutinePlan {
 }
 
 extension Routine {
+    static let brief = 20
+    static let playGap = 10, playLeast = 10, playEarly = 60
+
+    static func lapsed(_ b: RBlock, cur: Int, rang: Int? = nil) -> Bool {
+        b.kind == "brk" && b.of.isEmpty && !RoutinePlan.travel.contains(b.id) && b.mins <= brief && cur >= max(b.start, rang ?? 0) + b.mins
+    }
+
+    static func lateTo(_ b: RBlock, at: Int) -> Int? {
+        guard ["bath", "meal", "work", "brk", "game", "gym", "call"].contains(b.kind), b.of.isEmpty, at - b.start > onTime else { return nil }
+        return at / 5 * 5
+    }
+
+    static func sitting(_ list: [(from: Int, to: Int)], for b: RBlock, begun: Int?) -> (from: Int, to: Int)? {
+        let real = list.filter { $0.to - $0.from >= playLeast }.sorted { $0.from < $1.from }
+        if let s = begun { return real.last { $0.to > s && $0.from < max(b.end, s + b.mins) } }
+        return real.first { $0.from >= b.start - playEarly }
+    }
+}
+
+extension RoutineDay {
+    func due(_ b: RBlock) -> Int? {
+        guard let d = (delays ?? []).last(where: { $0.block == b.id }), d.to == b.at, d.reason.isEmpty, d.note.isEmpty,
+              RTime.mins(d.at) != nil, RTime.rel(d.at) >= RTime.rel(d.to), d.from != d.to else { return nil }
+        return RTime.rel(d.from)
+    }
+}
+
+extension Routine {
     typealias Ring = (day: String, block: RBlock, at: Date, n: Int)
 
     static func deficit(kcal: Double, protein: Double) -> String {
