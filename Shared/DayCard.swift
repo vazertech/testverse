@@ -11,7 +11,9 @@ struct DayNow: Codable, Hashable {
     var gym: Bool
     var start: Date
     var end: Date
+    var open: String?
 
+    var on: String { open == "out" ? "Out" : open == "call" ? "On the call" : "On now" }
     var url: URL? {
         let p = tag.split(separator: "|")
         return p.count > 1 ? URL(string: "mooapp://routine/\(p[0])/\(p[1])") : URL(string: "mooapp://routine")
@@ -28,6 +30,8 @@ struct DayTime: View {
         Group {
             if over {
                 Text(timerInterval: LiveTimer.range(n.end, n.end.addingTimeInterval(7200)), countsDown: false)
+            } else if n.open != nil {
+                Text(timerInterval: LiveTimer.range(n.start, n.end), countsDown: false)
             } else {
                 Text(timerInterval: LiveTimer.range(n.start, n.end), countsDown: true)
             }
@@ -96,7 +100,7 @@ struct DayFace: View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Label { Text(over ? "Time's up" : "On now") } icon: { Image(systemName: n.icon) }
+                    Label { Text(over ? "Time's up" : n.on) } icon: { Image(systemName: n.icon) }
                         .font(.footnote.weight(.semibold)).foregroundStyle(over ? Color.orange : acc).lineLimit(1)
                     Text(n.title).font(.headline).lineLimit(1)
                     Text(over ? n.over : n.line).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
@@ -104,7 +108,7 @@ struct DayFace: View {
                 Spacer(minLength: 8)
                 DayTime(n: n, over: over, size: 36)
             }
-            DayLeftBar(n: n, over: over, acc: acc)
+            if n.open == nil { DayLeftBar(n: n, over: over, acc: acc) }
             DayButtons(n: n, over: over, acc: acc)
         }
         .padding(16)

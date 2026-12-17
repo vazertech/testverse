@@ -50,10 +50,10 @@ extension GymBook {
     }
 
     var thisWeek: [Day] {
-        let start = Self.monday(Date()), days = workoutDays
+        let start = Self.monday(Date().addingTimeInterval(-LifeDay.start)), days = workoutDays, now = LifeDay.key()
         return (0..<7).compactMap { i in
             guard let d = Self.cal.date(byAdding: .day, value: i, to: start) else { return nil }
-            return Day(day: d, on: days.contains(Self.dayF.string(from: d)), today: Self.cal.isDateInToday(d))
+            return Day(day: d, on: days.contains(Self.dayF.string(from: d)), today: Self.dayF.string(from: d) == now)
         }
     }
 
@@ -67,12 +67,12 @@ extension GymBook {
 
     static func planLine(_ list: [GymEx], minutes: Int) -> String {
         let sets = list.reduce(0) { $0 + $1.sets.count }
-        return "\(list.count) exercise\(list.count == 1 ? "" : "s") • \(sets) sets • \(minutes) min"
+        return "\(list.count) exercise\(list.count == 1 ? "" : "s") · \(sets) sets · \(minutes) min"
     }
 
     var streakWeeks: Int {
         let days = workoutDays, need = perWeek
-        var start = Self.monday(Date())
+        var start = Self.monday(Date().addingTimeInterval(-LifeDay.start))
         var n = count(from: start, days) >= need ? 1 : 0
         for _ in 0..<156 {
             guard let prev = Self.cal.date(byAdding: .day, value: -7, to: start) else { break }
@@ -159,17 +159,19 @@ extension GymBook {
     }
 
     func oneRepMax(_ lib: String) -> (max: Double, from: GymSet?)? {
-        var best: (max: Double, from: GymSet?)?
-        for s in saved.sessions {
-            for e in s.exercises where e.lib == lib {
-                for st in e.sets where st.done != nil && st.kg > 0 {
-                    let m = st.kg * (1 + Double(st.reps) / 30)
-                    if m > (best?.max ?? 0) { best = (max: m, from: st) }
-                }
-            }
+        let today = Self.dayNo()
+        var all = (loads.logs[lib] ?? []).filter { today - $0.day <= GymLoad.fresh }.flatMap(\.sets)
+        if all.isEmpty { all = loads.logs[lib]?.first?.sets ?? [] }
+        for e in live?.exercises ?? [] where e.lib == lib { all += Self.done(e) }
+        all = all.filter { $0.kg > 0 }
+        if !all.isEmpty {
+            let b = GymLoad.best(all)
+            return (max: GymLoad.e1(b.kg, b.reps), from: GymSet(kg: b.kg, reps: b.reps, done: b.at.map { Date(timeIntervalSince1970: $0) }))
         }
-        if best == nil, let l = saved.last[lib], l.kg > 0 { best = (max: l.kg * (1 + Double(l.reps) / 30), from: l) }
-        return best
+        if let l = saved.last[lib], l.kg > 0 { return (max: GymLoad.e1(l.kg, l.reps), from: l) }
+        let l = level(lib)
+        guard l > 0 else { return nil }
+        return (max: l, from: nil)
     }
 
     static func working(_ max: Double, reps: Int) -> Double {

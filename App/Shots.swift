@@ -61,7 +61,7 @@ struct ShotView: View {
                 return GymEx(lib: p.lib, name: l.title, part: p.part,
                              sets: (0..<p.sets).map { GymSet(kg: w[p.lib] ?? 0, reps: reps, done: start.addingTimeInterval(Double($0) * 180)) }, rest: p.rest)
             }
-            var x = GymSession(start: start, parts: ["legs", "chest", "back", "shoulders", "biceps", "triceps"], place: "Gym", minutes: d.minutes,
+            var x = GymSession(start: start, parts: ["legs", "chest", "back", "shoulders", "biceps", "triceps"], place: "Gym", minutes: 60,
                                intensity: "steady", exercises: list)
             x.day = d.id
             x.end = start.addingTimeInterval(3900)
@@ -82,14 +82,19 @@ struct ShotView: View {
             let mine = Shots.name == "gympickown", d = GymPlan.days[0], s = d.slots[mine ? 3 : 0]
             return AnyView(GymPickSheet(title: "Swap", part: s.part, muscle: GymLibrary.byID[s.lib]?.muscle,
                                         skip: mine ? [s.lib] : Set(d.slots.map(\.lib)).subtracting([s.lib]).union(["0127"]), like: mine ? s.lib : "0127",
-                                        slot: mine ? nil : s, note: mine ? nil : "Keeps 4 × 8–10 and its place, for today.") { _, _ in })
+                                        slot: mine ? nil : s, note: mine ? nil : "Keeps 3 × 8–10 and its place, for today.") { _, _ in })
         case "gymdone": return AnyView(GymDoneView(session: s.sessions[1]) {})
         default:
             var x = GymSession(start: Date().addingTimeInterval(-300), parts: ["legs"], place: "Gym", minutes: 60, intensity: "steady", exercises: next)
             x.day = book.nextDay.id
-            x.current = 1
+            x.current = Shots.name == "gymfirst" ? 0 : 1
             s.sessions.append(x)
             book.pretend(s)
+            if Shots.name == "gymlast" {
+                book.tick(1, 0)
+                book.setReps(1, 1, (next[1].lo ?? 8) - 2)
+                book.tick(1, 1)
+            }
             if Shots.name == "gymorder" { return AnyView(GymOrderSheet()) }
             return AnyView(GymWorkoutView { _ in })
         }
@@ -102,6 +107,9 @@ struct ShotView: View {
         func find(_ id: String) -> RBlock { store.blocks(day).first { $0.id == id } ?? store.blocks(day)[0] }
         store.setProject(day, find("f1"), "Project A", every: true)
         if let v = night(store, day, cur) { return v }
+        if ["seen", "edit", "swipe"].contains(where: { Shots.name.hasPrefix($0) }) || ["offwhy", "offran", "offelse"].contains(Shots.name) {
+            return full(store, day, cur)
+        }
         if let lunch = store.blocks(day).first(where: { $0.id == "lunch" }) {
             store.move(day, lunch, to: RTime.clock(max(0, cur - 2)), every: false, push: false)
         }
@@ -130,7 +138,6 @@ struct ShotView: View {
         case "cancel": return nav(RtCancel(day: day, block: lunch) {})
         case "event": return nav(RtEventForm(day: day, block: find("f1")) {})
         case "endday": return nav(RtEndDay(day: day, block: lunch) {})
-        case "time": return nav(RtTimeSheet(day: day, block: lunch) {})
         case "off": return nav(OffSheet(day: day))
         case "settings": return nav(RoutineSettingsView())
         case "week": return nav(RoutineWeek())
@@ -207,12 +214,95 @@ struct ShotView: View {
             if Shots.name == "insteadday" || Shots.name == "insteadon" { store.instead(day, find("f1"), RtOther(work: "Team time", project: "Website", typed: "client call")) }
             return Shots.name == "insteadday" ? AnyView(RoutinePage()) : AnyView(BlockSheet(day: day, block: find("f1"), full: true))
         case "done": return AnyView(BlockSheet(day: day, block: find("wake"), full: true))
-        case "dayoffend":
+        case "placegym": return nav(RtGymPlace())
             store.endDay(day, from: lunch, reason: "unwell", note: "", keep: true)
             return AnyView(RoutinePage().defaultScrollAnchor(.bottom))
         case "dayoff":
             store.endDay(day, from: lunch, reason: "unwell", note: "", keep: true)
             return AnyView(RoutinePage())
+        default: return AnyView(RoutinePage())
+        }
+    }
+
+    @MainActor private func full(_ store: RoutineStore, _ day: String, _ cur: Int) -> AnyView {
+        let n = Shots.name, last = RTime.add(day, -1), next = RTime.add(day, 1)
+        store.pretend(day, type: "gym")
+        func find(_ id: String, _ d: String? = nil) -> RBlock { store.blocks(d ?? day).first { $0.id == id } ?? store.blocks(d ?? day)[0] }
+        func nav<V: View>(_ v: V) -> AnyView { AnyView(NavigationStack { v }) }
+        func add(_ t: String, _ by: Int) -> String { RTime.clock(RTime.rel(t) + by) }
+        store.setProject(day, find("f1"), "Project A", every: true)
+        store.record(last, find("bed", last), "bed", from: nil, to: nil, at: "01:20")
+        store.record(day, find("wake"), "up", from: nil, to: nil, rating: 4, at: "09:40", asleep: 40)
+        let bath = find("bath"), f1 = find("f1"), lunch = find("lunch"), gym = find("gym")
+        store.record(day, bath, "done", from: add(bath.at, 5), to: add(bath.endClock, 5), items: Array(store.settings.morning.dropLast(2)))
+        store.record(day, find("breakfast"), "planned", from: find("breakfast").at, to: find("breakfast").endClock, at: find("breakfast").at)
+        store.record(day, f1, "done", from: add(f1.at, 22), to: add(f1.endClock, 10), project: "Project A", rating: 4, note: "Export bug fixed, tests still to write")
+        store.setParts(day, lunch, RtPlan.parts("1 katori rice, 1 katori rajma, 1 katori sabzi, 1 katori curd", meal: "lunch"), every: false)
+        store.record(day, lunch, "planned", from: add(lunch.at, 8), to: add(lunch.at, 34), at: add(lunch.at, 8))
+        for b in store.blocks(day) where b.start < cur && store.answers(day)[b.key] == nil && b.of.isEmpty && !["gym", "game", "call", "f2"].contains(b.id) {
+            store.record(day, b, Routine.choices[b.kind]?.first?.0 ?? "done", from: b.at, to: b.endClock, project: b.project, rating: b.rate.isEmpty ? nil : 4, at: b.at)
+        }
+        if store.blocks(day).contains(where: { $0.id == "f2" }) {
+            store.recordOther(day, find("f2"), RtOther(work: "Team time", project: "Website", typed: "client call about the launch"), from: find("f2").at, to: find("f2").endClock)
+        }
+        store.record(day, find("game"), "none", from: nil, to: nil, note: RtWhyNot.ran(day, find("game")), reason: "overran")
+        if gym.kind == "gym" {
+            store.record(day, gym, "done", from: add(gym.at, -5), to: add(gym.endClock, -20), rating: 5)
+            let start = RTime.moment(day, add(gym.at, 25)) ?? Date(), book = GymBook.shared
+            var x = GymSession(start: start, parts: ["legs"], place: "Gym", minutes: 50, intensity: "steady", exercises: book.planned(GymPlan.days[0]))
+            for i in x.exercises.indices { for j in x.exercises[i].sets.indices { x.exercises[i].sets[j].kg = Double(20 + i * 5); x.exercises[i].sets[j].done = start.addingTimeInterval(Double(i * 400 + j * 120)) } }
+            x.end = start.addingTimeInterval(2900)
+            var s = GymSaved()
+            s.sessions = [x]
+            book.pretend(s)
+        }
+        let call = find("call"), tomorrow = find("f1", next)
+        func see(_ id: String) -> AnyView { AnyView(BlockSheet(day: day, block: find(id), full: true)) }
+        func edit(_ b: RBlock, _ d: String? = nil, _ w: RtRecord.What? = nil) -> AnyView { nav(RtEdit(day: d ?? day, block: b, start: w) {}) }
+        switch n {
+        case "seenwork": return see("f1")
+        case "seenmeal": return see("lunch")
+        case "seensleep": return see("wake")
+        case "seenlist": return see("bath")
+        case "seengym": return see("gym")
+        case "seenother": return see("f2")
+        case "seenoff": return see("game")
+        case "seenplan": return AnyView(BlockSheet(day: next, block: tomorrow, full: true))
+        case "editwork": return edit(find("f1"))
+        case "editmeal": return edit(find("lunch"))
+        case "editsleep": return edit(find("wake"))
+        case "editbed": return edit(find("bed", last), last)
+        case "editlist": return edit(find("bath"))
+        case "editgym": return edit(find("gym"))
+        case "editother": return edit(find("f2"))
+        case "editoff": return edit(find("game"))
+        case "editplan": return edit(tomorrow, next)
+        case "editplanmeal": return edit(find("lunch", next), next)
+        case "editevent":
+            store.saveEvent(next, RoutineEvent(id: "ev-shot", name: "Doctor", at: "16:00", mins: 90, covers: ["f2"]))
+            return edit(find("ev-shot", next), next)
+        case "editown":
+            store.saveExtra(next, RoutineExtra(id: "ex-shot2", name: "Walk", at: "20:30", mins: 30, days: ["tue", "thu", "sat"]))
+            return nav(RtExtraEdit(day: next, extra: RoutineExtra(id: "ex-shot2", name: "Walk", at: "20:30", mins: 30, days: ["tue", "thu", "sat"]), fresh: false) {})
+        case "editon":
+            store.start(day, id: "call", at: RTime.moment(day, add(call.at, 4)) ?? Date())
+            return edit(find("call"))
+        case "offwhy": return nav(RtCancel(day: next, block: find("gym", next)) {})
+        case "offran": return nav(RtCancel(day: day, block: find("gym"), start: "overran") {})
+        case "offelse": return nav(RtCancel(day: day, block: call, start: "else", picked: RtOther(work: "Team time", project: "Website")) {})
+        case "swipecall":
+            RoutineCalls.shared.pretend(Date().addingTimeInterval(-1500))
+            store.start(day, id: "call", at: Date().addingTimeInterval(-1500))
+            store.setCall(day, RoutineAway(left: RTime.clock(cur - 25)))
+            return AnyView(RoutinePage())
+        case "swipeout", "swipeoutsheet":
+            if let a = store.answers(day)["gym"] { store.undo(a) }
+            store.move(day, find("gym"), to: RTime.clock(cur - 50), every: false, push: false)
+            store.start(day, id: "gym", at: Date().addingTimeInterval(-3100))
+            store.setAway(day, RoutineAway(left: RTime.clock(cur - 52), gym: true), started: RTime.clock(cur - 52))
+            return n == "swipeout" ? AnyView(RoutinePage()) : see("gym")
+        case "swipeend": return AnyView(RoutinePage().defaultScrollAnchor(.bottom))
+        case "swipemid": return AnyView(RoutinePage().defaultScrollAnchor(.center))
         default: return AnyView(RoutinePage())
         }
     }

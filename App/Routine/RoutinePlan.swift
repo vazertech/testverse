@@ -342,6 +342,14 @@ extension Routine {
         }
         return kept.sorted { $0.at < $1.at }
     }
+    static func held(_ list: [Ring], until hold: Date) -> [Ring] {
+        var kept = list.filter { $0.at >= hold }, seen = Set<String>(), n = 0
+        for r in list where r.at < hold && seen.insert(r.day + "|" + r.block.id).inserted {
+            kept.append((r.day, r.block, hold.addingTimeInterval(Double(n) * 300), 0))
+            n += 1
+        }
+        return kept.sorted { $0.at < $1.at }
+    }
     static func rank(_ r: Ring, _ now: Date) -> Int {
         let day = r.at < now.addingTimeInterval(24 * 3600)
         if r.n == 0 { return day ? 0 : 3 }

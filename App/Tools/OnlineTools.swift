@@ -1139,6 +1139,7 @@ struct FoodTool: View {
 
     static func mealNow() -> String {
         let h = Calendar.current.component(.hour, from: Date())
+        if h < 6 { return "snack" }
         if h < 11 { return "breakfast" }
         if h < 16 { return "lunch" }
         if h < 19 { return "snack" }
@@ -1316,7 +1317,7 @@ struct FoodTool: View {
         let meal = Self.mealNow()
         let data: [String: Any] = ["kcal": (kcal * f).rounded(), "protein": (pro * f * 10).rounded() / 10,
                                    "carbs": (carb * f * 10).rounded() / 10, "fat": (fat * f * 10).rounded() / 10, "meal": meal]
-        let entry: [String: Any] = ["kind": "meal", "text": name + ", " + Fmt.n(grams, 0) + " g", "data": data]
+        let entry: [String: Any] = ["kind": "meal", "text": name + ", " + Fmt.n(grams, 0) + " g", "data": data, "day": ToolDay.key()]
         note = "Logging…"
         Task {
             let got = await link.toolCall("/api/health/log", entry)

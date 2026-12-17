@@ -20,8 +20,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "0.95"
-        CFBundleVersion: "95"
+        CFBundleShortVersionString: "0.96"
+        CFBundleVersion: "96"
         CFBundleURLTypes:
           - CFBundleURLName: app.moo.phone.open
             CFBundleURLSchemes: [mooapp]
@@ -63,8 +63,8 @@ targets:
       path: Widget/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "0.95"
-        CFBundleVersion: "95"
+        CFBundleShortVersionString: "0.96"
+        CFBundleVersion: "96"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

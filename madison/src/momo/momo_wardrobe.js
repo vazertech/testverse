@@ -27,6 +27,14 @@ function layerLift(m, layer) {
   });
 }
 
+const WHOLE = new Set(["sdbelt", "sdpant", "mscheer", "oliheels"]);
+const PARTS = { mscheer: { Wear_cc06_0: "Wear_mscheer_1", Wear_cc06_1: "Wear_mscheer_0" } };
+
+export function dressed(W, items, hide = []) {
+  const M = W.items.cc06?.meshes || {}, has = nm => items.some(t => W.items[t] && !hide.includes(PARTS[t]?.[nm]) && ((W.items[t].replaces || []).includes(nm) || (M[nm]?.mh || []).includes(t)));
+  return has("Wear_cc06_0") && has("Wear_cc06_1");
+}
+
 export class MomoWardrobe {
   constructor({ root, wardrobe, base = "/av/", loader, scene, look = {} }) {
     Object.assign(this, { root, W: wardrobe, base, loader, scene, look });
@@ -53,6 +61,7 @@ export class MomoWardrobe {
   slots() { return this.W.slots; }
 
   worn(choice = this.choice) {
+    if (choice.items) return choice.items.filter(t => this.W.items[t]);
     const out = [];
     for (const s of this.W.slots) {
       const o = s.options.find(o => o.key === choice[s.key]);
@@ -85,6 +94,7 @@ export class MomoWardrobe {
       else o.layers.enable(COVER_LAYER);
       if (o.geometry.attributes._mh) coverMask(o.material);
       layerLift(o.material, e.layer);
+      if (WHOLE.has(tag)) o.material.alphaTest = 0;
     });
     g.scene.visible = false;
     this.root.add(g.scene);
@@ -92,10 +102,12 @@ export class MomoWardrobe {
   }
 
   async wear(choice = {}) {
-    this.choice = { ...this.choice, ...choice };
+    const c = { ...this.choice, ...choice }; if (!choice.items && this.W.slots.some(s => s.key in choice)) { delete c.items; delete c.hide; }
+    if (c.items && !dressed(this.W, c.items, c.hide)) throw new Error("not dressed");
+    this.choice = c; const hide = new Set(c.items && c.hide || []);
     const act = this.worn();
     await Promise.all(act.map(t => this.load(t)));
-    const I = this.W.items, gone = new Set(act.flatMap(t => I[t].replaces || []));
+    const I = this.W.items, lies = (t, nm) => !hide.has(PARTS[t]?.[nm]), gone = new Set(act.flatMap(t => (I[t].replaces || []).filter(nm => lies(t, nm))));
     const bit = t => { const i = (this.W.cover_bits || []).indexOf(t); return i < 0 ? 0 : 2 ** i; };
     let lift = 0;
     const pose = {};
@@ -103,11 +115,11 @@ export class MomoWardrobe {
       const on = act.includes(t);
       P.scene.visible = on;
       if (!on) continue;
-      if (/neck|curb|deco|twist/.test(t)) for (const o of Object.values(P.meshes).flat()) o.material.userData.lift.value = act.includes("mscheer") ? .016 : LIFT[6];
-      let mask = 0;
-      for (const u of act) if (I[u].layer > I[t].layer) mask |= bit(u);
+      if (/neck|curb|deco|twist/.test(t)) for (const o of Object.values(P.meshes).flat()) o.material.userData.lift.value = act.includes("mscheer") && !hide.has("Wear_mscheer_1") ? .016 : LIFT[6];
+      if (t === "mbshirt" && act.some(u => ["sdbody", "egdress", "olitop", "mscheer"].includes(u) && lies(u, "Wear_cc06_0"))) { for (const o of Object.values(P.meshes).flat()) o.material.userData.lift.value = .03; } else if (t === "mbshirt") for (const o of Object.values(P.meshes).flat()) o.material.userData.lift.value = LIFT[3];
       for (const [nm, list] of Object.entries(P.meshes)) for (const o of list) {
-        o.visible = !gone.has(nm);
+        let mask = 0; for (const u of act) if (I[u].layer > I[t].layer && lies(u, nm)) mask |= bit(u);
+        o.visible = !gone.has(nm) && !hide.has(nm);
         if (o.material.userData.cover) o.material.userData.cover.value = mask;
         for (const [k, i] of Object.entries(o.morphTargetDictionary || {}))
           if (k.startsWith("over:")) o.morphTargetInfluences[i] = act.includes(k.slice(5)) ? 1 : 0;
@@ -131,6 +143,13 @@ export class MomoWardrobe {
       m.needsUpdate = true;
     }
     return act;
+  }
+
+  barefoot() {
+    const now = Object.keys(this.rest).map(n => [this.bones[n], this.bones[n].quaternion.clone(), this.rest[n]]), y = this.root.position.y;
+    for (const [b, , q] of now) b.quaternion.copy(q);
+    this.root.position.y = this.y0; this.root.updateMatrixWorld(true);
+    return () => { for (const [b, q] of now) b.quaternion.copy(q); this.root.position.y = y; this.root.updateMatrixWorld(true); };
   }
 
   drop(tag) {

@@ -324,7 +324,7 @@ extension MooEntry {
     private var dietFace: RingFace {
         let c = Calm.colors(for: accent)
         var f = RingFace(kind: .diet, title: "Diet", icon: "fork.knife", opens: "health")
-        guard let d = board.diet, d.day == Board.dayF.string(from: date) else {
+        guard let d = board.diet, d.day == LifeDay.key(date) else {
             f.note = board.isEmpty ? "Open the app once" : "Nothing from today yet"
             f.short = "Nothing yet"
             return f
@@ -675,7 +675,7 @@ struct StatsView: View {
 
     private var food: some View {
         let f = entry.face(.diet)
-        let d = b.diet.flatMap { $0.day == Board.dayF.string(from: entry.date) ? $0 : nil }
+        let d = b.diet.flatMap { $0.day == LifeDay.key(entry.date) ? $0 : nil }
         let kcal = max(0, d?.kcal ?? 0)
         func bar(_ k: RingFace.Key, _ grams: Double?, _ perGram: Double, goal: Double?) -> some View {
             let g = max(0, grams ?? 0)

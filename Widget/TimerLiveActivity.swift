@@ -414,7 +414,7 @@ enum DayIsland {
             }
             DynamicIslandExpandedRegion(.bottom) {
                 VStack(spacing: 10) {
-                    DayLeftBar(n: n, over: over, acc: p.acc)
+                    if n.open == nil { DayLeftBar(n: n, over: over, acc: p.acc) }
                     DayButtons(n: n, over: over, acc: p.acc)
                 }
                 .padding(.horizontal, 4)
@@ -427,7 +427,7 @@ enum DayIsland {
                 DayTime(n: n, over: false, size: 15)
             }
         } minimal: {
-            if over { Image(systemName: n.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(tone) } else {
+            if over || n.open != nil { Image(systemName: n.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(tone) } else {
                 ProgressView(timerInterval: LiveTimer.range(n.start, n.end), countsDown: true) { EmptyView() } currentValueLabel: { EmptyView() }
                     .progressViewStyle(.circular).tint(tone)
             }

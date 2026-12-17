@@ -212,6 +212,7 @@ struct GymHowSheet: View {
 struct GymSetDeck: View {
     let sets: [GymSet]
     var locked = false
+    var lib = ""
     var foot = ""
     var pos: Binding<Int?>? = nil
     var onKg: ((Int) -> Void)?
@@ -253,7 +254,7 @@ struct GymSetDeck: View {
                         .frame(width: k == on ? 16 : 6, height: 6)
                 }
                 if !foot.isEmpty {
-                    Text(foot).font(.system(size: 13)).foregroundStyle(GymLook.dim).lineLimit(2)
+                    Text(foot).font(.system(size: 13)).foregroundStyle(GymLook.dim).lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.leading, 6)
                 }
@@ -274,7 +275,8 @@ struct GymSetDeck: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text("Set \(k + 1)").font(.system(size: 14.5, weight: .semibold)).foregroundStyle(Color.white)
-                Text("of \(sets.count)").font(.system(size: 14.5)).foregroundStyle(GymLook.dim)
+                Text("of \(sets.count)" + (GymText.side(st.kg, lib).map { " · " + $0 } ?? "")).font(.system(size: 14.5))
+                    .foregroundStyle(GymLook.dim).lineLimit(1)
                 Spacer(minLength: 4)
                 Text(done ? "Done" : isNow ? "Now" : locked ? "Your plan" : "Up next")
                     .font(.system(size: 12.5, weight: .semibold))
@@ -526,7 +528,7 @@ struct GymWorkoutView: View {
         .sheet(item: $typing) { t in
             if let s = book.live, s.exercises.indices.contains(t.ex), s.exercises[t.ex].sets.indices.contains(t.set) {
                 let st = s.exercises[t.ex].sets[t.set]
-                GymNumberSheet(title: t.kg ? "Weight" : "Reps", unit: t.kg ? "kg" : "reps", value: t.kg ? st.kg : Double(st.reps),
+                GymNumberSheet(title: t.kg ? (GymText.side(20, s.exercises[t.ex].lib) == nil ? "Weight" : "Weight with the bar") : "Reps", unit: t.kg ? "kg" : "reps", value: t.kg ? st.kg : Double(st.reps),
                                step: t.kg ? 2.5 : 1, decimals: t.kg) { v in
                     if t.kg { book.setKg(t.ex, t.set, v) } else { book.setReps(t.ex, t.set, Int(v.rounded())) }
                 }
@@ -604,7 +606,7 @@ struct GymWorkoutView: View {
             GeometryReader { g in
                 VStack(spacing: 0) {
                     stage(s, i, ex, width: g.size.width)
-                    GymSetDeck(sets: ex.sets, foot: foot(ex), pos: $deckAt,
+                    GymSetDeck(sets: ex.sets, lib: ex.lib, foot: foot(s, i, ex), pos: $deckAt,
                                onKg: { typing = GymTyping(ex: i, set: $0, kg: true) },
                                onReps: { typing = GymTyping(ex: i, set: $0, kg: false) },
                                onTick: { book.tick(i, $0) },
@@ -801,12 +803,18 @@ struct GymWorkoutView: View {
         return "\(ex.doneSets) of \(ex.sets.count) sets done · \(ex.rest) s rest"
     }
 
-    private func foot(_ ex: GymEx) -> String {
-        if ex.doneSets == 0, let up = ex.up { return "Up \(GymText.kg(up)) kg: you reached every rep last time." }
-        guard ex.doneSets == 0, let first = ex.sets.first?.kg, first > 0 else { return "" }
-        let climb = "Change set 1 and each set after it adds \(GymText.kg(GymBook.step(first))) kg."
-        guard book.last(ex.lib) == nil, let body = BodyStore.shared.current else { return climb }
-        return "From your \(GymText.kg(body)) kg body weight. " + climb
+    private func foot(_ s: GymSession, _ i: Int, _ ex: GymEx) -> String {
+        let at = deckAt ?? (ex.sets.firstIndex { $0.done == nil } ?? 0)
+        guard !ex.finished, ex.sets.indices.contains(at), ex.sets[at].done == nil else { return "" }
+        let top = ex.sets.map(\.kg).max() ?? 0
+        if ex.doneSets == 0 && at == 0 {
+            let warm = s.doneSets == 0 ? GymLoad.warm(top, GymBook.gear(ex.lib)) : []
+            let light = warm.isEmpty ? "" : "Warm up with " + warm.map { GymLoad.said($0.kg, $0.reps) }.joined(separator: ", then ") + ". "
+            return light + (ex.why ?? (top > 0 ? "Change set 1 and the sets after it climb from there." : ""))
+        }
+        let tip = ex.doneSets > 0 ? ex.tip ?? "" : ""
+        guard at == ex.sets.count - 1, top > 0, ex.lo != nil else { return tip }
+        return tip.isEmpty ? GymLoad.last : tip + " " + GymLoad.last
     }
 
     private func close() {
@@ -986,7 +994,7 @@ struct GymLearnView: View {
     }
 
     private func page(_ l: GymLift, _ it: GymLearnItem) -> some View {
-        let last = book.last(l.id)
+        let a: GymEx = it.goal ?? book.exercise(l, part: it.part, pace: pace)
         return VStack(spacing: 0) {
             GymWindowTop(icon: "chevron.left", label: "Back", title: "\(learn.title) · \(i + 1) / \(items.count)", back: { dismiss() }) {
                 Text(learn.note)
@@ -997,20 +1005,15 @@ struct GymLearnView: View {
                 }
                 Button { howTo = l } label: { Label("How to", systemImage: "book") }
                 Button {
-                    weighing = GymWeighing(lib: l.id, name: l.title, reps: last?.reps ?? pace.reps, ex: nil)
+                    weighing = GymWeighing(lib: l.id, name: l.title, reps: a.hi ?? pace.reps, ex: nil)
                 } label: { Label("How to pick your working weight", systemImage: "plusminus") }
                 Button { details = l } label: { Label("More details", systemImage: "info.circle") }
                 Button { swapping = true } label: { Label("Alternative", systemImage: "arrow.triangle.swap") }
                 Divider()
                 Button { dismiss() } label: { Label("Close", systemImage: "xmark") }
             }
-            let weighs = BodyStore.shared.current
-            let kg: Double = last?.kg ?? GymBook.startKg(l, reps: pace.reps, body: weighs)
-            let plan = it.goal?.sets ?? Array(repeating: GymSet(kg: kg, reps: last?.reps ?? pace.reps, done: nil), count: pace.sets)
-            let goal: String = it.goal.flatMap { g in
-                g.lo.map { "\(g.sets.count) sets × \(GymPlan.range($0, g.hi ?? $0)) reps · \(g.rest) s rest" }
-            } ?? "\(pace.sets) sets × \(last?.reps ?? pace.reps) reps · \(pace.rest) s rest"
-            let note: String = lastTime(l.id) ?? newNote(kg: kg, body: last == nil ? weighs : nil)
+            let goal: String = "\(a.sets.count) sets × \(GymPlan.range(a.lo ?? pace.lo, a.hi ?? pace.reps)) reps · \(a.rest) s rest"
+            let note: String = a.why ?? lastTime(l.id) ?? "New to you: no sets of it yet."
             GymStage {
                 ExercisePicture(lib: l.id, ink: Color.white.opacity(0.92), paper: GymLook.dark, fill: true)
             } over: {
@@ -1020,7 +1023,7 @@ struct GymLearnView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
             } panel: {
-                GymSetDeck(sets: plan, locked: true, foot: note)
+                GymSetDeck(sets: a.sets, locked: true, lib: l.id, foot: note)
                     .id(l.id)
                     .padding(.top, 2)
             } side: { d in
@@ -1085,11 +1088,6 @@ struct GymLearnView: View {
             try? await Task.sleep(nanoseconds: 450_000_000)
             MooLink.shared.tab = tab
         }
-    }
-
-    private func newNote(kg: Double, body: Double?) -> String {
-        guard kg > 0, let body else { return "New to you: no sets of it yet." }
-        return "New to you: the weight is from your \(GymText.kg(body)) kg body weight."
     }
 
     private func lastTime(_ lib: String) -> String? {
@@ -1165,7 +1163,7 @@ struct GymWeightSheet: View {
                 fold("how", "scalemass", "How it's worked out",
                      "Your best set gives your one-rep max: kilos × (1 + reps ÷ 30). The working weight is what that max lets you lift for the reps you pick, to the nearest 2.5 kg. The warm-up is half your max, for one easy set first.")
                 fold("tips", "lightbulb", "Progressive overload tips",
-                     "When every set reaches its reps with good form, add 2.5 kg next time (1 to 2 kg on small lifts). If the last set falls two or more reps short, keep the weight. Change one thing at a time: weight, reps or rest.")
+                     "The next weight comes from your best set: reach the top reps on it with good form and it goes up by itself, else you get a rep more to reach. A set two or more reps short makes the ones after it lighter. The last set counts most: as many good reps as you can, then set the number you did.")
                 if let ex = w.ex, let orm {
                     Button {
                         book.fill(ex, kg: GymBook.working(orm.max, reps: reps), reps: reps)
@@ -1200,7 +1198,7 @@ struct GymWeightSheet: View {
 
     private func fromLine(_ m: Double, _ s: GymSet?) -> String {
         let max = String(format: "%.1f", m)
-        guard let s, s.kg > 0 else { return "One-rep max ≈ \(max) kg" }
+        guard let s, s.kg > 0 else { return "No sets of it yet: worked out from your other lifts. One-rep max ≈ \(max) kg" }
         let when: String = s.done.map { d -> String in
             let w = GymBook.when(d)
             return w == "Today" || w == "Yesterday" ? " " + w.lowercased() : " on " + w

@@ -39,6 +39,7 @@ struct GymSet: Codable, Hashable {
     var kg: Double
     var reps: Int
     var done: Date?
+    var aim: Int?
 }
 
 struct GymEx: Codable, Identifiable, Hashable {
@@ -53,6 +54,8 @@ struct GymEx: Codable, Identifiable, Hashable {
     var hi: Int?
     var slot: String?
     var up: Double?
+    var why: String?
+    var tip: String?
 
     var doneSets: Int { sets.filter { $0.done != nil }.count }
     var finished: Bool { skipped || (!sets.isEmpty && doneSets == sets.count) }
@@ -106,6 +109,7 @@ struct GymSaved: Codable {
     var pace: String?
     var byPart: Bool?
     var swaps: [String: String]?
+    var older: [GymSession]?
 }
 
 struct GymPace: Identifiable, Hashable {
@@ -124,13 +128,15 @@ struct GymPace: Identifiable, Hashable {
     ]
 
     static func of(_ id: String) -> GymPace { all.first { $0.id == id } ?? all[1] }
+
+    var lo: Int { reps > 6 ? reps - 2 : max(1, reps - 1) }
 }
 
 @MainActor
 final class GymBook: ObservableObject {
     static let shared = GymBook()
 
-    @Published private(set) var saved: GymSaved
+    @Published private(set) var saved: GymSaved { didSet { kept = nil } }
     @Published private(set) var syncing = false
 
     private static let file: URL = {
@@ -155,10 +161,17 @@ final class GymBook: ObservableObject {
     }
 
     #if targetEnvironment(simulator)
-    func pretend(_ s: GymSaved) { saved = s }
+    func pretend(_ s: GymSaved) {
+        saved = s
+        pretending = true
+    }
+    private var pretending = false
+    #else
+    private let pretending = false
     #endif
 
     private func save() {
+        guard !pretending else { return }
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .secondsSince1970
         if let d = try? enc.encode(saved) { try? d.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
@@ -265,7 +278,7 @@ final class GymBook: ObservableObject {
     }
 
     var workoutDays: Set<String> {
-        var out = Set(saved.sessions.filter { $0.end != nil && $0.doneSets > 0 }.map { Self.dayF.string(from: $0.start) })
+        var out = Set(saved.sessions.filter { $0.end != nil && $0.doneSets > 0 }.map { LifeDay.key($0.start) })
         for (day, groups) in GymStart.days() where !groups.isEmpty { out.insert(day) }
         return out
     }
@@ -274,9 +287,55 @@ final class GymBook: ObservableObject {
 
     var live: GymSession? { saved.sessions.last { $0.end == nil } }
 
-    var doneToday: Bool { finished.contains { Calendar.current.isDateInToday($0.start) } }
+    var doneToday: Bool { finished.contains { LifeDay.isToday($0.start) } }
 
-    func last(_ lib: String) -> GymSet? { saved.last[lib] }
+    private var kept: (book: GymLoad.Book, last: [String: GymSet])?
+
+    private var log: (book: GymLoad.Book, last: [String: GymSet]) {
+        if let kept { return kept }
+        var rows: [(day: Int, lib: String, sets: [GymLoad.S])] = []
+        var last: [String: GymSet] = [:]
+        let all = (finished + (saved.older ?? [])).sorted { $0.start > $1.start }
+        for s in all {
+            let day = Self.dayNo(s.start)
+            for e in s.exercises where e.doneSets > 0 {
+                let sets = Self.done(e)
+                rows.append((day: day, lib: e.lib, sets: sets))
+                if last[e.lib] == nil {
+                    let top = GymLoad.best(sets)
+                    last[e.lib] = GymSet(kg: top.kg, reps: top.reps)
+                }
+            }
+        }
+        let got = (book: GymLoad.clean(rows) { Self.gear($0) }, last: last)
+        kept = got
+        return got
+    }
+
+    var loads: GymLoad.Book { log.book }
+
+    static func done(_ e: GymEx) -> [GymLoad.S] {
+        e.sets.filter { $0.done != nil }.map { GymLoad.S(kg: $0.kg, reps: $0.reps, at: $0.done?.timeIntervalSince1970) }
+    }
+
+    static func gear(_ lib: String) -> String { GymLibrary.byID[lib]?.equip ?? "" }
+
+    static func dayNo(_ d: Date = Date()) -> Int {
+        let x = d.addingTimeInterval(-LifeDay.start)
+        return Int(((x.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: x))) / 86_400).rounded(.down))
+    }
+
+    func aim(_ lib: String, sets: Int, lo: Int, hi: Int) -> GymLoad.Aim {
+        GymLoad.aim(lib, sets: sets, lo: lo, hi: hi, book: loads, equip: Self.gear(lib), today: Self.dayNo(),
+                    body: BodyStore.shared.current) { GymLibrary.byID[$0]?.title ?? "other lifts" }
+    }
+
+    func level(_ lib: String) -> Double {
+        let mine = loads.logs[lib]?.prefix(3).map { GymLoad.level($0.sets) }.max() ?? 0
+        return mine > 0 ? mine : GymLoad.guess(lib, loads.logs, today: Self.dayNo(), body: BodyStore.shared.current).level
+    }
+
+    func last(_ lib: String) -> GymSet? { log.last[lib] ?? saved.last[lib] }
 
     func best(_ lib: String) -> Double? { saved.best[lib] }
 
@@ -306,94 +365,22 @@ final class GymBook: ObservableObject {
     }
 
     func exercise(_ l: GymLift, part: String, pace: GymPace) -> GymEx {
-        let was = saved.last[l.id]
-        let kg = was?.kg ?? Self.startKg(l, reps: pace.reps, body: BodyStore.shared.current)
-        let one = GymSet(kg: kg, reps: was?.reps ?? pace.reps, done: nil)
-        return GymEx(lib: l.id, name: l.title, part: part, sets: Array(repeating: one, count: pace.sets), rest: pace.rest)
-    }
-
-    static func startKg(_ l: GymLift, reps: Int, body: Double?) -> Double {
-        guard let body, body > 0 else { return 0 }
-        let share = startShare(l)
-        guard share > 0 else { return 0 }
-        let forReps = 1 + Double(12 - min(20, max(1, reps))) * 0.025
-        let kg = (body * share * forReps / 2.5).rounded() * 2.5
-        return max(l.equip == "barbell" ? 10 : 2.5, kg)
-    }
-
-    private static func startShare(_ l: GymLift) -> Double {
-        let big = l.kind == "compound"
-        switch l.equip ?? "" {
-        case "barbell":
-            if big {
-                switch l.muscle {
-                case "quads", "glutes": return 0.5
-                case "hamstrings", "lower_back": return 0.55
-                case "chest": return 0.4
-                case "lats", "traps": return 0.35
-                case "shoulders": return 0.25
-                default: return 0.3
-                }
-            }
-            switch l.muscle {
-            case "calves", "traps": return 0.45
-            case "quads", "hamstrings", "glutes", "lower_back": return 0.3
-            case "chest", "biceps": return 0.2
-            case "abs", "obliques": return 0
-            default: return 0.15
-            }
-        case "dumbbell":
-            if big {
-                switch l.muscle {
-                case "chest", "lats", "traps", "hamstrings", "lower_back", "glutes": return 0.15
-                default: return 0.1
-                }
-            }
-            switch l.muscle {
-            case "traps": return 0.2
-            case "calves": return 0.15
-            case "biceps": return 0.08
-            case "chest": return 0.07
-            case "triceps": return 0.06
-            case "shoulders", "abs", "obliques": return 0.05
-            default: return 0.08
-            }
-        case "cable":
-            switch l.muscle {
-            case "lats": return big ? 0.45 : 0.25
-            case "traps": return 0.35
-            case "chest": return big ? 0.3 : 0.12
-            case "abs", "obliques": return 0.25
-            case "biceps", "triceps": return 0.15
-            case "shoulders": return 0.08
-            default: return big ? 0.3 : 0.15
-            }
-        case "machine":
-            switch l.muscle {
-            case "quads": return big ? 1.0 : 0.3
-            case "glutes": return big ? 0.8 : 0.3
-            case "calves": return 0.6
-            case "lats", "traps": return 0.4
-            case "chest": return 0.35
-            case "hamstrings", "shoulders": return 0.25
-            case "triceps", "abs", "obliques": return 0.2
-            case "biceps": return 0.15
-            default: return 0.25
-            }
-        case "weight": return 0.1
-        default: return 0
+        var e = planned(l, part: part, sets: pace.sets, lo: pace.lo, hi: pace.reps, rest: pace.rest, slot: nil)
+        if last(l.id) == nil && e.sets.allSatisfy({ $0.kg == 0 }) {
+            e.sets = e.sets.map { _ in GymSet(kg: 0, reps: pace.reps, aim: pace.reps) }
         }
+        return e
     }
 
     func seed(_ ex: Int) {
         guard let s = live, s.exercises.indices.contains(ex) else { return }
-        let e = s.exercises[ex]
-        guard e.doneSets == 0, saved.last[e.lib] == nil, e.sets.allSatisfy({ $0.kg == 0 }),
-              let l = GymLibrary.byID[e.lib] else { return }
-        let kg = Self.startKg(l, reps: e.sets.first?.reps ?? 12, body: BodyStore.shared.current)
-        guard kg > 0 else { return }
+        let e = s.exercises[ex], hi = e.hi ?? e.sets.first?.reps ?? 12
+        guard e.doneSets == 0, last(e.lib) == nil, e.sets.allSatisfy({ $0.kg == 0 }) else { return }
+        let a = aim(e.lib, sets: e.sets.count, lo: e.lo ?? max(1, hi - 2), hi: hi)
+        guard a.sets.count == e.sets.count, a.sets.contains(where: { $0.kg > 0 }) else { return }
         editLive { s in
-            for k in s.exercises[ex].sets.indices { s.exercises[ex].sets[k].kg = kg }
+            s.exercises[ex].sets = a.sets.map { GymSet(kg: $0.kg, reps: $0.reps, aim: $0.reps) }
+            s.exercises[ex].why = a.why
         }
     }
 
@@ -415,18 +402,42 @@ final class GymBook: ObservableObject {
     func go(to ex: Int) { editLive { s in s.current = max(0, min(ex, s.exercises.count - 1)) } }
 
     func setKg(_ ex: Int, _ set: Int, _ kg: Double) {
+        guard let s = live, s.exercises.indices.contains(ex), s.exercises[ex].sets.indices.contains(set) else { return }
+        let lib = s.exercises[ex].lib, now = max(0, (kg * 4).rounded() / 4)
+        let today = Self.done(s.exercises[ex])
+        let top = max(level(lib), today.isEmpty ? 0 : GymLoad.level(today))
         editLive { s in
-            guard s.exercises.indices.contains(ex), s.exercises[ex].sets.indices.contains(set) else { return }
-            let now = max(0, (kg * 4).rounded() / 4)
-            let step = Self.step(now)
-            s.exercises[ex].sets[set].kg = now
-            for k in s.exercises[ex].sets.indices where k > set && s.exercises[ex].sets[k].done == nil {
-                s.exercises[ex].sets[k].kg = now + Double(k - set) * step
+            var e = s.exercises[ex]
+            e.sets[set].kg = now
+            if e.sets[set].done != nil {
+                Self.follow(&e, set)
+            } else {
+                let rest = e.sets.indices.filter { $0 > set && e.sets[$0].done == nil }
+                let kgs = GymLoad.climb(now, rest.count, reps: e.sets[set].reps, Self.gear(lib), top: top)
+                for (k, w) in zip(rest, kgs) { e.sets[k].kg = w }
             }
+            s.exercises[ex] = e
         }
     }
 
-    static func step(_ kg: Double) -> Double { kg <= 0 ? 0 : kg < 10 ? 1 : 2.5 }
+    private static func follow(_ e: inout GymEx, _ set: Int) {
+        let d = e.sets[set]
+        e.tip = nil
+        guard d.done != nil, d.kg > 0, let meant = d.aim, !GymLoad.help.contains(e.lib) else { return }
+        let to = e.sets.indices.filter { $0 > set && e.sets[$0].done == nil }
+        guard let first = to.first else { return }
+        let left = to.map { GymLoad.S(kg: e.sets[$0].kg, reps: e.sets[$0].aim ?? e.sets[$0].reps) }
+        let new = GymLoad.after(GymLoad.S(kg: d.kg, reps: d.reps), meant: meant, left, lo: e.lo ?? meant, gear(e.lib))
+        guard new != left else { return }
+        if new[0].kg != e.sets[first].kg {
+            e.tip = "\(GymLoad.said(d.kg, d.reps)) \(new[0].kg < e.sets[first].kg ? "fell short" : "went well"): \(GymLoad.num(new[0].kg)) kg now."
+        }
+        for (k, n) in zip(to, new) {
+            e.sets[k].kg = n.kg
+            e.sets[k].reps = n.reps
+            e.sets[k].aim = n.reps
+        }
+    }
 
     func move(from: IndexSet, to: Int) {
         editLive { s in
@@ -452,6 +463,7 @@ final class GymBook: ObservableObject {
     private var shown: Data?
 
     func putLive(start: Bool = false) {
+        guard !pretending else { return }
         let d = UserDefaults.standard
         guard let s = live, let now = Self.now(s), let raw = try? JSONEncoder().encode(now) else {
             guard d.bool(forKey: "gym.live.on") else { return }
@@ -503,6 +515,12 @@ final class GymBook: ObservableObject {
             let was = s.exercises[ex].sets[set].reps
             let now = max(1, min(100, reps))
             s.exercises[ex].sets[set].reps = now
+            if s.exercises[ex].sets[set].done != nil && s.exercises[ex].sets[set].aim != nil {
+                var e = s.exercises[ex]
+                Self.follow(&e, set)
+                s.exercises[ex] = e
+                return
+            }
             for k in s.exercises[ex].sets.indices where k > set {
                 if s.exercises[ex].sets[k].done == nil && s.exercises[ex].sets[k].reps == was { s.exercises[ex].sets[k].reps = now }
             }
@@ -516,8 +534,10 @@ final class GymBook: ObservableObject {
             var e = s.exercises[ex]
             if e.sets[set].done != nil {
                 e.sets[set].done = nil
+                e.tip = nil
             } else {
                 e.sets[set].done = Date()
+                Self.follow(&e, set)
                 rest = e.doneSets < e.sets.count ? e.rest : 0
             }
             e.skipped = false
@@ -526,9 +546,8 @@ final class GymBook: ObservableObject {
         guard let s = live, s.exercises.indices.contains(ex) else { return }
         let e = s.exercises[ex]
         if e.sets.indices.contains(set), e.sets[set].done != nil {
-            if let first = e.sets.first(where: { $0.done != nil }) {
-                change { $0.last[e.lib] = GymSet(kg: first.kg, reps: first.reps, done: nil) }
-            }
+            let top = GymLoad.best(Self.done(e))
+            change { $0.last[e.lib] = GymSet(kg: top.kg, reps: top.reps) }
             Haptic.bump()
             if rest > 0 && GymRest.auto { GymRest.start(Double(rest)) } else { GymRest.stop() }
         }
@@ -538,7 +557,7 @@ final class GymBook: ObservableObject {
         editLive { s in
             guard s.exercises.indices.contains(ex) else { return }
             let l = s.exercises[ex].sets.last ?? GymSet(kg: 0, reps: 10, done: nil)
-            s.exercises[ex].sets.append(GymSet(kg: l.kg, reps: l.reps, done: nil))
+            s.exercises[ex].sets.append(GymSet(kg: l.kg, reps: l.reps, aim: l.aim))
         }
     }
 
@@ -555,8 +574,13 @@ final class GymBook: ObservableObject {
             guard s.exercises.indices.contains(ex) else { return }
             for k in s.exercises[ex].sets.indices where s.exercises[ex].sets[k].done == nil {
                 s.exercises[ex].sets[k].kg = max(0, (kg * 4).rounded() / 4)
-                if let reps { s.exercises[ex].sets[k].reps = max(1, min(100, reps)) }
+                if let reps {
+                    s.exercises[ex].sets[k].reps = max(1, min(100, reps))
+                    s.exercises[ex].sets[k].aim = max(1, min(100, reps))
+                }
             }
+            s.exercises[ex].why = nil
+            s.exercises[ex].tip = nil
         }
         Haptic.tap()
     }
@@ -587,9 +611,7 @@ final class GymBook: ObservableObject {
     func swap(_ ex: Int, to l: GymLift) {
         editLive { s in
             guard s.exercises.indices.contains(ex), s.exercises[ex].doneSets == 0 else { return }
-            let pace = GymPace.of(s.intensity)
-            var n = other(s.exercises[ex], l, pace: pace)
-            if n.lo == nil { n.sets = Array(repeating: n.sets.first ?? GymSet(kg: 0, reps: pace.reps), count: s.exercises[ex].sets.count) }
+            var n = other(s.exercises[ex], l, pace: GymPace.of(s.intensity))
             n.id = s.exercises[ex].id
             s.exercises[ex] = n
         }
@@ -653,10 +675,49 @@ final class GymBook: ObservableObject {
         guard !syncing, link.paired, link.on else { return }
         syncing = true
         defer { syncing = false }
+        var there = true
         for id in saved.sessions.filter({ $0.end != nil && !$0.sync.done }).map(\.id) {
-            guard await send(id) else { break }
+            guard await send(id) else {
+                there = false
+                break
+            }
         }
+        if there { await takeIn() }
         NotificationCenter.default.post(name: .mooGym, object: nil)
+    }
+
+    private var taken = Date.distantPast
+
+    private func takeIn() async {
+        guard Date().timeIntervalSince(taken) > 3600, let got = await MooLink.shared.getJSON("/api/gym/history"),
+              let rows = got["sessions"] as? [[String: Any]] else { return }
+        taken = Date()
+        let mine = Set(saved.sessions.compactMap { $0.sync.plan })
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        var old: [GymSession] = []
+        for r in rows {
+            guard let plan = r["plan_id"] as? Int, !mine.contains(plan), let day = r["day"] as? String,
+                  let noon = f.date(from: day + " 12:00:00"), let sets = r["sets"] as? [[String: Any]] else { continue }
+            var list: [GymEx] = []
+            for x in sets {
+                guard let lib = x["lib"] as? String, !lib.isEmpty, let reps = x["reps"] as? Int else { continue }
+                let at = (x["at"] as? String).flatMap { f.date(from: $0) } ?? noon
+                let one = GymSet(kg: (x["kg"] as? NSNumber)?.doubleValue ?? 0, reps: reps, done: at)
+                if let i = list.firstIndex(where: { $0.lib == lib }) {
+                    list[i].sets.append(one)
+                } else {
+                    list.append(GymEx(id: lib, lib: lib, name: x["name"] as? String ?? "", part: "", sets: [one], rest: 0))
+                }
+            }
+            guard !list.isEmpty else { continue }
+            var s = GymSession(id: "moo\(plan)", start: noon, end: noon, parts: [], place: "", minutes: 0, intensity: "steady", exercises: list)
+            s.sync.plan = plan
+            s.sync.done = true
+            old.append(s)
+        }
+        if old != (saved.older ?? []) { change { $0.older = old.isEmpty ? nil : old } }
     }
 
     private func put(_ id: String, _ f: (inout GymSync) -> Void) {
@@ -683,8 +744,8 @@ final class GymBook: ObservableObject {
             let hers = (ses["exercises"] as? [[String: Any]] ?? []).map { ($0["name"] as? String ?? "").lowercased() }
             var index: [String: Int] = [:]
             if let d = GymPlan.day(s.day), ses["slot"] as? String == d.id {
-                for (i, p) in d.slots.enumerated() where hers.indices.contains(i) && hers[i] == p.her {
-                    if let e = s.exercises.first(where: { $0.slot == p.id && $0.lib == p.lib }) { index[e.id] = i }
+                for p in d.slots {
+                    if let i = hers.firstIndex(of: p.her), let e = s.exercises.first(where: { $0.slot == p.id && $0.lib == p.lib }) { index[e.id] = i }
                 }
             }
             put(id) { $0.plan = plan; $0.index = index }

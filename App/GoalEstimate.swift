@@ -90,7 +90,7 @@ struct GoalEstimateCard: View {
             HStack(alignment: .top) {
                 mark(e.from, Self.short.string(from: e.fromDay), .leading)
                 Spacer()
-                mark(e.now, Calendar.current.isDateInToday(e.nowDay) ? "Today" : Self.short.string(from: e.nowDay), .center)
+                mark(e.now, GoalEstimate.dayF.string(from: e.nowDay) == LifeDay.key() ? "Today" : Self.short.string(from: e.nowDay), .center)
                 Spacer()
                 mark(e.goal, e.by.map { Self.short.string(from: $0) } ?? "Now", .trailing)
             }

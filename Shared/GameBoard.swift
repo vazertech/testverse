@@ -18,7 +18,7 @@ struct GameBoard: Codable, Equatable {
     var at: Date?
 
     var pct: Double { need > 0 ? min(1, max(0, Double(xp) / Double(need))) : 0 }
-    var isToday: Bool { day == Board.dayF.string(from: Date()) }
+    var isToday: Bool { day == LifeDay.key() }
 
     init() {}
 
@@ -64,7 +64,7 @@ struct GameBoard: Codable, Equatable {
         var g = GameBoard()
         g.level = 3; g.xp = 210; g.need = 450; g.total = 885; g.streak = 2; g.best = 4; g.weekDone = 1; g.weekPlanned = 3
         g.todayXP = 60; g.badges = 3; g.session = "Push"; g.focus = "chest, shoulders, triceps"
-        g.day = Board.dayF.string(from: Date()); g.at = Date()
+        g.day = LifeDay.key(); g.at = Date()
         return g
     }
 }

@@ -37,6 +37,7 @@ struct RtInstead: View {
     let block: RBlock
     let over: Bool
     @Binding var other: RtOther
+    var titled = true
     @ObservedObject private var store = RoutineStore.shared
     @State private var asking = false
     @State private var name = ""
@@ -51,7 +52,7 @@ struct RtInstead: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Text(over ? "What did you do instead?" : "What are you doing instead?").font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            if titled { Text(over ? "What did you do instead?" : "What are you doing instead?").font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true) }
             VStack(alignment: .leading, spacing: 10) {
                 RtHeading(text: "Other work")
                 FlowRow(spacing: 8) {
@@ -106,7 +107,7 @@ extension RoutineStore {
         d.note = t
         setDetail(day, b, d)
         if let a = answers(day)[b.key], a.choice != "going", !a.isInstead {
-            answer(day, b, a.choice, project: a.project, rating: a.rating, items: a.items, note: t, at: a.at, reason: a.reason ?? "")
+            answer(day, b, a.choice, project: a.project, rating: a.rating, items: a.items, note: t, at: a.at, reason: a.reason ?? "", filed: true)
         }
     }
 

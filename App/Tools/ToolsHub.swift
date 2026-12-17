@@ -714,7 +714,7 @@ enum Fmt {
 }
 
 enum ToolDay {
-    static func key(_ d: Date = Date()) -> String { Board.dayF.string(from: d) }
+    static func key(_ d: Date = Date()) -> String { LifeDay.key(d) }
 }
 
 enum ToolClock {

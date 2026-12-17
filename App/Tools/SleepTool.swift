@@ -14,7 +14,7 @@ struct SleepTool: View {
     private static let faces = [("Awful", "1"), ("Poor", "2"), ("Okay", "3"), ("Good", "4"), ("Great", "5")]
     private static let faceIcons = ["cloud.rain", "cloud", "cloud.sun", "sun.max", "sparkles"]
     private var parts: [String] { last.split(separator: "|", omittingEmptySubsequences: false).map(String.init) }
-    private var loggedToday: Bool { parts.count > 2 && parts[2] == ToolDay.key() }
+    private var loggedToday: Bool { parts.count > 2 && parts[2] == LifeDay.night() }
     private var hours: Double { Double(halves) / 2 }
 
     var body: some View {

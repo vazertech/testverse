@@ -239,10 +239,7 @@ struct GymSessionSetup: View {
     }
 
     private func line(_ e: GymEx) -> String {
-        if e.lo != nil { return GymText.goal(e) }
-        var t = "\(e.sets.count) × \(e.sets.first?.reps ?? GymPace.of(pace).reps)"
-        if let l = book.last(e.lib) { t += l.kg > 0 ? " · last \(GymText.kg(l.kg)) kg" : " · body weight" } else { t += " · new" }
-        return t
+        GymText.goal(e) + (book.last(e.lib) == nil ? " · new" : "")
     }
 
     private var exercises: some View {
@@ -291,7 +288,7 @@ struct GymSessionSetup: View {
         HStack(spacing: 12) {
             Button {
                 learn = GymLearn(title: "Your session", note: "Today's exercises",
-                                 items: list.map { GymLearnItem(lib: $0.lib, part: $0.part, goal: $0.lo == nil ? nil : $0) }, start: i,
+                                 items: list.map { GymLearnItem(lib: $0.lib, part: $0.part, goal: $0) }, start: i,
                                  today: { at, l in put(l, at: at) })
             } label: {
                 HStack(spacing: 12) {
@@ -418,7 +415,7 @@ struct GymSessionSetup: View {
         let d = GymPlan.day(day)
         var parts = d == nil ? picked : []
         if !free { for e in list where !parts.contains(e.part) { parts.append(e.part) } }
-        book.start(parts: parts, minutes: d?.minutes ?? minutes, pace: GymPace.of(pace), exercises: free ? [] : list, place: place, free: free,
+        book.start(parts: parts, minutes: d == nil ? minutes : book.about(list.map { (sets: $0.sets.count, rest: $0.rest) }), pace: GymPace.of(pace), exercises: free ? [] : list, place: place, free: free,
                    day: d?.id)
         link.tab = "gymlive"
     }

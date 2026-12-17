@@ -16,12 +16,14 @@ final class RoutineSync: ObservableObject {
 
     @Published private(set) var pcs: [PC] = []
     @Published private(set) var clock: Clock?
+    private(set) var call: Date?
     @Published private(set) var code = ""
     @Published private(set) var codeUntil: Date?
     @Published private(set) var problem = ""
 
     private let keep = UserDefaults.standard
     private var rev: Int?
+    private var whole = Date.distantPast
     private var loop: Task<Void, Never>?
     private var pending: Task<Void, Never>?
     private var busy = false
@@ -144,15 +146,20 @@ final class RoutineSync: ObservableObject {
         busy = true
         defer { busy = false }
         if dirty { await push() }
+        if Date().timeIntervalSince(whole) >= 290 { rev = nil }
         let got = await MooLink.shared.relay("/relay/routine?since=" + (rev.map { String($0) } ?? ""))
         note(got.code)
         guard got.code == 200, let j = got.json else { return false }
         if let until = codeUntil, until < Date() { setCode("", nil) }
         if j["same"] as? Bool == true { closeIfEmpty(); return false }
         rev = (j["rev"] as? NSNumber)?.intValue
+        whole = Date()
         let now = ((j["now"] as? NSNumber)?.doubleValue ?? 0) / 1000, skew = now > 0 ? now - Date().timeIntervalSince1970 : 0
         readPCs(j["timers"] as? [[String: Any]] ?? [])
         readClock(j["clock"] as? [String: Any], skew)
+        let c = j["call"] as? [String: Any]
+        call = c?["on"] as? Bool == true ? Date(timeIntervalSince1970: ((c?["at"] as? NSNumber)?.doubleValue ?? 0) / 1000 - skew) : nil
+        RoutineCalls.shared.look()
         if let h = j["hush"] as? [String: Any], h["by"] as? String == "pc", let d = h["day"] as? String, let b = h["block"] as? String {
             let at = (h["at"] as? NSNumber)?.doubleValue ?? 0
             if at > keep.double(forKey: "routine.sync.hush") {
@@ -168,6 +175,11 @@ final class RoutineSync: ObservableObject {
     }
 
     var pcHere: Bool { pcs.contains { Date().timeIntervalSince1970 - $0.seen < 1800 } }
+
+    var pcCall: Bool {
+        guard let call, Date().timeIntervalSince(call) < 6 * 3600, Date().timeIntervalSince(whole) < 1800 else { return false }
+        return pcs.contains { whole.timeIntervalSince1970 - $0.seen < 900 }
+    }
 
     @discardableResult
     func look() async -> Bool { rev = nil; return await pull() }
@@ -206,7 +218,7 @@ final class RoutineSync: ObservableObject {
     }
 
     private func closeIfEmpty() {
-        if pcs.isEmpty && code.isEmpty { active = false; clock = nil; rev = nil }
+        if pcs.isEmpty && code.isEmpty { active = false; clock = nil; call = nil; rev = nil }
     }
 
     func askCode() async {

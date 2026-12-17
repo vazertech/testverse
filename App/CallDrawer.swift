@@ -4,17 +4,24 @@ struct CallFace: Equatable {
     struct Item: Equatable, Identifiable { let key: String; let name: String; let color: Color?; var id: String { key } }
     struct Slot: Equatable, Identifiable {
         let key: String; let name: String; let items: [Item]
+        let on: [String], need: Bool
         var id: String { key }
-        var canBeEmpty: Bool { key != "outfit" }
-        var empty: String { key == "nails" ? "Her own" : "Nothing on" }
+        var empty: String { key == "nails" ? "Her own" : key == "sets" ? "Your own mix" : "Nothing on" }
+        var worn: [Item] { items.filter { on.contains($0.key) } }
+        var names: String {
+            let w: [String] = worn.map { $0.name }
+            return w.isEmpty ? empty : w.joined(separator: ", ")
+        }
+        var short: String {
+            let n = on.count
+            return n > 2 ? "\(n) on" : names
+        }
     }
     struct Room: Equatable {
         var open = false, bare = false
-        var tab = "outfit", busy = "", why = ""
+        var tab = "sets", busy = "", why = ""
         var slots: [Slot] = []
-        var choice: [String: String] = [:]
         var slot: Slot? { slots.first { $0.key == tab } ?? slots.first }
-        func worn(_ s: Slot) -> Item? { s.items.first { $0.key == choice[s.key] } }
     }
 
     var who = "momo3d", ready = false, why = ""
@@ -45,14 +52,14 @@ struct CallFace: Equatable {
         x.tab = r["tab"] as? String ?? x.tab
         x.busy = r["busy"] as? String ?? ""
         x.why = r["why"] as? String ?? ""
-        x.choice = r["choice"] as? [String: String] ?? [:]
         x.slots = (r["slots"] as? [[String: Any]] ?? []).compactMap { v in
             guard let k = v["key"] as? String else { return nil }
             let items = (v["options"] as? [[String: Any]] ?? []).compactMap { o -> Item? in
                 guard let key = o["key"] as? String else { return nil }
                 return Item(key: key, name: o["name"] as? String ?? key, color: CallFace.color(o["color"] as? String))
             }
-            return Slot(key: k, name: v["name"] as? String ?? k, items: items)
+            return Slot(key: k, name: v["name"] as? String ?? k, items: items, on: v["on"] as? [String] ?? [],
+                        need: (v["need"] as? NSNumber)?.boolValue ?? false)
         }
         room = x
     }
@@ -221,7 +228,12 @@ struct Wardrobe: View {
             }
             .padding(.horizontal, 12)
             Spacer(minLength: 6)
-            if let s = room.slot { shelf(s) }
+            if let s = room.slot { shelf(s) } else {
+                Group { if room.why.isEmpty { ProgressView().tint(.white) } else { Text(room.why).font(.subheadline).foregroundStyle(.white) } }
+                    .frame(maxWidth: .infinity).frame(height: 88)
+                    .glass(RoundedRectangle(cornerRadius: 34, style: .continuous))
+                    .padding(.horizontal, 10).padding(.bottom, 4)
+            }
         }
         .animation(.snappy(duration: 0.22), value: room.tab)
         .opacity(room.bare ? 0 : 1)
@@ -242,7 +254,7 @@ struct Wardrobe: View {
     private func rail(_ slots: [CallFace.Slot]) -> some View {
         VStack(spacing: 10) {
             ForEach(slots) { s in
-                let on = room.tab == s.key, worn = room.worn(s)
+                let on = room.tab == s.key, worn = s.worn.first
                 Button { desk.set("tab", s.key) } label: {
                     VStack(spacing: 4) {
                         picture(s, worn ?? s.items.first, 40).opacity(worn == nil ? 0.3 : 1)
@@ -254,7 +266,7 @@ struct Wardrobe: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
-                .accessibilityLabel("\(s.name), \(worn?.name ?? "nothing on")")
+                .accessibilityLabel("\(s.name), \(s.names)")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
@@ -265,18 +277,18 @@ struct Wardrobe: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(s.name).font(.headline).foregroundStyle(.white)
                 Spacer()
-                Text(room.why.isEmpty ? room.worn(s)?.name ?? s.empty : room.why)
+                Text(room.why.isEmpty ? s.short : room.why)
                     .font(.subheadline).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
             }
             .padding(.horizontal, 20)
             HStack(spacing: 0) {
-                if s.canBeEmpty { card(s, nil).padding(.leading, 16) }
+                if !s.need { card(s, nil).padding(.leading, 16) }
                 ScrollViewReader { to in
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) { ForEach(s.items) { card(s, $0) } }
-                            .padding(.leading, s.canBeEmpty ? 10 : 16).padding(.trailing, 16)
+                            .padding(.leading, s.need ? 16 : 10).padding(.trailing, 16)
                     }
-                    .onChange(of: s.key, initial: true) { _, _ in if let on = room.worn(s) { to.scrollTo(s.key + "." + on.key, anchor: .center) } }
+                    .onChange(of: s.key, initial: true) { _, _ in if let on = s.worn.first { to.scrollTo(s.key + "." + on.key, anchor: .center) } }
                 }
             }
         }
@@ -288,8 +300,8 @@ struct Wardrobe: View {
     }
 
     private func card(_ s: CallFace.Slot, _ item: CallFace.Item?) -> some View {
-        let key = item?.key ?? "none", on = (room.choice[s.key] ?? "none") == key, busy = room.busy == s.key + "." + key
-        return Button { desk.set("wear", [s.key, on && s.canBeEmpty ? "none" : key]) } label: {
+        let key = item?.key ?? "none", on: Bool = item == nil ? s.worn.isEmpty : s.on.contains(key), busy = room.busy == s.key + "." + key
+        return Button { desk.set("wear", [s.key, key]) } label: {
             VStack(spacing: 4) {
                 Group {
                     if item != nil { picture(s, item, 70) } else {

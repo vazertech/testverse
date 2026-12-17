@@ -16,10 +16,10 @@ const CLOTH = {
   sdbody: { gather: 5, lift: 1, side: .004, under: .004, h: .018, attach: 2600, stretch: .06, short: .55, bend: 2400, loose: 90, tau: .0008 }, jeans: { trim: .17, over: .008, line: 1, h: .03, attach: 900, loose: 70, tau: .003 }, cc06: { h: .022, attach: 1200, loose: 150, tau: .0006 },
   cjcurb: { h: .012, attach: 160, loose: 120, tau: .001, rope: 1 }, default: { h: .022, attach: 1500, loose: 90, tau: .0015 },
 };
-const RIGID = /shoe|stud|heel|polish|olissia|nail|clog|boot/i;
 
 export class MomoNodes {
-  constructor(root, contact) {
+  constructor(root, contact, wear = {}) {
+    this.wear = wear;
     this.root = root; this.contact = contact; this.on = true; this.items = {}; this.W = 64;
     const body = []; root.traverse(o => { if (o.isSkinnedMesh && /Momo_Body/.test(o.name) && /Legs|Arms|_Body$/.test(o.material.name)) body.push(o); });
     this.mesh = body[0]; this.tex = { value: null }; this.pl = { value: new THREE.Vector4(1, 0, 0, 0) };
@@ -36,6 +36,7 @@ export class MomoNodes {
         THREE.Mesh.prototype.getVertexPosition.call(o, i, p); nn.fromBufferAttribute(no, i);
         const k = (Math.round(p.x * 5000) + 8192) * 2 ** 28 + (Math.round(p.y * 5000) + 4096) * 2 ** 14 + (Math.round(p.z * 5000) + 8192); let side = 0; for (let c = 0; c < 4; c++) side += pec[si.getComponent(i, c)] * sw.getComponent(i, c); const kk = k + (side > .002 ? "l" : side < -.002 ? "r" : ""); let w = weld.get(kk);
 
+        if (!Number.isFinite(p.x + p.y + p.z)) throw new Error("a point without a place");
         if (w === undefined) { w = P.length / 3; weld.set(kk, w); P.push(p.x, p.y, p.z); N.push(nn.x, nn.y, nn.z); K.push(o.skeleton); B.push([0, 1, 2, 3].map(c => [si.getComponent(i, c), sw.getComponent(i, c)]).filter(x => x[1] > 0)); } else { N[3 * w] += nn.x; N[3 * w + 1] += nn.y; N[3 * w + 2] += nn.z; }
         local[i] = w;
       }
@@ -106,11 +107,12 @@ export class MomoNodes {
     });
   }
   dress() {
-    const by = {}; this.root.traverse(o => { if (!o.isSkinnedMesh || !/^Wear_/.test(o.name)) return; let v = o.visible; for (let p = o.parent; p; p = p.parent) v = v && p.visible; if (!v) return; const t = o.name.split("_")[1]; if (RIGID.test(t)) return; (by[t] = by[t] || []).push(o); });
+    const by = {}; this.root.traverse(o => { if (!o.isSkinnedMesh || !/^Wear_/.test(o.name)) return; let v = o.visible; for (let p = o.parent; p; p = p.parent) v = v && p.visible; if (!v) return; const t = o.name.split("_")[1]; if ((this.wear[t]?.kind || "cloth") !== "cloth" && !CLOTH[t]?.rope) return; (by[t] = by[t] || []).push(o); });
     const key = Object.entries(by).map(([t, l]) => t + ":" + l.map(o => o.name + (o.morphTargetInfluences || []).map(x => +(x > .5)).join("")).join()).join("|"); if (key === this.key) return; this.key = key;
-    this.cloth = Object.entries(by).map(([t, l]) => { const k = t + "|" + l.map(o => o.uuid + (o.morphTargetInfluences || []).map(x => +(x > .5)).join("")).join(), C = CLOTH[t] || CLOTH.default; if (!this.items[k]) { const I = this.items[k] = this._item(t, l, () => C.h, .006); I.C = C; if (C.line) this._lining(I); this._onSkin(I); } return this.items[k]; });
+    this.cloth = Object.entries(by).map(([t, l]) => { const k = t + "|" + l.map(o => o.uuid + (o.morphTargetInfluences || []).map(x => +(x > .5)).join("")).join(), C = CLOTH[t] || CLOTH.default; if (!this.items[k]) try { const I = this._item(t, l, () => C.h, .006); I.C = C; if (C.line) this._lining(I); this._onSkin(I); this.items[k] = I; } catch (e) { console.warn("Momo: " + t + " goes on without physics", e); } return this.items[k]; }).filter(Boolean);
     this._join();
   }
+  forget(tag) { for (const k in this.items) if (k.startsWith(tag + "|")) delete this.items[k]; }
   _skinGrid() {
     if (this.sg) return this.sg; const I = this.body, g = new Map(), c = .02; for (let i = 0; i < I.n; i++) { const k = (Math.floor(I.P[3 * i] / c) + 512) * 1048576 + (Math.floor(I.P[3 * i + 1] / c) + 512) * 1024 + Math.floor(I.P[3 * i + 2] / c) + 512; if (!g.has(k)) g.set(k, []); g.get(k).push(i); } return this.sg = g;
   }
@@ -154,7 +156,7 @@ export class MomoNodes {
 
   _join() {
     const list = [this.body, ...this.cloth]; let n = 0; for (const I of list) { I.at = n; n += I.node.length; } this.n = n; const nq = this.cloth.reduce((a, I) => a + I.skin.filter(b => b >= 0).length * (I.C.rope ? 28 : 1), 0); let all = n + nq;
-    const F = k => new Float32Array(k * all); Object.assign(this, { X: F(3), Q: F(3), Y: F(3), S: F(3), T: F(3), T0: F(3), U: F(3), M: F(9), NN: F(3), im: F(1), w2: F(1), dm: F(1), mx: F(1), gr: F(1), th: F(1), of: F(3), rest: F(3), rn: F(3), sk: [], sb: new Int32Array(4 * all), sw: F(4), armOf: new Int8Array(n), kind: new Uint8Array(n), lazy: new Uint8Array(n) });
+    const F = k => new Float32Array(k * all); Object.assign(this, { X: F(3), Q: F(3), Y: F(3), S: F(3), T: F(3), T0: F(3), U: F(3), M: F(9), NN: F(3), im: F(1), w2: F(1), dm: F(1), mx: F(1), gr: F(1), th: F(1), of: F(3), rest: F(3), rn: F(3), sk: [], sb: new Int32Array(4 * all), sw: F(4), armOf: new Int8Array(n), beside: new Int8Array(n), kind: new Uint8Array(n), lazy: new Uint8Array(n), held: new Uint8Array(n), D0: new Float32Array(3 * n) });
     const sk = new Map(), E = [], EL = [], EK = [], ES = [], EH = [], C = []; this.vol = {}; this.pair = [];
     for (const I of list) {
       const C0 = I.C; I.node.forEach((v, k) => {
@@ -164,6 +166,7 @@ export class MomoNodes {
         if (!C0) { const s = I.s[k], bust = /bust/.test(I.part[k]); this.armOf[i] = I.armOf[k]; this.im[i] = s > 0 ? 1 : 0; this.w2[i] = NODES.soft / Math.max(.004, s * s); this.dm[i] = bust ? 6.5 : 10; this.mx[i] = bust ? .012 + .05 * s : .01 + .035 * s; this.gr[i] = bust || /seat/.test(I.part[k]) ? NODES.grav : 1; this.th[i] = .0006; }
         else { const t = I.tight[k], b = I.skin[k], f = b < 0 ? null : this.body.info(b);
           if (b >= 0) for (let a = 0; a < 3; a++) this.rn[3 * i + a] = this.body.N[3 * b + a];
+          { const q = I.info(v); this.armOf[i] = q.arm + q.fore + q.hand > .4 ? (q.side > 0 ? 1 : -1) : 0; const x = this.rest[3 * i], y = this.rest[3 * i + 1]; this.beside[i] = y > 1.12 && Math.abs(x) > .095 ? Math.sign(x) : 0; }
           if (f && f.pec > .01 && (C0.gather || C0.lift || C0.side || C0.under)) { const L = this.rest[3 * i] > 0, o = this.piv[L ? "l" : "r"], d = new V(this.rest[3 * i], this.rest[3 * i + 1], this.rest[3 * i + 2]).sub(o), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-(C0.lift || 0) * Math.PI / 180, (L ? -1 : 1) * (C0.gather || 0) * Math.PI / 180, 0, "YXZ")), e = d.clone().applyQuaternion(q).sub(d).multiplyScalar(sm(f.pec / .7) * sm(Math.abs(this.rest[3 * i]) / .03));
             const nx = this.rn[3 * i], ny = this.rn[3 * i + 1], nz = this.rn[3 * i + 2], g = -sm(f.pec / .5) * ((C0.side || 0) * Math.max(0, L ? nx : -nx) + (C0.under || 0) * Math.max(0, -ny)); e.x += g * nx; e.y += g * ny; e.z += g * nz; this.of.set([e.x, e.y, e.z], 3 * i); } this.im[i] = 1; this.w2[i] = C0.loose + (C0.attach - C0.loose) * t; this.dm[i] = 7; this.mx[i] = t > .5 ? .03 : .03 + Math.min(.05, I.gap[k]); this.gr[i] = .35; this.th[i] = .001; this.lazy[i] = C0.rope ? 1 : 0; }
       });
@@ -252,15 +255,16 @@ export class MomoNodes {
 
   update(dt) {
     if (!this.on || !this.n) return; this.root.updateMatrixWorld(true); this.contact.update();
-    const { n, X, Q, Y, S, T, T0, U, M, im, w2, dm, mx, gr, th, NN, E, EL, L, EK, ES, EH, armOf, kind, lazy } = this; T0.set(T); this._pose();
+    const { n, X, Q, Y, S, T, T0, U, M, im, w2, dm, mx, gr, th, NN, E, EL, L, EK, ES, EH, armOf, beside, kind, lazy, held } = this; T0.set(T); this._pose();
     let far = 0; if (this.ready) for (let i = 0; i < n; i += 7) far = Math.max(far, Math.abs(T[3 * i] - T0[3 * i]) + Math.abs(T[3 * i + 1] - T0[3 * i + 1]) + Math.abs(T[3 * i + 2] - T0[3 * i + 2])); if (!this.ready || far > .35) { X.set(T); T0.set(T); U.fill(0); this.ready = true; this.settle = 60; }
     const sub = this.settle ? 1 : Math.min(10, Math.max(2, Math.round(dt / NODES.step))), h = (this.settle ? 1 / 30 : dt) / sub, warm = this.settle ? 90 : 1; this.settle = 0; if (!(h > 1e-6)) return;
     for (let e = 0; e < L.length; e++) { const i = 3 * E[2 * e], j = 3 * E[2 * e + 1], l = Math.hypot(T[i] - T[j], T[i + 1] - T[j + 1], T[i + 2] - T[j + 2]); L[e] = EK[e] ? Math.max(l, EL[e]) : l; }
     for (const p in this.vol) this.vol[p].v0 = this._vol(this.vol[p], T);
     this._normals();
     const im4 = this.im4 || (this.im4 = new THREE.Matrix4()), caps = this.contact.caps, near = []; im4.copy(this.mesh.matrixWorld).invert(); const p = new V();
-    caps.forEach((c, k) => { p.copy(c.A).applyMatrix4(im4); const a = [p.x, p.y, p.z]; p.copy(c.B).applyMatrix4(im4); const b = [p.x, p.y, p.z], o = c.was || { a, b }; c.was = { a, b }; c.go = { a0: o.a, b0: o.b, a, b }; const r = Math.max(c.r0, c.r1) + .05, sd = c.side === "L" ? 1 : -1, d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], dd = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
-      for (let i = 0; i < n; i++) { if (im[i] === 0 || armOf[i] === sd) continue; const x = X[3 * i] - a[0], y = X[3 * i + 1] - a[1], z = X[3 * i + 2] - a[2], t = clamp((x * d[0] + y * d[1] + z * d[2]) / dd), q = (x - d[0] * t) ** 2 + (y - d[1] * t) ** 2 + (z - d[2] * t) ** 2; if (q < r * r) near.push(i, k); } });
+    caps.forEach((c, k) => { p.copy(c.A).applyMatrix4(im4); const a = [p.x, p.y, p.z]; p.copy(c.B).applyMatrix4(im4); const b = [p.x, p.y, p.z], o = c.was || { a, b }; c.was = { a, b }; c.go = { a0: o.a, b0: o.b, a, b, step: warm > 1 ? 1 : .0015 + Math.max(Math.hypot(a[0] - o.a[0], a[1] - o.a[1], a[2] - o.a[2]), Math.hypot(b[0] - o.b[0], b[1] - o.b[1], b[2] - o.b[2])) / sub };
+      const r = Math.max(c.r0, c.r1) + .05, sd = c.side === "L" ? 1 : -1, up = c.part === "upperarm", d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], dd = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
+      for (let i = 0; i < n; i++) { if (im[i] === 0 || armOf[i] === sd || up && beside[i] === sd) continue; const x = X[3 * i] - a[0], y = X[3 * i + 1] - a[1], z = X[3 * i + 2] - a[2], t = clamp((x * d[0] + y * d[1] + z * d[2]) / dd), q = (x - d[0] * t) ** 2 + (y - d[1] * t) ** 2 + (z - d[2] * t) ** 2; if (q < r * r) near.push(i, k); } });
     const q9 = 9 * this.mid, ex = M[q9], ey = M[q9 + 3], ez = M[q9 + 6], el = Math.hypot(ex, ey, ez) || 1, mdx = S[3 * this.mid] - this.rest[3 * this.mid] * ex, mdy = S[3 * this.mid + 1] - this.rest[3 * this.mid] * ey, mdz = S[3 * this.mid + 2] - this.rest[3 * this.mid] * ez;
     this.pl.value.set(ex / el, ey / el, ez / el, (mdx * ex + mdy * ey + mdz * ez) / el);
     this.hits = near.length / 2;
@@ -283,13 +287,17 @@ export class MomoNodes {
       }
       this._touch(near, caps, f, f0);
       for (const [k, sg, d0] of this.bust) { const i = 3 * k, d = ((X[i] - mdx) * ex + (X[i + 1] - mdy) * ey + (X[i + 2] - mdz) * ez) / el * sg - d0; if (d < 0) { X[i] -= sg * d * ex / el; X[i + 1] -= sg * d * ey / el; X[i + 2] -= sg * d * ez / el; } }
-      this._lie(); this._touch(near, caps, f, f0, 2);
+      this._lie(); held.fill(0); this._touch(near, caps, f, f0, 2);
       if (warm === 1) for (let i = 0; i < n; i++) {
         if (lazy[i] === 0) continue; const k = 3 * i, px = (T[k] - T0[k]) / sub, py = (T[k + 1] - T0[k + 1]) / sub, pz = (T[k + 2] - T0[k + 2]) / sub, x = X[k] - Q[k] - px, y = X[k + 1] - Q[k + 1] - py, z = X[k + 2] - Q[k + 2] - pz, l = Math.sqrt(x * x + y * y + z * z), m = .00003 + .7 * Math.sqrt(px * px + py * py + pz * pz); if (l > m) { const r = m / l; X[k] = Q[k] + px + x * r; X[k + 1] = Q[k + 1] + py + y * r; X[k + 2] = Q[k + 2] + pz + z * r; }
       }
-      for (let i = 0; i < n; i++) { if (im[i] === 0) continue; const k = 3 * i, x = X[k] - Y[k], y = X[k + 1] - Y[k + 1], z = X[k + 2] - Y[k + 2], l = Math.sqrt(x * x + y * y + z * z), m = mx[i]; if (l > m) { const r = (m + (l - m) * .2) / l; X[k] = Y[k] + x * r; X[k + 1] = Y[k + 1] + y * r; X[k + 2] = Y[k + 2] + z * r; } U[k] = (X[k] - Q[k]) / h; U[k + 1] = (X[k + 1] - Q[k + 1]) / h; U[k + 2] = (X[k + 2] - Q[k + 2]) / h; }
+      for (let i = 0; i < n; i++) { if (im[i] === 0) continue; const k = 3 * i, x = X[k] - Y[k], y = X[k + 1] - Y[k + 1], z = X[k + 2] - Y[k + 2], l = Math.sqrt(x * x + y * y + z * z), m = held[i] ? .15 : mx[i]; if (l > m) { const r = (m + (l - m) * .2) / l; X[k] = Y[k] + x * r; X[k + 1] = Y[k + 1] + y * r; X[k + 2] = Y[k + 2] + z * r; } U[k] = (X[k] - Q[k]) / h; U[k + 1] = (X[k + 1] - Q[k + 1]) / h; U[k + 2] = (X[k + 2] - Q[k + 2]) / h;
+        if (held[i] && warm === 1) for (let a = 0; a < 3; a++) { const v = (T[k + a] - T0[k + a]) / (h * sub); U[k + a] = v + (U[k + a] - v) * .25; }
+      }
     }
-    const D = this.D; for (let i = 0; i < n; i++) { const k = 3 * i, o = 4 * i; D[o] = X[k] - S[k]; D[o + 1] = X[k + 1] - S[k + 1]; D[o + 2] = X[k + 2] - S[k + 2]; } this.tex.value.needsUpdate = true;
+    const D = this.D, D0 = this.D0, fresh = warm > 1; // (the mean of two pictures: what is caught between an arm and her never chatters; a point that got lost goes back to its place)
+    for (let i = 0; i < n; i++) { const k = 3 * i, o = 4 * i, lost = !(Math.abs(X[k] - S[k]) + Math.abs(X[k + 1] - S[k + 1]) + Math.abs(X[k + 2] - S[k + 2]) < .6); if (lost) { this.lost = (this.lost || 0) + 1; for (let a = 0; a < 3; a++) { X[k + a] = T[k + a]; U[k + a] = 0; } } for (let a = 0; a < 3; a++) { const d = X[k + a] - S[k + a]; D[o + a] = fresh || lost ? d : (d + D0[k + a]) / 2; D0[k + a] = d; } }
+    this.tex.value.needsUpdate = true;
   }
   _hold(h2) {
     const { X, Y, dd, ns, na_, ni, nk, im, n } = this; for (let i = 0; i < n; i++) { const k = 3 * i; if (im[i] === 0) { dd[k] = dd[k + 1] = dd[k + 2] = 0; continue; } dd[k] = X[k] - Y[k]; dd[k + 1] = X[k + 1] - Y[k + 1]; dd[k + 2] = X[k + 2] - Y[k + 2]; }
@@ -309,8 +317,8 @@ export class MomoNodes {
     const { X, th, kind } = this;
     for (let q = 0; q < near.length; q += 2) {
       const i = near[q]; if (only && kind[i] !== only) continue; const c = caps[near[q + 1]], g = c.go, k = 3 * i, ax = g.a0[0] + (g.a[0] - g.a0[0]) * f, ay = g.a0[1] + (g.a[1] - g.a0[1]) * f, az = g.a0[2] + (g.a[2] - g.a0[2]) * f, dx = g.b0[0] + (g.b[0] - g.b0[0]) * f - ax, dy = g.b0[1] + (g.b[1] - g.b0[1]) * f - ay, dz = g.b0[2] + (g.b[2] - g.b0[2]) * f - az;
-      let x = X[k] - ax, y = X[k + 1] - ay, z = X[k + 2] - az; const t = clamp((x * dx + y * dy + z * dz) / (dx * dx + dy * dy + dz * dz)); x -= dx * t; y -= dy * t; z -= dz * t; const l = Math.sqrt(x * x + y * y + z * z) || 1e-6, R = c.r0 + (c.r1 - c.r0) * t + th[i], d = R - l; if (d <= 0) continue; if (this.armOf[i]) { const m = d / l * .5; X[k] += x * m; X[k + 1] += y * m; X[k + 2] += z * m; continue; }
-      const N = this.NN, w = sm(((x * N[k] + y * N[k + 1] + z * N[k + 2]) / l + .2) / .7), u = (1 - w) / l; let ux = x * u - N[k] * w, uy = y * u - N[k + 1] * w, uz = z * u - N[k + 2] * w; const ul = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1; ux /= ul; uy /= ul; uz /= ul; const q1 = x * ux + y * uy + z * uz, m = Math.sqrt(q1 * q1 + R * R - l * l) - q1; X[k] += ux * m; X[k + 1] += uy * m; X[k + 2] += uz * m;
+      let x = X[k] - ax, y = X[k + 1] - ay, z = X[k + 2] - az; const t = clamp((x * dx + y * dy + z * dz) / (dx * dx + dy * dy + dz * dz)); x -= dx * t; y -= dy * t; z -= dz * t; const l = Math.sqrt(x * x + y * y + z * z) || 1e-6, R = c.r0 + (c.r1 - c.r0) * t + th[i], d = R - l; if (d <= 0) continue; if (only) this.held[i] = 1; if (this.armOf[i]) { const m = d / l * .5; X[k] += x * m; X[k + 1] += y * m; X[k + 2] += z * m; continue; }
+      const N = this.NN, w = sm(((x * N[k] + y * N[k + 1] + z * N[k + 2]) / l + .2) / .7), u = (1 - w) / l; let ux = x * u - N[k] * w, uy = y * u - N[k + 1] * w, uz = z * u - N[k + 2] * w; const ul = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1; ux /= ul; uy /= ul; uz /= ul; const q1 = x * ux + y * uy + z * uz; let m = Math.sqrt(q1 * q1 + R * R - l * l) - q1; if (kind[i] === 2) m = Math.min(m, g.step); X[k] += ux * m; X[k + 1] += uy * m; X[k + 2] += uz * m;
     }
   }
   _lie() {

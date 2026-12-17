@@ -15,7 +15,6 @@ struct GymDay: Identifiable, Hashable {
     let id: String
     let name: String
     let short: String
-    let minutes: Int
     let slots: [GymSlot]
 
     var sets: Int { slots.reduce(0) { $0 + $1.sets } }
@@ -23,21 +22,20 @@ struct GymDay: Identifiable, Hashable {
 
 enum GymPlan {
     static let days = [
-        day("full_a", "Full body A", "A", 60, [
-            ("legs", "0122", "squat", 4, 8, 10, 150), ("chest", "0042", "bench press", 4, 8, 10, 150),
-            ("back", "0025", "seated row", 3, 10, 12, 90), ("shoulders", "k01", "dumbbell shoulder press", 3, 10, 10, 90),
-            ("biceps", "0211", "barbell curl", 3, 12, 12, 60), ("triceps", "0198", "overhead triceps extension", 3, 12, 12, 60)]),
-        day("full_b", "Full body B", "B", 70, [
-            ("legs", "0118", "romanian deadlift", 4, 8, 10, 150), ("back", "k09", "pull-ups or lat pulldown", 4, 8, 12, 120),
-            ("chest", "0080", "incline dumbbell press", 3, 10, 10, 90), ("legs", "0127", "leg press", 3, 10, 12, 120),
-            ("shoulders", "0018", "lateral raises", 3, 12, 15, 60), ("triceps", "0205", "triceps pushdown", 3, 12, 12, 60),
-            ("biceps", "0227", "hammer curl", 3, 12, 12, 60)]),
+        day("full_a", "Full body A", "A", [
+            ("legs", "0122", "squat", 3, 8, 10, 120), ("chest", "0042", "bench press", 3, 8, 10, 120),
+            ("back", "0025", "seated row", 3, 10, 12, 90), ("shoulders", "k01", "dumbbell shoulder press", 2, 10, 12, 90),
+            ("biceps", "0211", "barbell curl", 2, 10, 12, 60), ("triceps", "0198", "overhead triceps extension", 2, 10, 12, 60)]),
+        day("full_b", "Full body B", "B", [
+            ("legs", "0118", "romanian deadlift", 3, 8, 10, 120), ("back", "k09", "pull-ups or lat pulldown", 3, 8, 12, 90),
+            ("chest", "0080", "incline dumbbell press", 3, 8, 12, 90), ("legs", "0127", "leg press", 2, 10, 12, 90),
+            ("shoulders", "0018", "lateral raises", 2, 12, 15, 60), ("biceps", "0227", "hammer curl", 2, 10, 12, 60)], [0, 1, 2, 3, 4, 6]),
     ]
 
-    private static func day(_ id: String, _ name: String, _ short: String, _ minutes: Int,
-                            _ s: [(String, String, String, Int, Int, Int, Int)]) -> GymDay {
-        GymDay(id: id, name: name, short: short, minutes: minutes, slots: s.enumerated().map { i, x in
-            GymSlot(id: "\(id).\(i)", part: x.0, lib: x.1, her: x.2, sets: x.3, lo: x.4, hi: x.5, rest: x.6)
+    private static func day(_ id: String, _ name: String, _ short: String,
+                            _ s: [(String, String, String, Int, Int, Int, Int)], _ places: [Int] = []) -> GymDay {
+        GymDay(id: id, name: name, short: short, slots: s.enumerated().map { i, x in
+            GymSlot(id: "\(id).\(places.isEmpty ? i : places[i])", part: x.0, lib: x.1, her: x.2, sets: x.3, lo: x.4, hi: x.5, rest: x.6)
         })
     }
 
@@ -80,20 +78,16 @@ enum GymPlan {
     }
 
     static func weekly(_ part: String) -> Int {
-        let two = days.flatMap(\.slots).filter { $0.part == part }.reduce(0) { $0 + $1.sets }
-        return Int((Double(two) * 1.5).rounded(.down))
+        let all = days.flatMap(\.slots), own = { (p: String) -> Double in Double(all.filter { $0.part == p }.reduce(0) { $0 + $1.sets }) }
+        let presses = own("chest"), overhead = Double(all.filter { $0.her.contains("shoulder press") }.reduce(0) { $0 + $1.sets })
+        let half = part == "triceps" ? presses + overhead : part == "shoulders" ? presses : part == "biceps" ? own("back") : 0
+        return Int(((own(part) + half / 2) * 1.5).rounded(.down))
     }
 
-    static func next(_ was: [GymSet], sets n: Int, lo: Int, hi: Int, big: Bool, first: GymSet) -> (sets: [GymSet], up: Double) {
-        guard !was.isEmpty else { return (Array(repeating: first, count: n), 0) }
-        let all = was.count >= n && was.allSatisfy { $0.reps >= hi }
-        let top = was.map(\.kg).max() ?? 0
-        let up: Double = all && top > 0 ? (big ? 5 : top < 10 ? 1 : 2.5) : 0
-        let out = (0..<n).map { i -> GymSet in
-            let w = was[min(i, was.count - 1)]
-            return GymSet(kg: w.kg + (w.kg > 0 ? up : 0), reps: up > 0 ? lo : max(lo, min(hi, w.reps + 1)), done: nil)
-        }
-        return (out, up)
+    static let warmUp = 360.0, setTime = 40.0, change = 90.0
+    static func seconds(_ list: [(sets: Int, rest: Int)]) -> Double {
+        let l = list.filter { $0.sets > 0 }
+        return warmUp + l.reduce(0.0) { $0 + Double($1.sets) * (setTime + Double($1.rest)) } + Double(max(0, l.count - 1)) * change
     }
 
     static func range(_ lo: Int, _ hi: Int) -> String { lo == hi ? "\(hi)" : "\(lo)–\(hi)" }
@@ -110,6 +104,18 @@ extension GymBook {
         return GymPlan.days[(i + 1) % GymPlan.days.count]
     }
 
+    func about(_ d: GymDay) -> Int { about(d.slots.map { (sets: $0.sets, rest: $0.rest) }) }
+    func about(_ list: [(sets: Int, rest: Int)]) -> Int {
+        max(5, Int((GymPlan.seconds(list) * tempo / 60 / 5).rounded()) * 5)
+    }
+    private var tempo: Double {
+        let was = finished.filter { $0.doneSets >= 8 }.prefix(6).map { s -> Double in
+            s.lastMove.timeIntervalSince(s.start) / GymPlan.seconds(s.exercises.map { (sets: $0.doneSets, rest: $0.rest) })
+        }.filter { $0 > 0.4 && $0 < 2.5 }.sorted()
+        guard !was.isEmpty else { return 1 }
+        return min(1.4, max(0.8, was[was.count / 2]))
+    }
+
     func lib(_ s: GymSlot) -> String {
         if let mine = saved.swaps?[s.id], GymLibrary.byID[mine] != nil { return mine }
         return s.lib
@@ -124,22 +130,14 @@ extension GymBook {
         Haptic.tap()
     }
 
-    func lastSets(_ lib: String) -> [GymSet] {
-        for s in finished {
-            if let e = s.exercises.first(where: { $0.lib == lib && $0.doneSets > 0 }) { return e.sets.filter { $0.done != nil } }
-        }
-        return []
-    }
-
     func planned(_ l: GymLift, part: String, sets: Int, lo: Int, hi: Int, rest: Int, slot: String?) -> GymEx {
-        let first = GymSet(kg: last(l.id)?.kg ?? Self.startKg(l, reps: hi, body: BodyStore.shared.current), reps: lo, done: nil)
-        let big = l.kind == "compound" && l.equip != "dumbbell" && ["quads", "glutes", "hamstrings", "lower_back"].contains(l.muscle)
-        let n = GymPlan.next(lastSets(l.id), sets: sets, lo: lo, hi: hi, big: big, first: first)
-        var e = GymEx(lib: l.id, name: l.title, part: part, sets: n.sets, rest: rest)
+        let a = aim(l.id, sets: sets, lo: lo, hi: hi)
+        var e = GymEx(lib: l.id, name: l.title, part: part, sets: a.sets.map { GymSet(kg: $0.kg, reps: $0.reps, aim: $0.reps) }, rest: rest)
         e.lo = lo
         e.hi = hi
         e.slot = slot
-        e.up = n.up > 0 ? n.up : nil
+        e.up = a.up > 0 ? a.up : nil
+        e.why = a.why.isEmpty ? nil : a.why
         return e
     }
 
@@ -150,8 +148,7 @@ extension GymBook {
     }
 
     func other(_ e: GymEx, _ l: GymLift, pace: GymPace) -> GymEx {
-        guard let lo = e.lo, let hi = e.hi else { return exercise(l, part: e.part, pace: pace) }
-        return planned(l, part: e.part, sets: e.sets.count, lo: lo, hi: hi, rest: e.rest, slot: e.slot)
+        planned(l, part: e.part, sets: e.sets.count, lo: e.lo ?? pace.lo, hi: e.hi ?? pace.reps, rest: e.rest, slot: e.slot)
     }
 
     func ahead(_ n: Int = 3) -> [(when: String, day: GymDay)] {
@@ -182,9 +179,15 @@ extension GymText {
     static func goal(_ e: GymEx) -> String {
         guard let lo = e.lo, let hi = e.hi else { return "\(e.sets.count) × \(e.sets.first?.reps ?? 0)" }
         var t = "\(e.sets.count) × " + GymPlan.range(lo, hi)
-        if let k = e.sets.first?.kg, k > 0 { t += " · " + kg(k) + " kg" }
+        let top = e.sets.map(\.kg).max() ?? 0, foot = e.sets.map(\.kg).min() ?? 0
+        if top > 0 { t += " · " + (foot > 0 && foot < top ? kg(foot) + "–" : "") + kg(top) + " kg" }
         if let up = e.up { t += ", up " + kg(up) }
         return t
+    }
+
+    static func side(_ k: Double, _ lib: String) -> String? {
+        guard k >= GymLoad.bar, let l = GymLibrary.byID[lib], l.equip == "barbell", l.kind == "compound" else { return nil }
+        return k == GymLoad.bar ? "the bar alone" : kg((k - GymLoad.bar) / 2) + " a side + bar"
     }
 }
 
@@ -280,7 +283,7 @@ struct GymPlanView: View {
                 }
             }
             .padding(.top, 4)
-            Text("\(list.count) exercises, \(d.sets) sets, about \(d.minutes) min")
+            Text("\(list.count) exercises, \(d.sets) sets, about \(book.about(d)) min")
                 .font(.system(size: 14)).foregroundStyle(.secondary).padding(.top, 12).padding(.bottom, 4)
             ForEach(Array(list.enumerated()), id: \.offset) { i, e in
                 if i > 0 { Rectangle().fill(GymLook.rule).frame(height: 1).padding(.leading, 66) }
@@ -324,11 +327,12 @@ struct GymPlanView: View {
 
     private var how: some View {
         VStack(alignment: .leading, spacing: 14) {
-            step("1", "Warm up", "5 minutes, then two light sets of the first lift.")
-            step("2", "Make the sets hard", "Stop when you have 1 to 3 reps left in you.")
-            step("3", "Add weight", "Reach the top number on every set and the next time starts heavier by itself.")
-            step("4", "Rest", "2 minutes or more on the first two lifts, about a minute on the arms.")
-            step("5", "Keep the order", "Big lifts while you're fresh, arms last. A swap trains the same muscle, so it fits in.")
+            step("1", "Warm up", "5 minutes, then the light sets it shows under the first lift.")
+            step("2", "Make the sets hard", "Keep 1 or 2 reps in hand at first. On the last set do as many good reps as you can, and set the number you did.")
+            step("3", "Add weight", "The next weight comes from your best set: reach the top number on it and the next time starts heavier by itself. A new lift starts from what your other lifts say.")
+            step("4", "Rest", "2 minutes on the heaviest lifts, a minute and a half on the next, a minute on the arms.")
+            step("5", "Short of time?", "Leave out the last exercise or two. The first three do most of the work.")
+            step("6", "Keep the order", "Big lifts while you're fresh, arms last. A swap trains the same muscle, so it fits in.")
         }
         .gymCard()
     }
@@ -352,13 +356,13 @@ struct GymPlanView: View {
                     let n = GymPlan.weekly(p)
                     HStack(spacing: 12) {
                         Text(book.partName(p)).font(.system(size: 15)).frame(width: 84, alignment: .leading)
-                        GymBar(value: min(1, Double(n) / 22))
+                        GymBar(value: min(1, Double(n) / 15))
                         Text("\(n) sets").font(.system(size: 14)).monospacedDigit().foregroundStyle(.secondary).frame(width: 56, alignment: .trailing)
                     }
                     .accessibilityElement(children: .combine)
                 }
             }
-            Text("Presses work the shoulders and triceps too, rows the biceps, so those get more than their own sets.")
+            Text("Presses work the shoulders and triceps too, rows the biceps. Those sets count half here.")
                 .font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text("A split with the same weekly sets grows as much. Full body suits three days: miss one and nothing goes untrained.")
                 .font(.system(size: 15)).fixedSize(horizontal: false, vertical: true)
@@ -381,6 +385,7 @@ struct GymPlanView: View {
     private static let sources = [
         "Schoenfeld and others, 2016, Sports Medicine: training a muscle twice a week grew more than once.",
         "Schoenfeld and others, 2017, Journal of Sports Sciences: more weekly sets, more growth, 10 or more best.",
+        "Iversen and others, 2021, Sports Medicine: for short workouts, big lifts first and at least 4 sets a week per muscle.",
         "Ramos-Campo and others, 2024, Journal of Strength and Conditioning Research: full body and split are equal when the sets are.",
         "Refalo and others, 2023, Sports Medicine: stopping just short of failure grows about as much as going all the way.",
         "Morton and others, 2018, British Journal of Sports Medicine: protein helps up to about 1.6 g per kg a day.",

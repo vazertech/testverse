@@ -7,12 +7,13 @@ struct RtOnFace: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { c in
-            let left = on.end.timeIntervalSince(c.date), over = left <= 0
+            let open = !on.open.isEmpty, over = on.over(c.date)
+            let left = open ? c.date.timeIntervalSince(on.start) : on.end.timeIntervalSince(c.date)
             let tone: Color = over ? Color.orange : look.accent.color
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     Circle().fill(tone).frame(width: 8, height: 8)
-                    Text(over ? "Time's up" : "On now").font(.subheadline.weight(.semibold)).foregroundStyle(tone)
+                    Text(over ? "Time's up" : on.open == "out" ? "Out" : on.open == "call" ? "On the call" : "On now").font(.subheadline.weight(.semibold)).foregroundStyle(tone)
                 }
                 if titled {
                     VStack(alignment: .leading, spacing: 3) {
@@ -21,12 +22,12 @@ struct RtOnFace: View {
                     }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(LiveTimer.clock(abs(left), up: over)).font(.system(size: 50, weight: .semibold).monospacedDigit())
+                    Text(LiveTimer.clock(abs(left), up: over || open)).font(.system(size: 50, weight: .semibold).monospacedDigit())
                         .foregroundStyle(over ? Color.orange : Color.primary)
                         .lineLimit(1).minimumScaleFactor(0.7)
-                    Text(over ? "over" : "left").font(.title3).foregroundStyle(.secondary)
+                    Text(over ? "over" : open ? "so far" : "left").font(.title3).foregroundStyle(.secondary)
                 }
-                RtBar(part: Self.part(on, c.date), tone: tone)
+                if !open { RtBar(part: Self.part(on, c.date), tone: tone) }
                 Text(on.line).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

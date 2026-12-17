@@ -49,7 +49,7 @@
 
   function mealNow() {
     const h = new Date().getHours();
-    return h < 11 ? "breakfast" : h < 16 ? "lunch" : h < 19 ? "snack" : "dinner";
+    return h < 6 ? "snack" : h < 11 ? "breakfast" : h < 16 ? "lunch" : h < 19 ? "snack" : "dinner";
   }
 
   const FIELDS = {
@@ -208,7 +208,7 @@
   function showToday(d) {
     const r = d.row, t = d.targets, box = $("tiles");
     box.textContent = "";
-    const late = new Date().getHours() >= 18;
+    const hour = new Date().getHours(), late = hour >= 18 || hour < 6;
     box.appendChild(tile("Sleep", r.sleep_h !== null ? fmt(r.sleep_h, 2) + " h" : null,
       t.sleep_h ? "goal " + fmt(t.sleep_h) + " h" : "", t.sleep_h && r.sleep_h !== null ? r.sleep_h / t.sleep_h : null,
       r.sleep_h !== null && t.sleep_h && r.sleep_h < t.sleep_h - 1));

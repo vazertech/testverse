@@ -432,7 +432,8 @@
     api("/api/health").then(h => { hflags = (h && h.row && h.row.flags) || []; paintUpdates(); }).catch(() => {});
   }
   function healthHtml() {
-    return pageHead(dateLine(new Date()), "Health") + '<div class="v2-stack"><div id="uiGymNow"></div>'
+    return pageHead(dateLine(new Date(Date.now() - 6 * 36e5)), "Health")
+      + '<div class="v2-stack"><div id="uiGymNow"></div>'
       + `<div class="v2-tiles" id="uiHealthNow">${tilesHtml({}, {}, true)}</div><div id="uiPhone"></div><div id="uiHealthFlags"></div><div id="uiLack"></div>`
       + '<div id="uiNext"></div>'
       + '<div class="v2-group v2-gap">' + item("health", IC.health, "Open the tracker", "Food, sleep, gym and work, a day at a time")

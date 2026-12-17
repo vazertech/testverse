@@ -45,8 +45,12 @@ export class Lips {
   when(c, i, text, at) { const w = c?.first && c.how.words[c.first[i] + this.count(text.slice(0, at))]; return w ? w[0] / 100 : null; }
 
   clock(a, now) {
-    const t = a.currentTime, p = this.p; if (!p || p.a !== a || p.src !== a.currentSrc) { this.p = { a, src: a.currentSrc, t, now }; this.heard = []; this.K.post?.({ lag: 1 }); return t; }
-    const guess = p.t + (now - p.now) / 1000 * (a.playbackRate || 1), e = t - guess; p.t = Math.abs(e) > .12 ? t : guess + e * .08; p.now = now; return p.t;
+    const t = a.currentTime, p = this.p; if (!p || p.a !== a || p.src !== a.currentSrc) { this.p = { a, src: a.currentSrc, t, now, last: t, seen: [[now, t]] }; this.heard = []; this.K.post?.({ lag: 1 }); return t; }
+    const rate = a.playbackRate || 1, d = (now - p.now) / 1000 * rate, guess = p.t + d; p.now = now;
+    if (t < p.last - .05) { p.last = p.t = t; p.seen = [[now, t]]; return t; }
+    p.last = t; p.seen.push([now, t]); while (p.seen.length > 2 && now - p.seen[0][0] > 400) p.seen.shift();
+    let top = -1e9; for (const [n, v] of p.seen) top = Math.max(top, v + (now - n) / 1000 * rate); const e = top - guess;
+    p.t = e > .3 ? top : Math.max(p.t, guess + clamp(e * .08, -d * .5, d * .5)); return p.t;
   }
   meter(v) { const p = this.p; if (p && this.cur?.loud && this.heard.length < 400) this.heard.push(p.t + (performance.now() - p.now) / 1000 * (p.a.playbackRate || 1), v); }
   sync(c) {

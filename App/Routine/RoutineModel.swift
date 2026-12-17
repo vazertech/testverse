@@ -20,6 +20,7 @@ struct RBlock: Codable, Hashable, Identifiable {
     var start: Int { RTime.rel(at) }
     var end: Int { start + mins }
     var endClock: String { RTime.clock(end) }
+    var bare: String { ["gym", "wake"].contains(kind) ? title.components(separatedBy: " · ")[0] : title }
 }
 
 enum RTime {
@@ -92,6 +93,10 @@ enum Routine {
         let last = stays.contains(b.kind) ? max(b.end, b.start + ring.every * ring.times + 15) : b.end
         return cur >= last ? .over : .start
     }
+    static let settle = 10, errand = 25, longest = 300, leave = 30
+    static let nudges = [0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90]
+    static let realCall = 3, redial = 5
+
     static func grace(_ b: RBlock) -> Int { b.kind == "meal" || RoutinePlan.isSmall(b) ? 0 : 30 }
     static func until(_ b: RBlock, from: Int) -> Int {
         if RoutinePlan.isSmall(b) || (b.kind == "meal" && from < b.start) { return from + b.mins }
@@ -363,6 +368,7 @@ struct RoutineSettings: Codable, Equatable {
     var mins: [String: Int]?
     var extra: [RoutineExtra]?
     var ringing: RoutineRinging?
+    var gymPlace: Bool?
 }
 
 struct RoutineOff: Codable, Equatable {
@@ -403,6 +409,16 @@ struct RoutineDay: Codable, Equatable {
     var finished: [String: String]?
     var meals: [String: String]?
     var details: [String: RoutineDetail]?
+    var away: RoutineAway?
+    var call: RoutineAway?
+    var held: [String: String]?
+}
+
+struct RoutineAway: Codable, Equatable {
+    var left: String
+    var gym = false
+    var back: String?
+    var ended: [String]?
 }
 
 struct RoutineDetail: Codable, Equatable {
@@ -419,12 +435,16 @@ struct RoutineOn: Equatable, Identifiable {
     var until: Int
     var note = ""
     var instead = ""
+    var open = ""
     var id: String { block.id }
+    func over(_ now: Date = Date()) -> Bool { open.isEmpty && end <= now }
     var tag: String { day + "|" + block.id + "|" + String(from) }
     var start: Date { RTime.moment(day, RTime.clock(from)) ?? Date() }
     var end: Date { start.addingTimeInterval(Double(until - from) * 60) }
-    var title: String { instead.isEmpty ? block.kind == "gym" ? block.title.components(separatedBy: " · ")[0] : block.title : instead }
+    var title: String { instead.isEmpty ? block.bare : instead }
     var line: String {
+        if open == "out" { return "Left home at " + RTime.clock(from) + ". It ends when you're back." }        // 0.96
+        if open == "call" { return "Since " + RTime.clock(from) + ". It ends when you hang up." }
         let by = from - block.start
         return "Started " + RTime.clock(from) + (by > Routine.onTime ? ", " + Routine.span(by) + " late" : "") + ", until " + RTime.clock(until)
     }

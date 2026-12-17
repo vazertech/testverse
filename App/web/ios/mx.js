@@ -36,7 +36,8 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
   };
   const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const today = () => ymd(new Date());
+  const lifeNow = () => new Date(Date.now() - 6 * 36e5);
+  const today = () => ymd(lifeNow()), calDay = () => ymd(new Date());
   const fmt = n => Math.round(Number(n) || 0).toLocaleString("en-IN");
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -248,7 +249,7 @@
       todayXP: dayXP(todayRow, t), todayRow, t };
   }
   function leftToday() {
-    const n = new Date(), end = new Date(n); end.setHours(23, 59, 59, 0);
+    const n = new Date(), end = new Date(n); end.setHours(n.getHours() < 6 ? 6 : 30, 0, 0, 0);
     const m = Math.max(0, Math.round((end - n) / 60000));
     return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min left` : `${m} min left`;
   }
@@ -322,7 +323,7 @@
   function weeksCard() {
     const rows = D.days || [], by = {};
     rows.forEach(r => { by[r.day] = r.workout; });
-    const end = new Date(), start = new Date(end); start.setDate(end.getDate() - ((end.getDay() + 6) % 7) - 28);
+    const end = lifeNow(), start = new Date(end); start.setDate(end.getDate() - ((end.getDay() + 6) % 7) - 28);
     const cells = [];
     for (let i = 0; i < 35; i++) {
       const d = new Date(start); d.setDate(start.getDate() + i);
@@ -338,7 +339,7 @@
   const dayOf = s => { const [y, m, d] = String(s || "").split("-").map(Number); return y ? new Date(y, m - 1, d) : null; };
   const shortDay = d => d ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "";
   function goalCard(e, tap) {
-    const by = dayOf(e.by), today = new Date(), nd = dayOf(e.nowDay);
+    const by = dayOf(e.by), today = lifeNow(), nd = dayOf(e.nowDay);
     const isToday = nd && nd.toDateString() === today.toDateString();
     const f = Math.max(0, Math.min(1, Number(e.part) || 0)), kgw = Number(e.perWeek) || 0;
     const kg1 = v => (Math.round((Number(v) || 0) * 10) / 10).toLocaleString("en-GB", { maximumFractionDigits: 1 });
@@ -382,7 +383,7 @@
   }
   function screenCard() {
     const day = D.pc && D.pc.today;
-    if (!day || !Array.isArray(day.hours) || day.day !== today()) return "";
+    if (!day || !Array.isArray(day.hours) || day.day !== calDay()) return "";
     const hrs = day.hours.slice(7, 24), vals = hrs.map(h => Math.round((h.active || 0) / 60));
     const tot = Math.round((day.active || 0) / 60), top = (day.apps || []).filter(a => a.app !== "Other")[0];
     return `<section class="mx-card mx-ins" data-mx="screen">${kick("Screen time · by hour", `<span class="mx-note">Minutes an hour</span>`)}`
@@ -546,8 +547,9 @@
       const btn = `<button type="button" class="on mx-det" data-mxopen="${to}/details" aria-label="Add details: ${what}">Add details</button>`
         + `<button type="button" class="on mx-fin" data-mxopen="${to}/done" aria-label="Done: ${what}">Done</button>`
         + (o.more ? `<button type="button" data-mxopen="${to}/more" aria-label="15 minutes more for ${what}">+15 min</button>` : "");
-      return `<div class="mx-ask mx-on" data-mxrun="${Number(o.start)}|${Number(o.end)}"><div role="button" tabindex="0" class="mx-ontop" data-mxopen="${to}" aria-label="${what}: open">`
-        + `<span class="mx-onh"><em>On now</em></span><span class="mx-onm"><b>${what}</b><strong></strong></span><small>${sub}</small><span class="mx-onbar"><i></i></span></div>`
+      const far = o.open === "out" || o.open === "call" ? o.open : "";
+      return `<div class="mx-ask mx-on" data-mxrun="${Number(o.start)}|${Number(o.end)}|${far}"><div role="button" tabindex="0" class="mx-ontop" data-mxopen="${to}" aria-label="${what}: open">`
+        + `<span class="mx-onh"><em>On now</em></span><span class="mx-onm"><b>${what}</b><strong></strong></span><small>${sub}</small>${far ? "" : `<span class="mx-onbar"><i></i></span>`}</div>`
         + `<div class="mx-askb${o.more ? " two" : " one"}">${btn}</div></div>`;
     }).join("");
     const line = R.night ? esc(R.night) : R.off ? "Off today · " + esc(R.off) : n ? `${run.length ? "Next " : ""}${esc(n.at)}–${esc(n.end)} ${esc(n.title)}`
@@ -559,12 +561,12 @@
   }
   function dayTick() {
     document.querySelectorAll("[data-mxrun]").forEach(c => {
-      const [a, b] = c.dataset.mxrun.split("|").map(Number), now = Date.now(), over = now >= b;
-      const s = over ? Math.floor((now - b) / 1000) : Math.ceil((b - now) / 1000), h = Math.floor(s / 3600), z = x => String(x).padStart(2, "0");
+      const run = c.dataset.mxrun.split("|"), far = run[2], [a, b] = run.slice(0, 2).map(Number), now = Date.now(), over = !far && now >= b;
+      const s = far ? Math.max(0, Math.floor((now - a) / 1000)) : over ? Math.floor((now - b) / 1000) : Math.ceil((b - now) / 1000), h = Math.floor(s / 3600), z = x => String(x).padStart(2, "0");
       const t = c.querySelector("strong"), w = c.querySelector("em"), i = c.querySelector(".mx-onbar i");
       c.classList.toggle("over", over);
       if (t) t.textContent = (over ? "+" : "") + (h ? `${h}:${z(Math.floor(s % 3600 / 60))}:${z(s % 60)}` : `${Math.floor(s / 60)}:${z(s % 60)}`);
-      if (w) w.textContent = over ? "Time's up" : "On now";
+      if (w) w.textContent = over ? "Time's up" : far === "out" ? "Out" : far === "call" ? "On the call" : "On now";
       if (i) i.style.width = Math.min(100, Math.max(2, (now - a) / Math.max(1, b - a) * 100)) + "%";
     });
   }
@@ -731,7 +733,7 @@
   }
   const MON = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
   const longDay = s => { const d = dayOf(s); return d ? `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}` : ""; };
-  const monday0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; };
+  const monday0 = () => { const d = lifeNow(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; };
   const weekBack = (s, mon) => { const t = dayOf(s); if (!t) return -1; const back = Math.round((mon - t) / 864e5); return back <= 0 ? 0 : Math.ceil(back / 7); };
   function weeks12(byDay) {
     const mon = monday0(), out = Array(12).fill(0);
@@ -806,7 +808,7 @@
   }
 
   function pcCard() {
-    const m = M(), a = D.pc, day = a && a.today && a.today.day === today() ? a.today : null;
+    const m = M(), a = D.pc, day = a && a.today && a.today.day === calDay() ? a.today : null;
     const st = m.pc === "on" ? "on" : m.pc === "off" ? "off" : "";
     const hrs = day && Array.isArray(day.hours) && day.hours.length === 24 ? day.hours : null;
     const now = new Date().getHours();
@@ -817,7 +819,7 @@
         + `<span class="mx-pcx" aria-hidden="true"><span>12a</span><span>6a</span><span>12p</span><span>6p</span></span>`;
     }
     const apps = day ? (day.apps || []).filter(x => x.app !== "Other" && x.seconds >= 60).slice(0, 2) : [];
-    const laps = ((a && a.laptops) || []).filter(l => l.today && l.today.day === today() && (l.today.active || 0) >= 60);
+    const laps = ((a && a.laptops) || []).filter(l => l.today && l.today.day === calDay() && (l.today.active || 0) >= 60);
     const foot = [apps.length ? "Most in " + apps.map(x => `${x.app} ${hm(x.seconds)}`).join(", ") : day ? "Nothing at the keys yet today" : "",
       ...laps.map(l => `${l.name} ${hm(l.today.active)}`)].filter(Boolean).join(" · ");
     const sub = st === "on" ? "On · sleep, wake, today's apps" : st === "off" ? "Off · wake it from here" : "Control her PC, wake it, put it to sleep";
@@ -1024,7 +1026,7 @@
     });
     const days = ((D.journal && D.journal.days) || []), by = {};
     days.forEach(d => { by[d.day] = (d.entries || []).length; });
-    const cells = [], end = new Date(), start = new Date(end); start.setDate(end.getDate() - ((end.getDay() + 6) % 7) - 21);
+    const cells = [], end = lifeNow(), start = new Date(end); start.setDate(end.getDate() - ((end.getDay() + 6) % 7) - 21);
     for (let i = 0; i < 28; i++) { const d = new Date(start); d.setDate(start.getDate() + i); const n = by[ymd(d)] || 0; cells.push(d > end ? "f" : n >= 6 ? "j3" : n >= 3 ? "j2" : n ? "j1" : ""); }
     const written = cells.filter(c => c && c !== "f").length;
     put($(".v2-dayh", life), "beforebegin", "jheat", `<section class="mx-card" data-mx="jheat">${kick("Four weeks of journal")}${daysRow()}${heat(cells)}`
@@ -1184,7 +1186,7 @@
   function histSeries(m) {
     const t = today(), logged = HD.rows.filter(r => !r.empty && m.val(r) != null);
     let from;
-    if (H.span) { const f = new Date(); f.setDate(f.getDate() - H.span + 1); from = ymd(f); }
+    if (H.span) { const f = lifeNow(); f.setDate(f.getDate() - H.span + 1); from = ymd(f); }
     else from = logged.length ? logged[logged.length - 1].day : t;
     const rows = !HD.rows.length || HD.rows[0].day < t ? [{ day: t, empty: true }].concat(HD.rows) : HD.rows;
     const days = rows.filter(r => r.day >= from && r.day <= t).map(r => ({ day: r.day, v: withLocal(H.k, r.day, r.empty ? null : m.val(r)) })).reverse();

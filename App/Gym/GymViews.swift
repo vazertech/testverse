@@ -152,7 +152,7 @@ struct GymHome: View {
         } else if book.onPlan {
             let next = book.ahead(1).first, d = next?.day ?? book.nextDay, list = book.planned(d)
             Button { path.append(.plan(d.id)) } label: {
-                planCard(title: d.name, line: (next.map { $0.when + " · " } ?? "Up next · ") + GymBook.planLine(list, minutes: d.minutes),
+                planCard(title: d.name, line: (next.map { $0.when + " · " } ?? "Up next · ") + GymBook.planLine(list, minutes: book.about(d)),
                          libs: list.map(\.lib), live: false)
             }
             .buttonStyle(ToolPress())

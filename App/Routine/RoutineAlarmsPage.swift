@@ -218,6 +218,7 @@ struct RtRinging: View {
                         RtChip(title: n == 0 ? "Once only" : "\(n) more", on: mine.times == n) { change { $0.times = n } }
                     }
                 }
+                RtCallRow().rtCard(22)
                 Text("Each alarm has Stop and one button for what it is: Start, Going, Eating now or Going to bed. Stop only makes it quiet. It rings again until you start it, cancel it or its time is over.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text("The iPhone has no ring length of its own, so Kosmos plays a tone that goes silent after that long. \"Until I stop it\" uses the phone's own alarm sound.")
@@ -253,35 +254,22 @@ struct RtRinging: View {
     }
 }
 
-struct RtLength: View {
-    @Binding var mins: Int
-    let until: String
-    let usual: [Int]
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Stepper(value: $mins, in: 5...600, step: 5) {
-                HStack(spacing: 6) {
-                    Text("Takes " + Routine.span(mins))
-                    Text("until " + until).foregroundStyle(.secondary)
-                }
-                .monospacedDigit()
-            }
-            FlowRow(spacing: 8) { ForEach(usual, id: \.self) { n in RtChip(title: Routine.span(n), on: mins == n) { mins = n } } }
-        }
-    }
-}
-
 struct RtAlarmEdit: View {
     let day: String
     let block: RBlock
     var start = ""
     var long = 0
+    var all = false
     let done: () -> Void
     @ObservedObject private var store = RoutineStore.shared
     @State private var at = Date()
     @State private var mins = 30
     @State private var ring = true
     @State private var every = false
+    @State private var project = ""
+    @State private var parts: [RtPart] = []
+    @State private var fed = false
+    @State private var always = false
     @State private var ready = false
 
     private var clock: String { RTime.hhmm(rtMinutes(at)) }
@@ -316,13 +304,17 @@ struct RtAlarmEdit: View {
         let p = result(), note = elsewhere(p)
         let end = p.blocks().filter { $0.id == block.id || $0.of == block.id }.map(\.end).max() ?? RTime.rel(clock) + mins
         return RtForm(title: block.title, button: "Save", action: save) {
-            RtTimePicker(title: "Starts", at: $at).rtCard(18)
-            RtLength(mins: $mins, until: RTime.clock(end), usual: Array(Set([whole, 15, 30, 60, 90])).sorted())
-            FlowRow(spacing: 8) {
-                RtChip(title: day == RTime.today() ? "Just today" : "Just that day", on: !every) { every = false }
-                RtChip(title: "Every day", on: every) { every = true }
+            VStack(alignment: .leading, spacing: 12) {
+                RtFromTo(from: $at, mins: $mins, side: end == RTime.rel(clock) + mins ? "" : ", with a pause, until " + RTime.clock(end))
+                RtPick(options: [(false, day == RTime.today() ? "Just today" : "Just that day"), (true, "Every day")], value: $every)
             }
-            Toggle("Rings", isOn: $ring).tint(.green)
+            if all && block.kind == "work" {
+                RtRows { RtProject(day: day, block: block, project: $project) { project = $0 }.padding(.horizontal, 16).frame(minHeight: 50) }
+            }
+            if all && block.kind == "meal" {
+                RtPlate(parts: parts) { new, all in withAnimation { parts = new }; fed = true; if all { always = true } }
+            }
+            RtRows { Toggle("Rings", isOn: $ring).tint(.green).padding(.horizontal, 16).frame(minHeight: 50) }
             RtMoves(before: store.blocks(day), after: p.blocks(), except: block.id)
             if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(.secondary) }
         }
@@ -332,6 +324,8 @@ struct RtAlarmEdit: View {
             at = RTime.moment(day, start.isEmpty ? block.at : start) ?? Date()
             mins = long > 0 ? long : whole
             ring = block.ring
+            project = block.project
+            parts = store.parts(day, block)
         }
     }
 
@@ -340,6 +334,8 @@ struct RtAlarmEdit: View {
         if clock != block.at || (every && was?.at != clock) { store.move(day, block, to: clock, every: every, push: true) }
         if mins != now || (every && was?.mins != mins) { store.length(day, block, mins, every: every) }
         if ring != block.ring { store.setRing(block.id, ring) }
+        if fed { store.setParts(day, block, parts, every: always) }
+        if project != block.project { store.setProject(day, block, project, every: false) }
         Haptic.done()
         done()
     }
@@ -423,23 +419,24 @@ struct RtExtraEdit: View {
             store.saveExtra(day, made)
             done()
         }) {
-            TextField("What is it?", text: $name).font(.title3).submitLabel(.done).rtCard(18)
-            RtTimePicker(title: "Starts", at: $at)
-            RtLength(mins: $mins, until: RTime.clock(RTime.rel(e.at) + mins), usual: [5, 15, 30, 60])
+            TextField("What is it?", text: $name).font(.title3).submitLabel(.done).rtCard(22)
             VStack(alignment: .leading, spacing: 12) {
-                FlowRow(spacing: 8) {
-                    RtChip(title: day == RTime.today() ? "Just today" : "Just that day", on: once) { once = true }
-                    RtChip(title: "Every day", on: !once && days.count == 7) { once = false; days = Set(week.map { $0.0 }) }
-                }
-                FlowRow(spacing: 8) {
-                    ForEach(week, id: \.0) { w in
-                        RtChip(title: w.1, on: !once && days.contains(w.0)) {
-                            if once { once = false; days = [w.0] } else if days.contains(w.0) { days.remove(w.0) } else { days.insert(w.0) }
+                RtFromTo(from: $at, mins: $mins)
+                RtPick(options: [(true, day == RTime.today() ? "Just today" : "Just that day"), (false, "On these days")], value: $once)
+                if !once {
+                    HStack(spacing: 6) {
+                        ForEach(week, id: \.0) { w in
+                            Button { if days.contains(w.0) { days.remove(w.0) } else { days.insert(w.0) }; Haptic.tap() } label: {
+                                Text(w.1.prefix(1)).font(.subheadline.weight(.semibold)).foregroundStyle(days.contains(w.0) ? Paper.page : Color.primary)
+                                    .frame(maxWidth: .infinity, minHeight: 42)
+                                    .background(Circle().fill(days.contains(w.0) ? Color.primary : RtFill.chip)).contentShape(Circle())
+                            }
+                            .buttonStyle(.plain).accessibilityLabel(w.1).accessibilityAddTraits(days.contains(w.0) ? .isSelected : [])
                         }
                     }
                 }
             }
-            Toggle("Rings", isOn: $ring).tint(.green)
+            RtRows { Toggle("Rings", isOn: $ring).tint(.green).padding(.horizontal, 16).frame(minHeight: 50) }
             if let t = tip {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(t.line).fixedSize(horizontal: false, vertical: true)
@@ -449,7 +446,8 @@ struct RtExtraEdit: View {
             }
             RtMoves(before: store.blocks(day), after: after, except: e.id)
             if !fresh {
-                Button("Delete", role: .destructive) { removing = true }
+                Button { removing = true } label: { Text("Delete it").font(.subheadline).foregroundStyle(Color.red).padding(.vertical, 6).contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
             }
         }
         .confirmationDialog("Delete " + extra.name + "?", isPresented: $removing, titleVisibility: .visible) {

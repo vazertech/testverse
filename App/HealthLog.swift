@@ -29,7 +29,7 @@ enum HealthLog {
         tell()
         guard waterToMoo, link.paired else { return "" }
         await flush()
-        let got = await link.toolCall("/api/health/log", ["kind": "water", "text": "", "data": ["liters": Double(ml) / 1000]])
+        let got = await link.toolCall("/api/health/log", ["kind": "water", "text": "", "data": ["liters": Double(ml) / 1000], "day": day])
         if let id = got?["id"] as? Int {
             if waterLast == "\(ml)||\(day)" { waterLast = "\(ml)|\(id)|\(day)" }
             tell()
@@ -65,12 +65,12 @@ enum HealthLog {
     private static var sleepParts: [String] { sleepLast.split(separator: "|", omittingEmptySubsequences: false).map(String.init) }
     static var sleepToday: (hours: Double, quality: Int)? {
         let p = sleepParts
-        guard p.count > 2, p[2] == ToolDay.key(), let h = Double(p[0]) else { return nil }
+        guard p.count > 2, p[2] == LifeDay.night(), let h = Double(p[0]) else { return nil }
         return (h, p.count > 3 ? Int(p[3]) ?? 0 : 0)
     }
 
     static func logSleep(_ hours: Double, quality: Int) async -> String {
-        let p = sleepParts, day = ToolDay.key()
+        let p = sleepParts, day = LifeDay.night()
         let old = p.count > 2 && p[2] == day ? Int(p[1]) : nil
         sleepLast = "\(hours)||\(day)|\(quality)"
         tell()
@@ -84,14 +84,14 @@ enum HealthLog {
     private static func sendSleep(_ hours: Double, _ quality: Int, _ day: String) async -> Bool {
         var data: [String: Any] = ["hours": hours]
         if quality > 0 { data["quality"] = quality }
-        guard let id = await link.toolCall("/api/health/log", ["kind": "sleep", "text": "", "data": data])?["id"] as? Int else { return false }
+        guard let id = await link.toolCall("/api/health/log", ["kind": "sleep", "text": "", "data": data, "day": day])?["id"] as? Int else { return false }
         if sleepLast == "\(hours)||\(day)|\(quality)" { sleepLast = "\(hours)|\(id)|\(day)|\(quality)" }
         return true
     }
 
     static func undoSleep() async {
         let p = sleepParts
-        guard p.count > 2, p[2] == ToolDay.key() else { sleepLast = ""; return }
+        guard p.count > 2, p[2] == LifeDay.night() else { sleepLast = ""; return }
         sleepLast = ""
         tell()
         if let id = Int(p[1]) { _ = await link.toolCall("/api/health/log/\(id)/undo", [:]) }
@@ -101,11 +101,10 @@ enum HealthLog {
         guard !flushing, link.paired, link.on else { return }
         flushing = true
         defer { flushing = false }
-        let day = ToolDay.key(), w = waterWaiting
-        if w.day != day { waterWaiting = ("", 0) }
-        else if w.ml > 0, waterToMoo,
-                (await link.toolCall("/api/health/log", ["kind": "water", "text": "", "data": ["liters": Double(w.ml) / 1000]]))?["id"] != nil {
-            if waterWaiting.day == day { waterWaiting = (day, max(0, waterWaiting.ml - w.ml)) }
+        let day = LifeDay.night(), w = waterWaiting
+        if w.ml > 0, waterToMoo,
+           (await link.toolCall("/api/health/log", ["kind": "water", "text": "", "data": ["liters": Double(w.ml) / 1000], "day": w.day]))?["id"] != nil {
+            if waterWaiting.day == w.day { waterWaiting = (w.day, max(0, waterWaiting.ml - w.ml)) }
         }
         let p = sleepParts
         if p.count > 2, p[2] == day, p[1].isEmpty, let h = Double(p[0]) {

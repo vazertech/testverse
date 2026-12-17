@@ -484,3 +484,12 @@ struct PulseGlance: Codable, Equatable {
         g.keep()
     }
 }
+
+enum LifeDay {
+    static let start: TimeInterval = 6 * 3600
+    static func key(_ d: Date = Date()) -> String { Board.dayF.string(from: d.addingTimeInterval(-start)) }
+    static func isToday(_ d: Date) -> Bool { key(d) == key() }
+    static func night(_ d: Date = Date()) -> String {
+        Calendar.current.component(.hour, from: d) >= 4 ? Board.dayF.string(from: d) : key(d)
+    }
+}

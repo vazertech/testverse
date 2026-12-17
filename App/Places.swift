@@ -2,6 +2,7 @@ import BackgroundTasks
 import CoreLocation
 import Foundation
 import SwiftUI
+import UIKit
 import UserNotifications
 
 @MainActor
@@ -76,6 +77,20 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
         return gyms.contains { said[$0.id] ?? (UserDefaults.standard.object(forKey: "moo.place.since." + $0.id) != nil) }
     }
 
+    var atHome: Bool? {
+        let homes = places.filter { $0.kindID == "home" }
+        guard !homes.isEmpty, mgr.authorizationStatus == .authorizedAlways else { return nil }
+        let all = homes.map { said[$0.id] ?? (UserDefaults.standard.object(forKey: "moo.place.in." + $0.id) as? Bool) }
+        return all.contains(true) ? true : all.contains(nil) ? nil : false
+    }
+    var hasHome: Bool { places.contains { $0.kindID == "home" } }
+    var always: Bool { mgr.authorizationStatus == .authorizedAlways }
+    func askAlways() {
+        if mgr.authorizationStatus == .notDetermined { mgr.requestAlwaysAuthorization() } else if let u = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(u)
+        }
+    }
+
     var nearGym: Bool? {
         guard let l = here, Date().timeIntervalSince(l.timestamp) < 600, l.horizontalAccuracy >= 0, l.horizontalAccuracy <= 250
         else { return nil }
@@ -90,7 +105,7 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func checkGym() {
-        let gyms = Set(places.filter(\.isGym).map(\.id))
+        let gyms = Set(places.filter { $0.isGym || $0.kindID == "home" }.map(\.id))
         for r in mgr.monitoredRegions where gyms.contains(r.identifier) { mgr.requestState(for: r) }
     }
 
@@ -98,6 +113,10 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard said[id] != inside else { return }
         said[id] = inside
         TabState.shared.tellGym()
+        if places.contains(where: { $0.id == id && $0.kindID == "home" }) {
+            UserDefaults.standard.set(inside, forKey: "moo.place.in." + id)
+            if !crossing { RoutineStore.shared.homeSaid(inside: inside) }
+        }
     }
 
     private static func load() -> [Place] {
@@ -241,9 +260,17 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
         then(l)
     }
 
+    private var crossing = false
+
     private func crossed(_ id: String, entered: Bool) {
         guard let p = places.first(where: { $0.id == id }) else { return }
+        crossing = true
         heard(id, inside: entered)
+        crossing = false
+        let store = RoutineStore.shared
+        let gym: String? = p.kindID == "home" ? entered ? store.backHome() : store.leftHome() : nil
+        if entered && p.isGym { store.reachedGym() }
+        if p.kindID == "home" { RoutineAlarms.shared.reschedule() }
         let key = "moo.place.since." + id
         var text = (entered ? "Got to " : "Left ") + p.name
         if entered {
@@ -259,7 +286,8 @@ final class Places: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
         if entered && p.isGym && GymStart.arrived(p.name) { return }
         let c = UNMutableNotificationContent()
-        c.body = "Logged: " + text
+        c.body = gym ?? "Logged: " + text
+        if gym != nil { c.userInfo = ["open": "routine/" + RTime.today() + "/gym"] }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
     }
 

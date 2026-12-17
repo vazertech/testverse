@@ -96,7 +96,7 @@ final class BodyStore: ObservableObject {
     var goalWeight: Double? { number("goal_weight_kg") }
     var goal: String { value("goal").isEmpty ? "fitness" : value("goal") }
     var goalName: String { Self.goals.first { $0.value == goal }?.label ?? "General fitness" }
-    var loggedToday: Bool { points.last.map { Calendar.current.isDateInToday($0.date) } ?? false }
+    var loggedToday: Bool { points.last?.day == ToolDay.key() }
 
     var start: Double? { points.first?.kg ?? current }
 
@@ -108,12 +108,12 @@ final class BodyStore: ObservableObject {
     }
 
     var lastLine: String {
-        guard let d = points.last?.date else { return current == nil ? "Not logged yet" : "From your profile" }
-        if Calendar.current.isDateInToday(d) { return "Logged today" }
-        if Calendar.current.isDateInYesterday(d) { return "Logged yesterday" }
+        guard let p = points.last else { return current == nil ? "Not logged yet" : "From your profile" }
+        if p.day == ToolDay.key() { return "Logged today" }
+        if p.day == ToolDay.key(Date().addingTimeInterval(-86400)) { return "Logged yesterday" }
         let f = DateFormatter()
         f.dateFormat = "d MMM"
-        return "Logged " + f.string(from: d)
+        return "Logged " + f.string(from: p.date)
     }
 
     func change(days: Int) -> Double? {
@@ -191,7 +191,7 @@ final class BodyStore: ObservableObject {
     func logWeight(_ kg: Double) {
         let v = (kg * 10).rounded() / 10
         guard v >= 30, v <= 250 else { note = "A weight between 30 and 250 kg."; return }
-        let body = try? JSONSerialization.data(withJSONObject: ["kind": "weight", "text": "", "data": ["kg": v]])
+        let body = try? JSONSerialization.data(withJSONObject: ["kind": "weight", "text": "", "data": ["kg": v], "day": ToolDay.key()])
         guard Outbox.add(method: "POST", path: "/api/health/log", query: nil, body: body) != nil else { return }
         mine[ToolDay.key()] = v
         pending["weight_kg"] = String(format: "%.1f", v)

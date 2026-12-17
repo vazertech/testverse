@@ -75,7 +75,7 @@ struct GymTab {
     var week: [Day] = []
 
     var today: Session? {
-        guard let s = session, s.day == Board.dayF.string(from: Date()) else { return nil }
+        guard let s = session, s.day == LifeDay.key() else { return nil }
         return s
     }
 
@@ -277,7 +277,7 @@ enum GymStart {
     }
 
     static var arrivalStamp: String? {
-        guard let v = current, Calendar.current.isDateInToday(v.at) else { return nil }
+        guard let v = current, LifeDay.isToday(v.at) else { return nil }
         return stamp(v.at)
     }
 
@@ -392,7 +392,7 @@ enum GymStart {
         let used = groups.filter { !(ticks[$0] ?? []).isEmpty }
         guard !used.isEmpty else { return }
         let d = UserDefaults.standard
-        let today = Board.dayF.string(from: Date())
+        let today = LifeDay.key()
         let cut = Board.dayF.string(from: Date().addingTimeInterval(-30 * 86_400))
         var byDay = days().filter { $0.key >= cut }
         var had = byDay[today] ?? []
@@ -501,7 +501,7 @@ final class GymPicker: ObservableObject {
             }
         }
         for (day, gs) in GymStart.days() { GymStart.mark(&when, gs, day) }
-        let today = Board.dayF.string(from: Date())
+        let today = LifeDay.key()
         var out: [String: Int] = [:]
         for (g, day) in when { out[g] = GymStart.daysBetween(day, today) }
         lastDays = out
@@ -643,7 +643,7 @@ final class GymPicker: ObservableObject {
     }
 
     func todayPicks(fallback: String) -> String {
-        let ids = GymStart.days()[Board.dayF.string(from: Date())] ?? []
+        let ids = GymStart.days()[LifeDay.key()] ?? []
         var names: [String] = []
         for id in ids {
             if let g = groups.first(where: { $0.id == id }) { names.append(g.name) }

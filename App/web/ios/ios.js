@@ -562,10 +562,15 @@
     tag();
   }
   const PAST = { day: "", n: 0 };
-  const ago = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return d; };
+  const ago = n => { const d = new Date(Date.now() - 6 * 36e5); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return d; };
   const dayText = n => ago(n).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
   const dayLine = n => n === 1 ? `For yesterday, ${dayText(1)}` : `For ${dayText(n)}`;
   const PAST_AT = "21:00";
+  const pastAt = at => {
+    if (!/^0?[0-5]:/.test(at)) return PAST.day + " " + at;
+    const d = new Date(PAST.day + "T12:00:00"); d.setDate(d.getDate() + 1);
+    return ymd(d) + " " + at;
+  };
   function openPast(from, n) {
     const sh = document.getElementById("sheet");
     if (sh && !sh.dataset.iosPast) {
@@ -607,7 +612,7 @@
       try {
         const b = JSON.parse(o.body);
         if (path === "/api/tasks") b.day = PAST.day;
-        else if (!/^\d{4}-/.test(String(b.at || ""))) b.at = PAST.day + " " + (b.at || PAST_AT);
+        else if (!/^\d{4}-/.test(String(b.at || ""))) b.at = pastAt(String(b.at || PAST_AT));
         o = Object.assign({}, o, { body: JSON.stringify(b) });
       } catch (_) { /* sent as it was */ }
     }

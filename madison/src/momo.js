@@ -113,7 +113,7 @@ class Momo {
     this.touchKick = null; this.last = 0; this.raf = 0; this.step = 0; this.q = { level: 0, sum: 0, n: 0, was: 0, done: false };
     this.tq = new THREE.Quaternion(); this.tx = new V3(1, 0, 0); this.loop = this.loop.bind(this);
     K.on(ev => { if (ev.type === "heard") this.talk.note = ev.text; else if (ev.type === "line") this.lips.event({ ...ev, type: "audio" }); else { this.lips.event(ev); this.feel.event(ev); } });
-    this.stage.bind({ on: e => this.here(e), top: () => this.box?.top || 1.7, tap: (x, y, long) => this.tap(x, y, long), twice: () => { if (this.stage.room) this.closet?.go(this.closet.tab); else this.stage.reset(); }, down: () => { try { K.touch?.onTouchStart?.(); } catch (_) {} } });
+    this.stage.bind({ on: e => this.here(e), top: () => (this.box?.top || 1.7) + (this.wr?.lift || 0), tap: (x, y, long) => this.tap(x, y, long), twice: () => { if (this.stage.room) this.closet?.go(this.closet.tab); else this.stage.reset(); }, down: () => { try { K.touch?.onTouchStart?.(); } catch (_) {} } });
     document.addEventListener("visibilitychange", () => { if (!document.hidden && !this.hidden) this.start(); });
     this.mood();
     setInterval(() => this.mood(), 60000);
@@ -293,7 +293,8 @@ class Momo {
     wr.coverLight(key, { size: 1024 });
     root.traverse(m => { if (m.isMesh && /Legs/.test(m.material.name)) m.receiveShadow = false; });
     await wr.wear(Closet.last(K, cfg.wardrobe)).catch(() => wr.wear(cfg.wardrobe.default)); if (gone()) return;
-    const contact = this.contact = new MomoContact(root), nodes = this.nodes = new MomoNodes(root, contact);
+    const heels = wr.barefoot();
+    const contact = this.contact = new MomoContact(root), nodes = this.nodes = new MomoNodes(root, contact, cfg.wardrobe.items);
     contact.dress(); nodes.dress();
     this.springs = new MomoSprings(root, Object.fromEntries(Object.entries(cfg.cfg.looks.jiggle || {}).filter(([k]) => !/pectoral|glute/.test(k))), { colliders: cfg.cfg.looks.colliders || [], contact: null });
     const mv = this.moves = new MomoMoves(root, cfg.moves, { face, contact, seed: (Math.random() * 1e9) | 0 });
@@ -301,7 +302,7 @@ class Momo {
     root.updateMatrixWorld(true);
     this.tongue = ["tongue02", "tongue03", "tongue04", "tongue05"].map(n => root.getObjectByName(n)).filter(Boolean).map(b => [b, b.quaternion.clone()]);
     const head = root.getObjectByName("head"); this.headBone = head; this.box.top = head.getWorldPosition(new V3()).y + .2;
-    this.feet(); this.applyLook(); this.size(); this.frameNow(1, true);
+    this.feet(); heels(); this.applyLook(); this.size(); this.frameNow(1, true);
     this.closet = new Closet(this, K);
     this.watch = new ResizeObserver(() => this.size()); this.watch.observe(this.canvas);
     for (let i = 0; i < 3; i++) this.pose(1 / 60, performance.now());
@@ -309,7 +310,7 @@ class Momo {
     if (r.compileAsync) await r.compileAsync(S, this.cam).catch(() => {});
     if (gone()) return;
     this.draw(1 / 60);
-    root.traverse(o => { for (const l of Object.values(o.geometry?.morphAttributes || {})) for (const a of l) if (a.isBufferAttribute) a.array = new a.array.constructor(0); });
+    root.traverse(o => { if (/^Wear_/.test(o.name)) return; for (const l of Object.values(o.geometry?.morphAttributes || {})) for (const a of l) if (a.isBufferAttribute) a.array = new a.array.constructor(0); });
     this.lips.start(n => this.fetched(n));
     this.ready = true; this.note.hidden = true; document.getElementById("face").style.background = "";
     K.tell?.();
@@ -354,7 +355,7 @@ class Momo {
     this.tone?.exposure(Math.pow(2, this.cfg?.light?.exposure || 0) * L.exp * this.bright).tint(...L.tint).background(new THREE.Color(L.bg[0]), new THREE.Color(L.bg[1]));
   }
 
-  frameNow(dt = 1 / 60, now = false) { this.stage.frame(this.cam, this.headBone.getWorldPosition(this.hp || (this.hp = new V3())), this.box.top, dt, now); }
+  frameNow(dt = 1 / 60, now = false) { this.stage.frame(this.cam, this.headBone.getWorldPosition(this.hp || (this.hp = new V3())), this.box.top + this.wr.lift, dt, now); }
   light(look, bright) {
     if (LOOKS[look]) { this.look = look; K.set("kosmos.momo.look", look); }
     if (bright) { this.bright = clamp(+bright || 1, .6, 1.5); K.set("kosmos.momo.bright", this.bright); }
@@ -389,16 +390,17 @@ class Momo {
     T.tick(now, dt, { F, M, audio: K.playing, state: document.getElementById("face")?.dataset.state, quiet: quiet || room, lips: this.lips }); if (room) { M.auto = false; this.closet?.tick(now); }
     const w = {}, X = { jaw: 0, down: 0, up: 0, pitch: 0, turn: 0, tilt: 0 }, head = [0, 0, 0]; let chest = 0;
     const add = (keys, k) => { if (k) for (const n in keys) if (n in X) X[n] += keys[n] * k; else w[n] = (w[n] || 0) + keys[n] * k; };
-    const s = F.x, own = M.busy && M.em.e.face.length ? .5 : 1, up = x => Math.min(1.05, .42 + x * .9), burst = 1 + .18 * bell(clamp((now - F.tc - 250) / 1300, 0, 1), .25, .65);
+    const s = F.x, own = this.own = (this.own ?? 1) + ((M.busy && M.em.e.face.length ? .5 : 1) - (this.own ?? 1)) * (1 - Math.exp(-dt / .22)), up = x => Math.min(1.05, .42 + x * .9), burst = 1 + .18 * bell(clamp((now - F.tc - 250) / 1300, 0, 1), .25, .65);
     const C = K.playing && !K.playing.paused ? this.lips.read(K.playing) : null, en = this.en = (this.en || 0) + ((C ? clamp(C.loud[Math.min(C.T - 1, Math.max(0, Math.round((K.playing.currentTime || 0) * 100)))] * 9, 0, 1) : .55) - (this.en || 0)) * (1 - Math.exp(-dt / .28));
     add(FACE[F.e], F.w * up(s) * own * burst * (.86 + .26 * en));
+    if (F.from !== F.e) add(FACE[F.from], (1 - F.w) * up(s) * own);
     const speaks = !!K.playing && !K.playing.paused && !K.playing.ended, V = this.vary || (this.vary = { e: "", i: -1, n: -1, t: 0, on: [] }), list = VARY[F.e] || [];
     if (F.e !== V.e || (speaks && F.seg?.tr && F.seg.i !== V.i && now - V.t > 1100) || now - V.t > (speaks ? 4600 : 7500)) {
       const c = list.map((_, i) => i).filter(i => F.e !== V.e || i !== V.n); V.n = c.length ? c[Math.floor(Math.random() * c.length)] : -1; V.e = F.e; V.i = F.seg?.i ?? -1; V.t = now; if (V.n >= 0 && !V.on.some(v => v.k === list[V.n])) V.on.push({ k: list[V.n], w: 0 });
     }
     for (const v of V.on) { v.w += ((v.k === list[V.n] ? 1 : 0) - v.w) * (1 - Math.exp(-dt / .24)); add(v.k, v.w * up(s) * own * (quiet ? .5 : 1)); } V.on = V.on.filter(v => v.w > .004 || v.k === list[V.n]);
-    const n1 = (a, b) => Math.sin(now * a + b) * .6 + Math.sin(now * a * 2.3 + b * 3) * .4, live = speaks ? 1 : .55;
-    add({ browInnerUp: .07 * n1(.0011, 1), browOuterUpLeft: .08 * n1(.0009, 2), browOuterUpRight: .08 * n1(.00083, 5), mouthSmileLeft: .06 * n1(.0007, 3), mouthSmileRight: .06 * n1(.00076, 7), cheekSquint: .05 * n1(.0006, 4) }, live);
+    const n1 = (a, b) => Math.sin(now * a + b) * .6 + Math.sin(now * a * 2.3 + b * 3) * .4, live = speaks ? 1 : .55, lv = this.lv = (this.lv || 0) + ((speaks ? 1 : 0) - (this.lv || 0)) * (1 - Math.exp(-dt / .5));
+    add({ browInnerUp: .07 * n1(.0011, 1), browOuterUpLeft: .08 * n1(.0009, 2), browOuterUpRight: .08 * n1(.00083, 5), mouthSmileLeft: .06 * lv * n1(.0007, 3), mouthSmileRight: .06 * lv * n1(.00076, 7), cheekSquint: .05 * lv * n1(.0006, 4) }, live);
     const nod = F.w * (NOD[F.e] ?? 1) + (1 - F.w) * (NOD[F.from] ?? 1), posture = (e, k) => { const p = POSE[e]; if (p) { head[1] += p[0] * k; head[2] += p[1] * k; } };
     posture(F.e, F.w * s * 1.6); if (F.from !== F.e) posture(F.from, (1 - F.w) * s * 1.6);
     for (const g of F.acc) {
@@ -411,9 +413,10 @@ class Momo {
     const jt = clamp((v - .05) * .5, 0, .30), rt = talking ? smooth((this.voice.round - .5) / .45) * .85 : 0, to = (a, b, tau) => a + (b - a) * (1 - Math.exp(-dt / tau));
     if (v > L.peak + .06) { if (!L.rise) { L.rise = true; L.want = Math.random() * 2 - 1; } L.peak = v; } else if (v < L.peak - .08) { L.rise = false; L.peak = v; }
     L.j = to(L.j, jt, jt > L.j ? .035 : .06); L.r = to(L.r, rt, .07); L.h = to(L.h, talking && this.voice.hum ? 1 : 0, .04); L.w = to(L.w, talking ? L.want : 0, .07);
-    const Q = this.lips.at(K.playing, now, dt), qm = Q ? Q.on : 0, say = Q ? Q.on * Q.talk : 0, ql = 1 - qm, shut = Q ? Q.shut * qm : 0, tuck = Q ? Q.tuck * qm : 0;
+    const Q = this.lips.at(K.playing, now, dt), qm = Q ? Q.on : 0, say = this.say = to(this.say || 0, Q ? Q.on * Q.talk : 0, Q && Q.on * Q.talk > (this.say || 0) ? .04 : .16), ql = 1 - qm, shut = Q ? Q.shut * qm : 0, tuck = Q ? Q.tuck * qm : 0;
     const j = L.j * ql, r = L.r, open = clamp((j + (Q ? Q.jaw * qm : 0)) / .3, 0, 1), on = clamp(j / .05, 0, 1), hum = L.h * ql, wide = Math.max(0, L.w) * (1 - r), slim = Math.max(0, -L.w);
     const beat = clamp((j + (Q ? Q.beat * qm : 0)) / .3, 0, 1);
+    const fm = this.fm || (this.fm = {}); for (const k in fm) if (!(k in w)) w[k] = 0; for (const k in w) if (/^(mouth|momo|jaw|cheek)/.test(k)) { const v = fm[k] = to(fm[k] || 0, w[k], .085); w[k] = v; if (Math.abs(v) < 1e-4) delete fm[k]; }
     const part = 1 - Math.max(shut, tuck * .7), ring = Q ? clamp((Q.puc + Q.fun) * 1.3, 0, 1) * qm : 0;
     for (const k in w) if (MOUTH.test(k)) w[k] *= (1 - .7 * clamp(j / .14, 0, 1)) * (1 - .85 * say) * part; else if (/^mouth(Smile|Dimple)|^momoSmile/.test(k)) w[k] *= (1 - .38 * open) * (1 - .25 * say) * (1 - .55 * ring) * (/Wide/.test(k) ? part : 1);
     X.jaw *= (1 - on) * (1 - say);

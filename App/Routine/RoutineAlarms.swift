@@ -67,6 +67,7 @@ final class RoutineAlarms: ObservableObject {
     func nextLook(_ now: Date = Date()) -> Double {
         let t = Int(now.timeIntervalSince1970), long = RoutineStore.shared.settings.ringSet.secs
         if sets.contains(where: { $0.at <= t && t - $0.at < (long > 0 ? long + 20 : 600) }) { return 3 }
+        if RoutineCalls.shared.since != nil { return 20 }
         guard let next = sets.filter({ $0.at > t }).map(\.at).min() else { return 300 }
         let gap = Double(next - t)
         if gap <= 20 { return 3 }
@@ -80,11 +81,20 @@ final class RoutineAlarms: ObservableObject {
             let ans = store.answers(day)
             for b in store.blocks(day) where b.ring && ans[b.key] == nil && !store.isOff(b, day) && !store.begun(day, b) {
                 if !b.of.isEmpty && Routine.stays.contains(b.kind) { continue }
-                if let at = RTime.moment(day, b.at) { out.append((day, b, at)) }
+                guard let at = RTime.moment(day, b.at) else { continue }
+                out.append((day, b, store.ringsAt(day, b, now).flatMap { RTime.moment(day, RTime.clock($0)) } ?? at))
             }
         }
         return Routine.rings(out, repeats: repeats, now: now)
     }
+
+    private func toSet(_ now: Date = Date()) -> [Routine.Ring] {
+        let list = rings(now: now)
+        holding = RoutineCalls.shared.hold(now)
+        return holding.map { Routine.held(list, until: $0) } ?? list
+    }
+    private var holding: Date?
+    var stale: Bool { RoutineCalls.shared.hold() != holding }
 
     func again(_ day: String, _ block: RBlock) -> Date? {
         guard enabled, day == RTime.today() || day == RTime.add(RTime.today(), 1) else { return nil }
@@ -103,11 +113,11 @@ final class RoutineAlarms: ObservableObject {
             setNotes(loud: [])
             return
         }
-        guard #available(iOS 26.0, *) else { state = "old"; setNotes(loud: rings()); return }
+        guard #available(iOS 26.0, *) else { state = "old"; setNotes(loud: toSet()); return }
         let manager = AlarmManager.shared
         var auth = manager.authorizationState
         if auth == .notDetermined { auth = (try? await manager.requestAuthorization()) ?? .denied }
-        guard auth == .authorized else { state = "off"; count = 0; setNotes(loud: rings()); return }
+        guard auth == .authorized else { state = "off"; count = 0; setNotes(loud: toSet()); return }
         state = ""
         let refused = await setAlarms()
         missed = refused.count
@@ -120,7 +130,7 @@ final class RoutineAlarms: ObservableObject {
         let stamp = Int(now.timeIntervalSince1970), secs = store.settings.ringSet.secs
         var ring: [String: Routine.Ring] = [:]
         var want: [RoutineSet] = []
-        for r in rings(now: now).sorted(by: { (Routine.rank($0, now), $0.at) < (Routine.rank($1, now), $1.at) }) {
+        for r in toSet(now).sorted(by: { (Routine.rank($0, now), $0.at) < (Routine.rank($1, now), $1.at) }) {
             let says = Self.title(r.block, store: store, again: r.n, day: r.day) + "|" + Routine.press(r.block.kind).text + "|\(secs)"
             let s = RoutineSet(at: Int(r.at.timeIntervalSince1970), day: r.day, block: r.block.id, says: says)
             ring[s.key] = r
@@ -298,7 +308,21 @@ final class RoutineAlarms: ObservableObject {
         }
         let horizon = now.addingTimeInterval(30 * 3600)
         var made: [String] = []
-        for r in loud.sorted(by: { $0.at < $1.at }).prefix(30) {
+        let quiet = UNNotificationSound(named: UNNotificationSoundName("kosmos-quiet.caf"))
+        let home = enabled ? store.nudges(now).filter { n in !ringing.contains { abs($0.timeIntervalSince(n.at)) < 60 } } : []
+        for (i, n) in home.enumerated() {
+            let id = "routine.n.\(today).\(i)"
+            add(id, at: n.at, title: n.title, body: n.body, open: "routine/\(today)/gym", how: .timeSensitive, sound: quiet)
+            made.append(id)
+        }
+        if enabled, let hold = holding {
+            for r in rings(now: now) where r.at < hold && r.n == 0 {
+                let id = "routine.c.\(r.day).\(r.block.id)"
+                add(id, at: r.at, title: r.block.title, body: "You're on a call, so it rings after that.", open: "routine/\(r.day)/\(r.block.id)", how: .timeSensitive, sound: quiet)
+                made.append(id)
+            }
+        }
+        for r in loud.sorted(by: { $0.at < $1.at }).prefix(30 - min(made.count, 12)) {
             let id = "routine.ring.\(r.day).\(r.block.id).\(r.n)"
             add(id, at: r.at, title: Self.title(r.block, store: store, again: r.n, day: r.day), body: "Tap to start it, or to say later",
                 open: "routine/\(r.day)/\(r.block.id)", how: .timeSensitive)
@@ -316,11 +340,12 @@ final class RoutineAlarms: ObservableObject {
         notes = made
     }
 
-    private func add(_ id: String, at: Date, title: String, body: String, open: String, how: UNNotificationInterruptionLevel) {
+    private func add(_ id: String, at: Date, title: String, body: String, open: String, how: UNNotificationInterruptionLevel,
+                     sound: UNNotificationSound = .default) {
         let n = UNMutableNotificationContent()
         n.title = title
         n.body = body
-        if how != .passive { n.sound = .default }
+        if how != .passive { n.sound = sound }
         n.interruptionLevel = how
         if !open.isEmpty { n.userInfo = ["open": open] }
         let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)

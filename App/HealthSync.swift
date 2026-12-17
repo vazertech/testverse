@@ -82,7 +82,7 @@ final class HealthSync: ObservableObject {
 
     func sync(now force: Bool = false) async {
         guard MooLink.shared.on, force || Date().timeIntervalSince(sentAt) > 15 * 60 else { return }
-        let today = cal.startOfDay(for: Date())
+        let today = day(of: Date())
         let days = (0..<7).compactMap { cal.date(byAdding: .day, value: -$0, to: today) }.reversed().map { $0 }
         var out: [Date: [String: Any]] = [:]
         var source = "motion"
@@ -113,8 +113,12 @@ final class HealthSync: ObservableObject {
         }
     }
 
+    private func day(of d: Date) -> Date { cal.startOfDay(for: d.addingTimeInterval(-LifeDay.start)) }
+    private func begins(_ day: Date) -> Date { cal.date(bySettingHour: 6, minute: 0, second: 0, of: day) ?? day.addingTimeInterval(LifeDay.start) }
+
     private func healthDays(_ days: [Date], into out: inout [Date: [String: Any]]) async throws {
-        guard let first = days.first, let end = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date())) else { return }
+        guard let oldest = days.first, let end = cal.date(byAdding: .day, value: 1, to: begins(day(of: Date()))) else { return }
+        let first = begins(oldest)
         let span = HKQuery.predicateForSamples(withStart: first, end: end)
         for (id, key, unit) in Self.sums + Self.avgs {
             let avg = Self.avgs.contains { $0.0 == id }
@@ -123,14 +127,14 @@ final class HealthSync: ObservableObject {
                 options: avg ? .discreteAverage : .cumulativeSum, anchorDate: first, intervalComponents: DateComponents(day: 1))
             for s in try await q.result(for: store).statistics() {
                 let v = avg ? s.averageQuantity()?.doubleValue(for: unit) : s.sumQuantity()?.doubleValue(for: unit)
-                if let v, v > 0 { out[cal.startOfDay(for: s.startDate), default: [:]][key] = v }
+                if let v, v > 0 { out[day(of: s.startDate), default: [:]][key] = v }
             }
         }
         let wq = HKStatisticsCollectionQueryDescriptor(
             predicate: .quantitySample(type: HKQuantityType(.bodyMass), predicate: span),
             options: .mostRecent, anchorDate: first, intervalComponents: DateComponents(day: 1))
         for s in try await wq.result(for: store).statistics() {
-            if let v = s.mostRecentQuantity()?.doubleValue(for: .gramUnit(with: .kilo)) { out[cal.startOfDay(for: s.startDate), default: [:]]["weight_kg"] = v }
+            if let v = s.mostRecentQuantity()?.doubleValue(for: .gramUnit(with: .kilo)) { out[day(of: s.startDate), default: [:]]["weight_kg"] = v }
         }
         try await nights(days, into: &out)
         try await workouts(span, into: &out)
@@ -183,7 +187,7 @@ final class HealthSync: ObservableObject {
                                     "minutes": w.duration / 60]
             if let k = w.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie()) { x["kcal"] = k }
             if let m = w.statistics(for: HKQuantityType(.distanceWalkingRunning))?.sumQuantity()?.doubleValue(for: .meterUnit(with: .kilo)) { x["km"] = m }
-            let d = cal.startOfDay(for: w.startDate)
+            let d = day(of: w.startDate)
             var list = out[d]?["workouts"] as? [[String: Any]] ?? []
             if list.count < 12 { list.append(x) }
             out[d, default: [:]]["workouts"] = list
@@ -219,9 +223,9 @@ final class HealthSync: ObservableObject {
     private func motionDays(_ days: [Date], into out: inout [Date: [String: Any]]) async {
         guard CMPedometer.isStepCountingAvailable(), CMPedometer.authorizationStatus() == .authorized else { return }
         for d in days {
-            guard let end = cal.date(byAdding: .day, value: 1, to: d) else { continue }
+            guard let end = cal.date(byAdding: .day, value: 1, to: begins(d)) else { continue }
             let got: CMPedometerData? = await withCheckedContinuation { k in
-                pedo.queryPedometerData(from: d, to: min(end, Date())) { data, _ in k.resume(returning: data) }
+                pedo.queryPedometerData(from: begins(d), to: min(end, Date())) { data, _ in k.resume(returning: data) }
             }
             guard let p = got else { continue }
             var x = out[d] ?? [:]

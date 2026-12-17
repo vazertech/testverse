@@ -190,7 +190,7 @@ extension RoutineStore {
             setFood(day, k, every || t == RtPlan.text(RtPlan.parts(settings.meals[k] ?? "")) ? nil : t)
         }
         if let a = answers(day)[b.key], a.choice == "planned" {
-            answer(day, b, "planned", at: a.at)
+            answer(day, b, "planned", at: a.at, filed: true)
         }
     }
 }
