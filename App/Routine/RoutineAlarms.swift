@@ -85,7 +85,25 @@ final class RoutineAlarms: ObservableObject {
                 out.append((day, b, store.ringsAt(day, b, now).flatMap { RTime.moment(day, RTime.clock($0)) } ?? at))
             }
         }
+        for h in holds(now) { out = Routine.waits(out, day: today, after: h.after, until: h.until) }
         return Routine.rings(out, repeats: repeats, now: now)
+    }
+
+    private func holds(_ now: Date) -> [(after: RBlock, until: Date)] {
+        let store = RoutineStore.shared, day = RTime.today(now), ans = store.answers(day)
+        func plain(_ b: RBlock) -> Bool { !RoutinePlan.isSmall(b) && !Routine.fixed.contains(b.kind) }
+        var out: [(after: RBlock, until: Date)] = []
+        for o in store.on(now) where o.day == day && o.open.isEmpty && plain(o.block) {
+            if let t = RTime.moment(day, RTime.clock(max(o.until, o.from + o.block.mins))), t > now { out.append((o.block, t)) }
+        }
+        for b in store.blocks(day) where b.ring && b.of.isEmpty && plain(b) && ans[b.key] == nil && store.startedAt(day, b) == nil
+            && !store.isOff(b, day) && !store.settled(day, b) {
+            guard let at = store.ringsAt(day, b, now).flatMap({ RTime.moment(day, RTime.clock($0)) }) ?? RTime.moment(day, b.at), at <= now else { continue }
+            let last = (Routine.asks(b) ? repeats : repeats.filter { $0 < b.mins }).max() ?? 0
+            let t = at.addingTimeInterval(Double(last + b.mins) * 60)
+            if t > now { out.append((b, t)) }
+        }
+        return out
     }
 
     private func toSet(_ now: Date = Date()) -> [Routine.Ring] {

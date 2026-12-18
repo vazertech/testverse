@@ -127,6 +127,15 @@ final class RoutineStore: ObservableObject {
         return RTime.nowRel(now) >= RTime.rel(since) + b.mins ? (b, since) : nil
     }
 
+    func sleepNow(_ day: String, _ now: Date = Date()) -> (left: Int, up: String)? {
+        guard let up = lateWake(day, bed: RTime.clock(RTime.nowRel(now)))?.wake ?? wakeTime(after: day), let at = RTime.moment(RTime.add(day, 1), up) else { return nil }
+        let left = Int(at.timeIntervalSince(now) / 60) / 5 * 5
+        return left > 0 ? (left, up) : nil
+    }
+    func sleepLine(_ day: String, _ now: Date = Date()) -> String {
+        sleepNow(day, now).map { "Go now and you get " + Routine.span($0.left) + ", up at " + $0.up + "." } ?? ""
+    }
+
     func bedSince(_ day: String) -> String {
         let at = bedTime(day), was = (dayData(day).delays ?? []).first { $0.block == "bed" }?.from ?? at
         return RTime.rel(was) < RTime.rel(at) ? was : at
@@ -541,7 +550,7 @@ final class RoutineStore: ObservableObject {
         let n = upcoming(), to = RTime.clock(o.until)
         let then = n.map { "then " + Self.low($0.title) }
         if !o.open.isEmpty {
-            return DayNow(tag: o.tag, title: o.title, icon: Routine.icon(o.block), line: o.open == "out" ? "Ends when you're back home" : o.open == "game" ? "Ends when you stop playing" : "Ends when you hang up",
+            return DayNow(tag: o.tag, title: o.title, icon: Routine.icon(o.block), line: o.open == "out" ? "Ends when you're back home" : o.open == "game" ? "Ends when you stop" : "Ends when you hang up",
                           over: "", more: false, gym: o.block.kind == "gym", start: o.start,
                           end: o.start.addingTimeInterval(Double(Routine.longest) * 60), open: o.open)
         }
@@ -908,14 +917,28 @@ final class RoutineStore: ObservableObject {
         if !told.isEmpty { TabState.shared.tellRoutine(told) }
     }
 
+    func cardLine(_ day: String, _ b: RBlock) -> String {
+        if b.kind == "meal", !food(day, b).isEmpty { return RtPlan.text(parts(day, b)) }
+        return ["wake", "bed"].contains(b.kind) ? "" : Routine.span(b.mins) + ", until " + b.endClock
+    }
+
+    func after(_ b: RBlock) -> RBlock? {
+        let day = RTime.today(), ans = answers(day)
+        return blocks(day).first { x in x.start > b.start && x.id != b.id && !isOff(x, day) && ans[x.key] == nil && !begun(day, x) }
+    }
+
     private func card() -> String {
         let day = RTime.today(), run = on(), n = run.isEmpty ? next() : upcoming(), wait = toAnswer(), off = dayData(day).off
         var card: [String: Any] = ["day": day, "type": type(day), "wait": wait.map { $0.title },
                                    "open": wait.map { b -> [String: Any] in
                                        let s = step(day, b)
-                                       return ["id": b.id, "title": b.title, "at": b.at, "late": isLate(day, b), "go": s.title, "direct": s.direct]
+                                       return ["id": b.id, "title": b.title, "at": b.at, "late": isLate(day, b), "go": s.title, "direct": s.direct, "sub": cardLine(day, b)]
                                    }]
-        if let n { card["next"] = ["title": n.title, "at": n.at, "end": n.endClock, "kind": n.kind] }
+        if let n {
+            card["next"] = ["id": n.id, "title": n.title, "low": Self.low(n.title), "at": n.at, "kind": n.kind, "sub": cardLine(day, n),
+                            "start": Int((RTime.moment(day, n.at) ?? Date()).timeIntervalSince1970 * 1000)] as [String: Any]
+            if run.isEmpty, let m = after(n) { card["then"] = ["title": m.title, "low": Self.low(m.title), "at": m.at] }
+        }
         card["on"] = run.map { o -> [String: Any] in
             ["id": o.block.id, "title": o.title, "note": o.note, "line": o.line, "more": canAdd(o), "open": o.open,
              "start": Int(o.start.timeIntervalSince1970 * 1000), "end": Int(o.end.timeIntervalSince1970 * 1000)]

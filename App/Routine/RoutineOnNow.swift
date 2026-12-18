@@ -3,6 +3,8 @@ import SwiftUI
 struct RtOnFace: View {
     let on: RoutineOn
     var titled = true
+    var compact = false
+    var lined = true
     @ObservedObject private var look = Look.shared
 
     var body: some View {
@@ -10,11 +12,12 @@ struct RtOnFace: View {
             let open = !on.open.isEmpty, over = on.over(c.date)
             let left = open ? c.date.timeIntervalSince(on.start) : on.end.timeIntervalSince(c.date)
             let tone: Color = over ? Color.orange : look.accent.color
+            if compact {
+                RtNowTop(word: Self.word(on, over), tone: tone, title: on.title, time: (over ? "+" : "") + LiveTimer.clock(abs(left), up: over || open), late: over,
+                         part: open ? nil : Self.part(on, c.date), sub: !lined ? on.note : on.note.isEmpty ? on.line : on.note + "\n" + on.line)
+            } else {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Circle().fill(tone).frame(width: 8, height: 8)
-                    Text(over ? "Time's up" : on.open == "out" ? "Out" : on.open == "call" ? "On the call" : on.open == "game" ? "Playing" : "On now").font(.subheadline.weight(.semibold)).foregroundStyle(tone)
-                }
+                Text(Self.word(on, over)).font(.subheadline.weight(.semibold)).foregroundStyle(tone)
                 if titled {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(on.title).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
@@ -32,7 +35,13 @@ struct RtOnFace: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            }
         }
+    }
+
+    static func word(_ on: RoutineOn, _ over: Bool) -> String {
+        if over { return "Time's up" }
+        return ["out": "Out", "call": "On the call", "game": "Playing"][on.open] ?? "On now"
     }
 
     static func part(_ on: RoutineOn, _ now: Date) -> Double {
@@ -43,11 +52,12 @@ struct RtOnFace: View {
 struct RtBar: View {
     let part: Double
     let tone: Color
+    var empty = false
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(RtFill.chip)
-                Capsule().fill(tone).frame(width: max(6, g.size.width * part))
+                if !empty { Capsule().fill(tone).frame(width: max(6, g.size.width * part)) }
             }
         }
         .frame(height: 6)
@@ -61,7 +71,7 @@ struct RtRing: View {
     var body: some View {
         Circle().stroke(RtFill.chip, lineWidth: 3)
             .overlay(Circle().trim(from: 0, to: max(0.03, part)).stroke(tone, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)))
-            .frame(width: 17, height: 17)
+            .frame(width: 20, height: 20)
             .accessibilityLabel("On now")
     }
 }

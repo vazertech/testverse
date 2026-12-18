@@ -55,7 +55,7 @@ struct RtInstead: View {
             if titled { Text(over ? "What did you do instead?" : "What are you doing instead?").font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true) }
             VStack(alignment: .leading, spacing: 10) {
                 RtHeading(text: "Other work")
-                FlowRow(spacing: 8) {
+                RtGrid {
                     ForEach(Self.kinds, id: \.self) { k in
                         RtChip(title: k, on: other.work == k) { other.work = other.work == k ? "" : k; other.pick = ""; if other.work.isEmpty { other.project = "" } }
                     }
@@ -64,7 +64,7 @@ struct RtInstead: View {
             if other.isWork {
                 VStack(alignment: .leading, spacing: 10) {
                     RtHeading(text: "Project")
-                    FlowRow(spacing: 8) {
+                    RtGrid {
                         ForEach(projects, id: \.self) { p in RtChip(title: p, on: other.project == p) { other.project = other.project == p ? "" : p } }
                         RtChip(title: projects.isEmpty ? "Add a project" : "Another", on: false) { asking = true }
                     }
@@ -72,7 +72,7 @@ struct RtInstead: View {
             }
             VStack(alignment: .leading, spacing: 10) {
                 RtHeading(text: "Not work")
-                FlowRow(spacing: 8) {
+                RtGrid(columns: 4) {
                     ForEach(Self.rest, id: \.self) { r in RtChip(title: r, on: other.pick == r) { other.pick = other.pick == r ? "" : r; other.work = ""; other.project = "" } }
                 }
             }

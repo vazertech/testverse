@@ -387,6 +387,21 @@ extension Routine {
         }
         return kept.sorted { $0.at < $1.at }
     }
+    static func waits(_ list: [(day: String, b: RBlock, at: Date)], day: String, after: RBlock, until: Date) -> [(day: String, b: RBlock, at: Date)] {
+        let held = Set(list.indices.filter { i in
+            let r = list[i]
+            return r.day == day && r.b.start > after.start && r.b.key != after.key && r.at < until
+                && !fixed.contains(r.b.kind) && !RoutinePlan.isSmall(r.b)
+        })
+        guard !held.isEmpty else { return list }
+        var out = list, t = until
+        for i in held.sorted(by: { list[$0].at < list[$1].at }) {
+            while list.indices.contains(where: { !held.contains($0) && abs(list[$0].at.timeIntervalSince(t)) < 90 }) { t = t.addingTimeInterval(300) }
+            out[i].at = t
+            t = t.addingTimeInterval(300)
+        }
+        return out
+    }
     static func held(_ list: [Ring], until hold: Date) -> [Ring] {
         var kept = list.filter { $0.at >= hold }, seen = Set<String>(), n = 0
         for r in list where r.at < hold && seen.insert(r.day + "|" + r.block.id).inserted {

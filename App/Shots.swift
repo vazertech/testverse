@@ -196,6 +196,24 @@ struct ShotView: View {
         let next = book.planned(book.nextDay)
         switch Shots.name {
         case "gymhome": return AnyView(GymHome())
+        case "roomwait", "roomsoon", "roomout", "roomdone":
+            let store = RoutineStore.shared, day = RTime.today(), cur = RTime.nowRel()
+            store.pretend(day, type: "gym")
+            guard let b = store.blocks(day).first(where: { $0.kind == "gym" }) else { return AnyView(GymHome()) }
+            let by = ["roomwait": 12, "roomsoon": -75, "roomout": 52, "roomdone": 110][Shots.name] ?? 0
+            store.move(day, b, to: RTime.clock(cur - by), every: false, push: false)
+            let left = RTime.clock(cur - by - 3)
+            if by > 20 {
+                store.start(day, id: "gym", at: RTime.moment(day, left) ?? Date())
+                store.setAway(day, RoutineAway(left: left, gym: true), started: left)
+            }
+            if Shots.name == "roomdone", let g = store.blocks(day).first(where: { $0.kind == "gym" }) {
+                var a = RoutineAway(left: left, gym: true)
+                a.back = RTime.clock(cur - 12)
+                store.setAway(day, a)
+                store.finish(day, g, at: RTime.clock(cur - 12))
+            }
+            return AnyView(GymHome())
         case "gymplan": return AnyView(NavigationStack { GymPlanView() })
         case "gymplanb": return AnyView(NavigationStack { GymPlanView(start: "full_b") }.defaultScrollAnchor(.bottom))
         case "gymsetup": return AnyView(GymSessionSetup())
@@ -223,7 +241,7 @@ struct ShotView: View {
     }
 
     @MainActor private func make() -> AnyView {
-        if Shots.name.hasPrefix("gym") { return gym() }
+        if Shots.name.hasPrefix("gym") || Shots.name.hasPrefix("room") { return gym() }
         if Shots.name.hasPrefix("story") { return AnyView(StoryShot()) }
         if Shots.name.hasPrefix("reels") { return AnyView(ReelsShot()) }
         Shots.clean()
@@ -368,6 +386,19 @@ struct ShotView: View {
             if Shots.name == "insteadday" || Shots.name == "insteadon" { store.instead(day, find("f1"), RtOther(work: "Team time", project: "Website", typed: "client call")) }
             return Shots.name == "insteadday" ? AnyView(RoutinePage()) : AnyView(BlockSheet(day: day, block: find("f1"), full: true))
         case "done": return AnyView(BlockSheet(day: day, block: find("wake"), full: true))
+        case "nextmeal": return AnyView(BlockSheet(day: next, block: store.blocks(next).first { $0.id == "lunch" } ?? lunch, full: true))
+        case "overask":
+            store.answer(day, lunch, "planned", at: lunch.at)
+            store.move(day, focus, to: RTime.clock(max(0, cur - focus.mins - 30)), every: false, push: false)
+            return AnyView(BlockSheet(day: day, block: find("f1"), full: true))
+        case "overbath": return AnyView(BlockSheet(day: day, block: find("bath"), full: true))
+        case "pillwait": return pill()
+        case "pillon", "pillover":
+            store.answer(day, lunch, "planned", at: lunch.at)
+            let ago = Shots.name == "pillover" ? 96 : 34
+            store.move(day, focus, to: RTime.clock(max(0, cur - ago - 4)), every: false, push: false)
+            store.start(day, id: "f1", at: RTime.moment(day, RTime.clock(cur - ago)) ?? Date())
+            return pill()
         case "placegym": return nav(RtGymPlace())
             store.endDay(day, from: lunch, reason: "unwell", note: "", keep: true)
             return AnyView(RoutinePage().defaultScrollAnchor(.bottom))
@@ -461,11 +492,20 @@ struct ShotView: View {
         }
     }
 
+    @MainActor private func pill(_ asleep: RtMini? = nil) -> AnyView {
+        UserDefaults.standard.removeObject(forKey: "routine.mini.away")
+        return AnyView(VStack(spacing: 0) {
+            GymHome().safeAreaPadding(.bottom, 76).overlay(alignment: .bottom) { RtMiniBar(asleep: asleep).padding(.bottom, 12) }
+            MooTabBar(state: TabState.shared)
+        }
+        .background(Color.black.ignoresSafeArea()))
+    }
+
     @MainActor private func night(_ store: RoutineStore, _ day: String, _ cur: Int) -> AnyView? {
         let last = RTime.add(day, -1)
         func find(_ id: String, _ d: String) -> RBlock { store.blocks(d).first { $0.id == id } ?? store.blocks(d)[0] }
         switch Shots.name {
-        case "night", "nightbed", "nightin":
+        case "night", "nightbed", "nightin", "pillnight", "pillbed", "pillslept":
             for b in store.blocks(day) where b.id != "bed" && b.of.isEmpty {
                 store.answer(day, b, Routine.choices[b.kind]?.first?.0 ?? "done", project: b.project, rating: b.rate.isEmpty ? nil : 4, at: b.at)
             }
@@ -474,6 +514,11 @@ struct ShotView: View {
                 let at = RTime.clock(cur)
                 store.answer(day, find("bed", day), "bed", at: at)
                 store.lateStart(RTime.add(day, 1), store.lateWake(day, bed: at))
+            }
+            if Shots.name.hasPrefix("pill") {
+                guard Shots.name == "pillslept", let m = store.mini() else { return pill() }
+                store.toBed(day, find("bed", day), at: RTime.clock(cur))
+                return pill(m)
             }
             return AnyView(RoutinePage())
         case "early": return AnyView(RoutinePage())

@@ -10,6 +10,8 @@ struct RtPart: Hashable {
 
     var kcal: Double { (food?.kcal ?? 0) * n }
     var protein: Double { (food?.protein ?? 0) * n }
+    var carbs: Double { (food?.carbs ?? 0) * n }
+    var fat: Double { (food?.fat ?? 0) * n }
 
     static func serving(_ f: RtFood) -> (count: Double, unit: String) {
         let w = f.serving.split(separator: " ").map(String.init)
@@ -238,24 +240,92 @@ struct RtShort {
     var open: [String] = []
 }
 
-struct RtDeficit: View {
+struct RtDiet: View {
     let name: String
-    let short: RtShort
+    let had: [RtPart]
+    let plan: [RtPart]
+    var short: RtShort?
+    @ObservedObject private var look = Look.shared
+
+    private func sum(_ list: [RtPart], _ of: KeyPath<RtPart, Double>) -> Double { list.map { $0[keyPath: of] }.reduce(0, +) }
+    private static func whole(_ x: Double) -> String { String(Int(x.rounded())) }
+
     var body: some View {
-        let from = Routine.deficitFrom(meal: short.meal, before: short.before)
-        VStack(alignment: .leading, spacing: 5) {
-            Text("Deficit by " + RoutineStore.low(RoutineStore.head(name))).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-            Text(Routine.deficit(kcal: short.meal + short.before, protein: short.protein))
-                .font(.title3.weight(.semibold).monospacedDigit()).contentTransition(.numericText())
-            if !from.isEmpty { Text(from).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
-            if !short.open.isEmpty {
-                Text("Not answered, so not counted as eaten: " + short.open.joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.orange)
+        let eaten = sum(had, \.kcal), all = sum(plan, \.kcal)
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .center, spacing: 16) {
+                figure(all)
+                Spacer(minLength: 0)
+                if short != nil { ring(eaten, all) }
             }
+            HStack(alignment: .top, spacing: 14) {
+                macro("Protein", sum(had, \.protein), sum(plan, \.protein))
+                macro("Carbs", sum(had, \.carbs), sum(plan, \.carbs))
+                macro("Fat", sum(had, \.fat), sum(plan, \.fat))
+            }
+            if let s = short { from(s) }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .rtCard(24)
+        .rtCard(26)
+    }
+
+    @ViewBuilder private func figure(_ all: Double) -> some View {
+        let total: Double = short.map { $0.meal + $0.before } ?? all
+        let k: Int = short == nil ? Int(total.rounded()) : Int((total / 10).rounded()) * 10
+        let grams: Int = short.map { Int($0.protein.rounded()) } ?? 0
+        let over = short != nil && k <= -20, none = short != nil && !over && k < 20
+        VStack(alignment: .leading, spacing: 2) {
+            Text(short == nil ? "This meal" : over ? "Over the plan by " + low : "Deficit by " + low).font(.subheadline).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(none ? (grams >= 2 ? "\(grams) g" : "None") : String(abs(k))).font(.system(size: 44, weight: .semibold).monospacedDigit())
+                    .contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.7)
+                if !none { Text("kcal").font(.title3).foregroundStyle(.secondary) } else if grams >= 2 { Text("protein").font(.title3).foregroundStyle(.secondary) }
+            }
+            if !none && grams >= 2 { Text("and \(grams) g protein").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
+        }
         .accessibilityElement(children: .combine)
+    }
+    private var low: String { RoutineStore.low(RoutineStore.head(name)) }
+
+    private func ring(_ eaten: Double, _ all: Double) -> some View {
+        let part = all > 0 ? min(1, eaten / all) : 0
+        return ZStack {
+            Circle().stroke(RtFill.chip, lineWidth: 8).padding(4)
+            Circle().trim(from: 0, to: part).stroke(look.accent.color, style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(-90)).padding(4)
+            VStack(spacing: 0) {
+                Text(Self.whole(eaten)).font(.headline.monospacedDigit()).contentTransition(.numericText())
+                Text("of " + Self.whole(all)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 10)
+        }
+        .frame(width: 92, height: 92)
+        .animation(.snappy(duration: 0.3), value: part)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.whole(eaten) + " of " + Self.whole(all) + " kcal at this meal")
+    }
+
+    private func macro(_ title: String, _ have: Double, _ of: Double) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title).font(.footnote).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(Self.whole(short == nil ? of : have)).font(.body.weight(.semibold).monospacedDigit()).contentTransition(.numericText())
+                Text(short == nil ? "g" : "/ " + Self.whole(of) + " g").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            if short != nil { RtBar(part: of > 0 ? min(1, have / of) : 0, tone: look.accent.color, empty: have <= 0) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func from(_ s: RtShort) -> some View {
+        let where_ = abs(s.before) >= 15 ? Routine.deficitFrom(meal: s.meal, before: s.before) : ""
+        if !where_.isEmpty || !s.open.isEmpty {
+            VStack(alignment: .leading, spacing: 3) {
+                if !where_.isEmpty { Text(where_).foregroundStyle(.secondary) }
+                if !s.open.isEmpty { Text("Not answered yet: " + s.open.joined(separator: ", ")).foregroundStyle(Color.orange) }
+            }
+            .font(.footnote.monospacedDigit()).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
@@ -265,32 +335,37 @@ struct RtPlate: View {
     var title = "What to eat"
     var picks = false
     var scopes = true
+    var sums = true
     let change: ([RtPart], Bool) -> Void
 
     private struct Pick: Identifiable { let i: Int; var id: Int { i } }
     @State private var pick: Pick?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.body.weight(.semibold))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                RtHeading(text: title)
                 Spacer(minLength: 8)
-                Text(RtPlan.total(picks ? parts.filter(\.have) : parts)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                if sums { Text(RtPlan.total(picks ? parts.filter(\.have) : parts)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8) }
+                if picks && parts.contains(where: { !$0.have }) { side("All") { change(RtPlan.marked(parts, true), false); Haptic.tap() } }
+                if let usual { side("Usual") { change(usual, false); Haptic.tap() }.accessibilityLabel("Back to the usual food") }
             }
-            .padding(.bottom, 4)
-            ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
-                if picks { tickRow(i, p) } else { Button { pick = Pick(i: i) } label: { row(p) }.buttonStyle(.plain) }
-            }
-            FlowRow(spacing: 8) {
-                if picks && parts.contains(where: { !$0.have }) {
-                    RtChip(title: "All of it", on: false) { change(RtPlan.marked(parts, true), false) }
+            RtRows {
+                ForEach(Array(parts.enumerated()), id: \.offset) { i, p in line(i, p) }
+                Button { pick = Pick(i: -1) } label: {
+                    HStack(spacing: 12) {
+                        if picks { Image(systemName: "plus").font(.body.weight(.medium)).frame(width: 26) }
+                        Text("Add something")
+                        Spacer(minLength: 0)
+                        if !picks { Image(systemName: "plus").font(.subheadline.weight(.semibold)).frame(width: 40) }
+                    }
+                    .foregroundStyle(Color.secondary)
+                    .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 50)
+                    .contentShape(Rectangle())
                 }
-                RtChip(title: "Add something", on: false) { pick = Pick(i: -1) }
-                if let usual { RtChip(title: "Back to usual", on: false) { change(usual, false) } }
+                .buttonStyle(.plain)
             }
-            .padding(.top, 6)
         }
-        .rtCard(24)
         .sheet(item: $pick) { p in
             NavigationStack {
                 RtSwap(part: p.i >= 0 && p.i < parts.count ? parts[p.i] : nil, scopes: scopes) { new, every in
@@ -305,51 +380,43 @@ struct RtPlate: View {
         }
     }
 
-    private func tickRow(_ i: Int, _ p: RtPart) -> some View {
-        HStack(spacing: 12) {
+    private func side(_ t: String, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) { Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary).contentShape(Rectangle().inset(by: -10)) }.buttonStyle(.plain)
+    }
+
+    private func line(_ i: Int, _ p: RtPart) -> some View {
+        HStack(spacing: 4) {
             Button {
+                guard picks else { pick = Pick(i: i); return }
                 var all = parts
                 all[i].have.toggle()
                 change(all, false)
                 Haptic.tap()
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: p.have ? "checkmark.circle.fill" : "circle").font(.title3)
-                        .foregroundStyle(p.have ? Color.primary : Color.secondary.opacity(0.5))
-                    words(p)
+                    if picks {
+                        Image(systemName: p.have ? "checkmark.circle.fill" : "circle").font(.title3).frame(width: 26)
+                            .foregroundStyle(p.have ? Color.primary : Color.secondary.opacity(0.45))
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(p.head).foregroundStyle(Color.primary)
+                        Text(p.food == nil ? "Not on the list, so not counted" : RtPlan.total([p])).font(.footnote.monospacedDigit()).foregroundStyle(Color.secondary)
+                    }
+                    .multilineTextAlignment(.leading)
                     Spacer(minLength: 8)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityAddTraits(p.have ? .isSelected : [])
-            Button { pick = Pick(i: i) } label: { arrows }.buttonStyle(.plain).accessibilityLabel("Something instead of " + p.title)
+            .accessibilityAddTraits(picks && p.have ? .isSelected : [])
+            Button { pick = Pick(i: i) } label: {
+                Image(systemName: "arrow.left.arrow.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.secondary)
+                    .frame(width: 40, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel("Something instead of " + p.title)
         }
-        .padding(.vertical, 6)
-    }
-
-    private func words(_ p: RtPart) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(p.head).font(.body).foregroundStyle(Color.primary).multilineTextAlignment(.leading)
-            Text(p.food == nil ? "Not on the list, so it isn't counted" : RtPlan.total([p])).font(.subheadline.monospacedDigit()).foregroundStyle(Color.secondary)
-        }
-    }
-
-    private var arrows: some View {
-        Image(systemName: "arrow.left.arrow.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.primary)
-            .frame(width: 38, height: 38).background(Circle().fill(RtFill.chip)).contentShape(Circle())
-    }
-
-    private func row(_ p: RtPart) -> some View {
-        HStack(spacing: 12) {
-            words(p)
-            Spacer(minLength: 8)
-            arrows
-        }
-        .padding(.vertical, 6)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Change it or put something else in its place")
+        .padding(.leading, 16).padding(.trailing, 6)
+        .frame(minHeight: 56)
     }
 }
 
@@ -376,10 +443,7 @@ struct RtSwap: View {
                 }
                 if let n = now, n.food != nil { amount(n) }
                 if scopes {
-                    HStack(spacing: 8) {
-                        RtChip(title: "Today only", on: !every) { every = false }
-                        RtChip(title: "Every day", on: every) { every = true }
-                    }
+                    RtPick(options: [(false, "Today only"), (true, "Every day")], value: $every)
                 }
                 search
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -402,14 +466,9 @@ struct RtSwap: View {
             ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") }
         }
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 6) {
+            RtDuo {
                 RtButton(title: button) { finish(now) }.disabled(now == nil || !changed)
-                if part != nil {
-                    Button { finish(nil) } label: {
-                        Text("Leave it out").font(.subheadline).foregroundStyle(Color.secondary).padding(.horizontal, 24).padding(.vertical, 9).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
+                if part != nil { RtButton(title: "Leave out", strong: false) { finish(nil) } }
             }
             .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 8).background(Paper.page)
         }

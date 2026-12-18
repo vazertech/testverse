@@ -62,10 +62,9 @@ struct RtAheadTick: View {
         Button(action: action) {
             Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3)
                 .foregroundStyle(on ? Color.primary : Color.secondary.opacity(0.45))
-                .frame(width: 40, height: 40).contentShape(Rectangle())
+                .frame(width: 28, height: 28).contentShape(Rectangle().inset(by: -9))
         }
         .buttonStyle(.plain)
-        .padding(.vertical, -10).padding(.trailing, -9)
         .accessibilityLabel(title + " goes to plan")
         .accessibilityAddTraits(on ? .isSelected : [])
     }

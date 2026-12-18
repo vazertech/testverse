@@ -46,7 +46,6 @@ struct RtButton: View {
     let title: String
     var strong = true
     var sub = ""
-    var tall = false
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
 
@@ -58,7 +57,7 @@ struct RtButton: View {
             }
             .foregroundStyle(!enabled ? Color.secondary : strong ? Paper.page : Color.primary)
             .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: strong || tall ? 54 : 48)
+            .frame(maxWidth: .infinity, minHeight: 52)
             .background(Capsule().fill(strong && enabled ? Color.primary : RtFill.chip))
             .contentShape(Capsule())
         }
@@ -70,15 +69,18 @@ struct RtChip: View {
     let title: String
     let on: Bool
     let action: () -> Void
+    @Environment(\.rtWide) private var wide
     var body: some View {
         Button { action(); Haptic.tap() } label: {
-            Text(title).font(.subheadline.weight(.medium))
+            Text(title).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(wide ? 0.7 : 1)
                 .foregroundStyle(on ? Paper.page : Color.primary)
-                .padding(.horizontal, 14).frame(height: 38)
-                .background(Capsule().fill(on ? Color.primary : RtFill.chip))
-                .contentShape(Capsule())
+                .padding(.horizontal, wide ? 8 : 14)
+                .frame(maxWidth: wide ? .infinity : nil).frame(height: wide ? 46 : 38)
+                .background(RoundedRectangle(cornerRadius: wide ? 15 : 19, style: .continuous).fill(on ? Color.primary : RtFill.chip))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -108,7 +110,7 @@ struct RtReasons: View {
     @Binding var note: String
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            FlowRow(spacing: 8) {
+            RtGrid(columns: 3) {
                 ForEach(Routine.offReasons, id: \.0) { r in RtChip(title: r.1, on: reason == r.0) { reason = r.0 } }
             }
             TextField("Add a note", text: $note, axis: .vertical).rtCard(18)
@@ -175,7 +177,7 @@ struct RoutinePage: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 24) {
                     head
                     if let off = store.dayData(day).off { offCard(off) }
                     yesterdayCard
@@ -192,6 +194,9 @@ struct RoutinePage: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { MooLink.shared.tab = "moo" } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { sheet = "alarms" } label: { Image(systemName: "bell") }.accessibilityLabel("Alarms")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { sheet = "event" } label: { Image(systemName: "plus") }.accessibilityLabel("Add an event")
@@ -231,29 +236,25 @@ struct RoutinePage: View {
         }
     }
 
-    private var typeName: String {
-        ["gym": "Gym day", "rest": "Rest day", "sunday": "Sunday, half day", "office": "Office day"][store.type(day)] ?? "Your day"
-    }
-
     private var head: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(RTime.date(day)?.formatted(.dateTime.weekday(.wide).day().month()) ?? day).font(.title2.weight(.semibold))
-                Text(isToday ? "Today, " + typeName.lowercased() : typeName).font(.subheadline).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(dayName).font(.largeTitle.weight(.semibold))
+                    Text((dayName == weekday ? "" : weekday + ", ") + date).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                if !isToday { RtChip(title: "Today", on: false) { withAnimation(.snappy(duration: 0.2)) { day = RTime.today(now) } } }
             }
-            Spacer(minLength: 8)
-            arrow("chevron.left", "The day before") { day = RTime.add(day, -1) }
-            arrow("chevron.right", "The next day") { day = RTime.add(day, 1) }
+            RtWeekStrip(day: $day, today: RTime.today(now), tone: look.accent.color)
         }
     }
 
-    private func arrow(_ icon: String, _ says: String, _ go: @escaping () -> Void) -> some View {
-        Button { go(); Haptic.tap() } label: {
-            Image(systemName: icon).font(.subheadline.weight(.semibold)).frame(width: 38, height: 38)
-                .background(Circle().fill(RtFill.chip)).contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(says)
+    private var date: String { RTime.date(day)?.formatted(.dateTime.day().month(.wide)) ?? day }
+    private var weekday: String { RTime.date(day)?.formatted(.dateTime.weekday(.wide)) ?? day }
+    private var dayName: String {
+        let t = RTime.today(now)
+        return day == t ? "Today" : day == RTime.add(t, 1) ? "Tomorrow" : day == RTime.add(t, -1) ? "Yesterday" : weekday
     }
 
     private func offCard(_ off: RoutineOff) -> some View {
@@ -272,7 +273,7 @@ struct RoutinePage: View {
         if isToday, backOn != day, store.dayData(day).off == nil, let y = store.dayData(RTime.add(day, -1)).off {
             VStack(alignment: .leading, spacing: 14) {
                 Text("You were off yesterday (" + Routine.reasonName(y.reason).lowercased() + "). Today?")
-                FlowRow(spacing: 8) {
+                RtGrid(columns: 3) {
                     RtChip(title: "I'm back", on: true) { backOn = day }
                     RtChip(title: "Still off", on: false) { store.setOff([day], reason: y.reason, note: y.note, from: "", keep: y.keep) }
                     RtChip(title: "Half day", on: false) { store.setOff([day], reason: y.reason, note: y.note, from: "14:10", keep: true) }
@@ -283,64 +284,95 @@ struct RoutinePage: View {
     }
 
     @ViewBuilder private var nowCard: some View {
-        let late = store.sleepDelayed(now), rings = store.toAnswer(now), run = store.on(now)
-        let wait = late == nil ? rings : rings.filter { $0.id != "bed" }
-        if let o = run.first { onCard(o, Array(run.dropFirst())) }
-        if let late {
-            sleepCard(late.bed, late.since)
-            if !wait.isEmpty { VStack(alignment: .leading, spacing: 14) { ForEach(wait) { waiting($0) } }.rtCard(26) }
-        } else if !run.isEmpty {
-            if !wait.isEmpty { VStack(alignment: .leading, spacing: 18) { ForEach(wait) { waiting($0) } }.rtCard(26) }
-        } else if let a = store.inBed(now), wait.isEmpty {
-            goodNight(a)
-        } else if let b = wait.first ?? store.next(now) {
-            let due = !wait.isEmpty, on = b.start <= RTime.nowRel(now), soon = b.start - RTime.nowRel(now)
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(due ? sinceLine(b) : on ? "Now, until " + b.endClock : "Next, at " + b.at + (soon <= 90 ? ", in " + Routine.span(soon) : ""))
-                        .font(.subheadline.weight(.medium).monospacedDigit())
-                        .foregroundStyle(due ? Color.orange : Color.secondary)
-                    Text(b.title).font(.title3.weight(.semibold))
-                    if b.kind == "meal", !store.food(day, b).isEmpty {
-                        Text(RtPlan.text(store.parts(day, b))).fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let t = store.tip(b, day) { Text(t.line).foregroundStyle(.secondary) }
-                }
-                if due || on { RtButton(title: store.step(day, b, now).title) { go(b) } } else if b.kind == "wake" {
-                    RtButton(title: "I'm up already", strong: false) { open = b }                    // 0.87
-                } else if soon <= 60 && store.step(day, b, now).direct {
-                    RtButton(title: store.step(day, b, now).title + " now", strong: false) { go(b) }
-                }
-                if due { later(b) }
-                ForEach(Array(wait.dropFirst())) { w in waiting(w).padding(.top, 6) }
+        let late = store.sleepDelayed(now), run = store.on(now)
+        let wait: [RBlock] = Array(store.toAnswer(now).filter { late == nil || $0.id != "bed" }.reversed())
+        let coming: RBlock? = run.isEmpty && late == nil && wait.isEmpty ? store.next(now) : nil
+        let night: RoutineAnswer? = run.isEmpty && late == nil && wait.isEmpty ? store.inBed(now) : nil
+        if !run.isEmpty || late != nil || !wait.isEmpty || coming != nil || night != nil {
+            VStack(alignment: .leading, spacing: 16) {
+                if let o = run.first {
+                    onTop(o)
+                    ForEach(Array(run.dropFirst())) { x in alsoOn(x) }
+                    if let late { alsoWaits(late.bed, "Sleep delayed, since " + late.since) }
+                    ForEach(wait) { w in alsoWaits(w, sinceLine(w)) }
+                } else if let late {
+                    sleepTop(late.bed, late.since)
+                    ForEach(wait) { w in alsoWaits(w, sinceLine(w)) }
+                } else if let b = wait.first {
+                    waitTop(b)
+                    ForEach(Array(wait.dropFirst())) { w in alsoWaits(w, sinceLine(w)) }
+                } else if let night { goodNight(night) } else if let b = coming { nextTop(b) }
                 RtClock(now: now)
             }
             .rtCard(26)
         }
     }
 
-    private func onCard(_ o: RoutineOn, _ others: [RoutineOn]) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Button { open = o.block } label: { RtOnFace(on: o).contentShape(Rectangle()) }.buttonStyle(.plain)
-            if let t = store.tip(o.block, day), o.instead.isEmpty { Text(t.line).foregroundStyle(.secondary) }
-            HStack(spacing: 10) {
-                if o.over(now) { RtButton(title: "Done") { finish(o) } } else {
-                    RtButton(title: o.block.kind == "meal" ? "Change food" : "Add details") { open = o.block }
-                }
-                if store.canAdd(o) { RtButton(title: "+15 min", strong: false, tall: true) { store.more(day, id: o.block.id) } }
+    @ViewBuilder private func onTop(_ o: RoutineOn) -> some View {
+        Button { show(o.block) } label: { RtOnFace(on: o, compact: true) }.buttonStyle(.plain)
+        if o.over(now) {
+            RtDuo {
+                RtButton(title: "Done") { finish(o) }
+                if store.canAdd(o) { RtButton(title: "+15 min", strong: false) { store.more(day, id: o.block.id) } }
             }
-            ForEach(others) { x in
-                HStack(spacing: 12) {
-                    RtRing(part: RtOnFace.part(x, now), tone: look.accent.color)
-                    Text(x.title).font(.body.weight(.medium))
-                    Spacer(minLength: 8)
-                    if x.over(now) { RtChip(title: "Done", on: false) { finish(x) } } else { RtChip(title: "Details", on: false) { open = x.block } }
-                }
-            }
-            Text(store.thenLine(o)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-            RtClock(now: now)
         }
-        .rtCard(26)
+    }
+
+    @ViewBuilder private func waitTop(_ b: RBlock) -> some View {
+        Button { show(b) } label: { RtNowTop(word: sinceLine(b), tone: Color.orange, title: b.title, sub: about(b)) }.buttonStyle(.plain)
+        RtDuo {
+            RtButton(title: store.step(day, b, now).title) { go(b) }
+            RtButton(title: store.phase(day, b, now) == .over ? "Not yet" : "Not now", strong: false) { act = Act(what: "why", block: b) }
+        }
+    }
+
+    @ViewBuilder private func nextTop(_ b: RBlock) -> some View {
+        let soon = b.start - RTime.nowRel(now), on = soon <= 0
+        Button { show(b) } label: {
+            RtNowTop(word: on ? "Now, until " + b.endClock : soon <= 90 ? "Next, in " + Routine.span(soon) : "Next", tone: on ? look.accent.color : Color.secondary,
+                     title: b.title, time: on ? "" : b.at, sub: about(b))
+        }
+        .buttonStyle(.plain)
+        if on { RtButton(title: store.step(day, b, now).title) { go(b) } } else if b.kind == "wake" {
+            RtButton(title: "I'm up already", strong: false) { open = b }                            // 0.87
+        } else if b.kind == "bed" && soon <= 60 {
+            RtButton(title: "Going to bed", strong: false) { open = b }
+        } else if soon <= 60 && store.step(day, b, now).direct {
+            RtButton(title: store.step(day, b, now).title + " now", strong: false) { go(b) }
+        }
+    }
+
+    private func about(_ b: RBlock) -> String {
+        if b.kind == "meal", !store.food(day, b).isEmpty { return RtPlan.text(store.parts(day, b)) }
+        return store.tip(b, day)?.line ?? ""
+    }
+
+    private func alsoOn(_ x: RoutineOn) -> some View {
+        also(x.title, x.over(now) ? "Time's up" : x.line, x.over(now), chip: x.over(now) ? "Done" : "", act: { finish(x) }, open: { show(x.block) })
+    }
+
+    private func alsoWaits(_ w: RBlock, _ line: String) -> some View {
+        also(w.title, line, true, chip: store.step(day, w, now).title, act: { go(w) }, open: { show(w) })
+    }
+
+    private func also(_ title: String, _ line: String, _ due: Bool, chip: String, act: @escaping () -> Void, open: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body.weight(.medium)).foregroundStyle(Color.primary)
+                    Text(line).font(.subheadline.monospacedDigit()).foregroundStyle(due ? Color.orange : Color.secondary)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if !chip.isEmpty { RtChip(title: chip, on: false, action: act) }
+        }
+    }
+
+    private func show(_ b: RBlock) {
+        if GymRoom.opens(day, b) { GymStart.openGymPage() } else { open = b }
     }
 
     private func finish(_ o: RoutineOn) {
@@ -361,55 +393,22 @@ struct RoutinePage: View {
         store.phase(day, b, now) == .over ? "Waiting since " + b.at : store.isLate(day, b, now) ? "Delayed, since " + b.at : "Now, since " + b.at
     }
 
-    private func waiting(_ w: RBlock) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(w.title).font(.body.weight(.medium))
-                Spacer()
-                Text("since " + w.at).font(.subheadline.monospacedDigit()).foregroundStyle(Color.orange)
-            }
-            HStack(spacing: 8) {
-                RtChip(title: store.step(day, w, now).title, on: true) { go(w) }
-                RtChip(title: "Delay", on: false) { act = Act(what: "why", block: w) }
-                RtChip(title: "Cancel", on: false) { act = Act(what: "cancel", block: w) }
-            }
+    @ViewBuilder private func sleepTop(_ b: RBlock, _ since: String) -> some View {
+        Button { open = b } label: {
+            RtNowTop(word: b.start > RTime.nowRel(now) ? "Sleep delayed to " + b.at : "Sleep delayed", tone: Color.orange, title: "Awake since " + since,
+                     sub: store.sleepLine(day, now))
         }
-    }
-
-    private func sleepCard(_ b: RBlock, _ since: String) -> some View {
-        let cur: Int = RTime.nowRel(now)
-        let up: String = store.lateWake(day, bed: RTime.clock(cur))?.wake ?? store.wakeTime(after: day) ?? ""
-        let left: Int = RTime.moment(RTime.add(day, 1), up).map { Int($0.timeIntervalSince(now) / 60) / 5 * 5 } ?? 0
-        return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Since " + since + ", " + Routine.span(max(0, cur - RTime.rel(since)))).font(.subheadline.weight(.medium).monospacedDigit())
-                    .foregroundStyle(Color.orange)
-                Text(b.start > cur ? "Sleep delayed to " + b.at : "Sleep delayed").font(.title3.weight(.semibold))
-                if left > 0 { Text("Go now and you get " + Routine.span(left) + ", up at " + up + ".").foregroundStyle(.secondary) }
-            }
+        .buttonStyle(.plain)
+        RtDuo {
             RtButton(title: "Going to bed") { open = b }
-            later(b)
+            RtButton(title: "Not now", strong: false) { act = Act(what: "why", block: b) }
         }
-        .rtCard(26)
     }
 
     private func goodNight(_ a: RoutineAnswer) -> some View {
         let short = store.dayData(RTime.add(day, 1)).late?.short == true
-        return VStack(alignment: .leading, spacing: 5) {
-            Text("In bed since " + a.at).font(.subheadline.weight(.medium).monospacedDigit()).foregroundStyle(.secondary)
-            Text("Good night").font(.title3.weight(.semibold))
-            if let up = store.wakeTime(after: day) {
-                Text("Up at " + up + (short ? ", then a quick face wash and work." : ".")).foregroundStyle(.secondary)
-            }
-        }
-        .rtCard(26)
-    }
-
-    private func later(_ b: RBlock) -> some View {
-        HStack(spacing: 10) {
-            RtButton(title: "Delay", strong: false) { act = Act(what: "why", block: b) }
-            RtButton(title: "Cancel", strong: false) { act = Act(what: "cancel", block: b) }
-        }
+        let up: String = store.wakeTime(after: day).map { "Up at " + $0 + (short ? ", then a quick face wash and work." : ".") } ?? ""
+        return RtNowTop(word: "Good night", tone: Color.secondary, title: "In bed since " + a.at, sub: up)
     }
 
     private struct Part: Identifiable { let id: String; let list: [RBlock] }
@@ -420,34 +419,19 @@ struct RoutinePage: View {
         return cuts.map { c in Part(id: c.0, list: all.filter { $0.start >= c.1 && $0.start < c.2 }) }.filter { !$0.list.isEmpty }
     }
 
+    private var tickable: [RBlock] { store.blocks(day).filter { store.canTick(day, $0, now) } }
+
     @ViewBuilder private var tickLine: some View {
-        let list = store.blocks(day).filter { store.canTick(day, $0, now) }
-        if !list.isEmpty {
-            let missed = list.filter { store.missed(day, $0, now) }.count
-            Button { sheet = "ticks" } label: {
-                HStack(spacing: 14) {
-                    Image(systemName: "checklist").font(.body).frame(width: 26)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Tick off as planned")
-                        Text(missed > 0 ? "\(missed) not answered" : "Away from the phone? These won't ring.")
-                            .font(.subheadline).foregroundStyle(missed > 0 ? Color.orange : Color.secondary)
-                    }
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .rtCard(22)
-        }
+        let missed = tickable.filter { store.missed(day, $0, now) }.count
+        if missed > 0 { RtLink(title: "\(missed) not answered", tone: Color.orange) { sheet = "ticks" } }
     }
 
     private var timeline: some View {
         let ans = store.answers(day), run = isToday ? store.on(now) : []
-        return VStack(alignment: .leading, spacing: 26) {
+        return VStack(alignment: .leading, spacing: 24) {
             ForEach(parts) { p in
-                VStack(alignment: .leading, spacing: 4) {
-                    RtHeading(text: p.id).padding(.bottom, 4)
+                VStack(alignment: .leading, spacing: 0) {
+                    RtHeading(text: p.id).padding(.bottom, 6)
                     ForEach(p.list) { b in row(b, ans[b.key], run.first { $0.id == b.id }) }
                 }
             }
@@ -467,24 +451,33 @@ struct RoutinePage: View {
         let here = on != nil || due
         let quiet = off || (ended && on == nil)
         let gone = off || a.map { RtDone.off($0) } ?? false
-        return HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Text(b.at).font(.subheadline.monospacedDigit())
-                .foregroundStyle(on != nil ? look.accent.color : due ? Color.orange : Color.secondary)
-                .frame(width: 46, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(ended || on != nil ? b.bare : b.title).font(here ? Font.body.weight(.semibold) : Font.body).strikethrough(off)
-                let sub = on.map(onLine) ?? subLine(b, a, off, due)
-                if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(due ? Color.orange : Color.secondary).lineLimit(b.rate == "sleep" ? 2 : 1).multilineTextAlignment(.leading) }
+        return HStack(spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(b.at).font(.subheadline.monospacedDigit())
+                    .foregroundStyle(on != nil ? look.accent.color : due ? Color.orange : Color.secondary)
+                    .frame(width: 44, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(ended || on != nil ? b.bare : b.title).font(here ? Font.body.weight(.semibold) : Font.body).strikethrough(off).lineLimit(1)
+                        if !b.ring && !ended && !off { Image(systemName: "bell.slash").font(.caption).foregroundStyle(.tertiary).accessibilityLabel("Doesn't ring") }
+                    }
+                    let sub = on.map(onLine) ?? subLine(b, a, off, due)
+                    if !sub.isEmpty {
+                        Text(sub).font(.subheadline).foregroundStyle(due ? Color.orange : Color.secondary)
+                            .lineLimit(b.rate == "sleep" ? 2 : 1).multilineTextAlignment(.leading)
+                    }
+                }
             }
-            Spacer(minLength: 8)
-            trail(b, a, on, ended)
+            Spacer(minLength: 4)
+            trail(b, a, on, ended).frame(width: 28, height: 28)
         }
-        .padding(.vertical, 9)
-        .opacity(quiet ? 0.6 : 1)
+        .frame(minHeight: 42)
+        .padding(.vertical, 8)
+        .opacity(quiet ? 0.72 : 1)
         .padding(.horizontal, 20)
         .background(Paper.page)
         .contentShape(Rectangle())
-        .onTapGesture { open = b }
+        .onTapGesture { show(b) }
         .contextMenu {
             if let on {
                 Button { open = b } label: { Label(b.kind == "meal" ? "Change what you eat" : "Add details", systemImage: "square.and.pencil") }
@@ -497,7 +490,7 @@ struct RoutinePage: View {
                 if isToday && store.step(day, b, now).direct && !store.begun(day, b) {
                     Button { go(b) } label: { Label(store.step(day, b, now).title, systemImage: "play") }
                 }
-                Button { open = b } label: { Label("Open", systemImage: "checkmark.circle") }
+                Button { show(b) } label: { Label("Open", systemImage: "checkmark.circle") }
                 if store.canTick(day, b, now) {
                     let set = store.ticked(day, b), past = store.missed(day, b, now)
                     Button { store.tick(day, b) } label: {
@@ -515,7 +508,7 @@ struct RoutinePage: View {
         .padding(.horizontal, -20)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { open = b }
+        .accessibilityAction { show(b) }
         .accessibilityAction(named: Text("Edit")) { swipe("edit", b) }
         .accessibilityAction(named: Text("Cancel")) { if !gone { swipe("cancel", b) } }
     }
@@ -530,15 +523,10 @@ struct RoutinePage: View {
         if let on {
             RtRing(part: RtOnFace.part(on, now), tone: !on.over(now) ? look.accent.color : Color.orange)
         } else if ended {
-            Image(systemName: a?.choice == "none" || a?.choice == "skip" ? "xmark" : "checkmark").font(.footnote.weight(.semibold))
-        } else {
-            HStack(spacing: 6) {
-                if !b.ring { Image(systemName: "bell.slash").font(.footnote).accessibilityLabel("Doesn't ring") }
-                Text(Routine.span(b.mins)).font(.footnote.monospacedDigit())
-                if store.canTick(day, b, now) { RtAheadTick(title: b.bare, on: store.ticked(day, b)) { store.tick(day, b) } }
-            }
-            .foregroundStyle(.tertiary)
-        }
+            Image(systemName: a?.choice == "none" || a?.choice == "skip" ? "xmark" : "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+        } else if store.canTick(day, b, now) {
+            RtAheadTick(title: b.bare, on: store.ticked(day, b)) { store.tick(day, b) }
+        } else { Color.clear }
     }
 
     private func subLine(_ b: RBlock, _ a: RoutineAnswer?, _ off: Bool, _ due: Bool) -> String {
@@ -558,6 +546,7 @@ struct RoutinePage: View {
         }
         if !b.project.isEmpty { parts.append(b.project) }
         if b.kind == "meal" { let m = store.food(day, b); if !m.isEmpty { parts.append(m) } }
+        if !due && !["meal", "wake", "bed"].contains(b.kind) { parts.append(Routine.span(b.mins)) }
         if b.cut > 0 { parts.append("\(b.cut) min less today") }
         if store.dayData(day).due(b) == nil, let d = (store.dayData(day).delays ?? []).last(where: { $0.block == b.id }) {
             parts.append("from " + d.from + (d.reason.isEmpty ? "" : ", " + Routine.lateName(d.reason).lowercased()))
@@ -576,7 +565,7 @@ struct RoutinePage: View {
 
     private var menu: some View {
         Menu {
-            Button { sheet = "alarms" } label: { Label("Alarms", systemImage: "bell") }
+            if !tickable.isEmpty { Button { sheet = "ticks" } label: { Label("Tick off as planned", systemImage: "checklist") } }
             Button { sheet = "timer" } label: { Label("Break timer on my PC", systemImage: "desktopcomputer") }
             if isToday { Button { sheet = "late" } label: { Label("Woke up late", systemImage: "alarm") } }
             if store.type(day) == "sunday" { Button { sheet = "sunday" } label: { Label("Move Sunday's work", systemImage: "clock.arrow.2.circlepath") } }
@@ -623,11 +612,8 @@ struct OffSheet: View {
             RtReasons(reason: $reason, note: $note)
             VStack(alignment: .leading, spacing: 14) {
                 RtHeading(text: "When")
-                FlowRow(spacing: 8) {
-                    RtChip(title: day == RTime.today() ? "Today" : "That day", on: when == "day") { when = "day" }
-                    if day == RTime.today() { RtChip(title: "From a time", on: when == "now") { when = "now" } }
-                    RtChip(title: "Days ahead", on: when == "ahead") { when = "ahead" }
-                }
+                RtPick(options: day == RTime.today() ? [("day", "Today"), ("now", "From a time"), ("ahead", "Days ahead")] : [("day", "That day"), ("ahead", "Days ahead")],
+                       value: $when)
                 if when == "now" { RtTimePicker(title: "From", at: $from) }
                 if when == "ahead" {
                     DatePicker("First day", selection: $first, in: Date()..., displayedComponents: .date)
@@ -853,7 +839,7 @@ private struct RtOffice: View {
             Section { Toggle("I go to the office", isOn: $office.enabled).tint(.green) }
             if office.enabled {
                 Section {
-                    FlowRow(spacing: 8) {
+                    RtGrid(columns: 3) {
                         ForEach(week, id: \.0) { d in
                             RtChip(title: d.1, on: office.days.contains(d.0)) {
                                 if office.days.contains(d.0) { office.days.removeAll { $0 == d.0 } } else { office.days.append(d.0) }

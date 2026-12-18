@@ -29,7 +29,7 @@ struct RtCancel: View {
                 }
                 if let e = mine {
                     Text("It leaves the day, and what it replaced comes back.").foregroundStyle(.secondary)
-                    VStack(spacing: 0) {
+                    RtRows {
                         NavigationLink { RtEventForm(day: day, event: e, done: done) } label: { line("Change it instead", "Its name or time") }
                         endLink
                     }
@@ -42,7 +42,7 @@ struct RtCancel: View {
                     }
                     if picking { RtInstead(block: block, over: store.phase(day, block) == .over, other: $other, titled: false) } else {
                         TextField("Add a note", text: $note, axis: .vertical).lineLimit(1...5).rtCard(18)
-                        VStack(spacing: 0) {
+                        RtRows {
                             NavigationLink { RtEventForm(day: day, block: block, done: done) } label: { line("Put an event in its place", "With its own time and length") }
                             endLink
                         }
@@ -84,7 +84,7 @@ struct RtCancel: View {
             Spacer(minLength: 8)
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
-        .padding(.vertical, 10)
+        .padding(.horizontal, 16).padding(.vertical, 10)
         .contentShape(Rectangle())
     }
 
@@ -114,7 +114,7 @@ struct RtWhyNot: View {
     @ObservedObject private var store = RoutineStore.shared
 
     var body: some View {
-        FlowRow(spacing: 8) {
+        RtGrid {
             let ran = Self.ran(day, block)
             if !ran.isEmpty { RtChip(title: ran, on: reason == "overran") { reason = reason == "overran" ? "" : "overran" } }
             if let picking { RtChip(title: store.phase(day, block) == .over ? "Did something else" : "Doing something else", on: picking.wrappedValue) { picking.wrappedValue.toggle() } }

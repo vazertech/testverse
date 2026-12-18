@@ -27,6 +27,7 @@ struct GymHome: View {
                 ScrollView {
                     VStack(spacing: 10) {
                         week
+                        RtGymCard()
                         plan
                         goal
                         targetMuscles

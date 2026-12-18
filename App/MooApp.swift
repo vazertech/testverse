@@ -196,9 +196,21 @@ final class TabState: ObservableObject {
         if tab == "you" { Here.shared.refresh() }
     }
 
+    private var pills: Set<String> = []
+    @Published var pilled = false
+    func pill(_ name: String, _ on: Bool) {
+        let was = pills.isEmpty
+        if on { pills.insert(name) } else { pills.remove(name) }
+        guard pills.isEmpty != was else { return }
+        pilled = !pills.isEmpty
+        tellPill()
+    }
+    private func tellPill() { web?.evaluateJavaScript("document.documentElement.classList.toggle('mx-pill', \(!pills.isEmpty))") }
+
     func take(_ d: [String: Any]) {
         if let t = d["tabs"] as? [String: Any] {
             let was = tab
+            if !pills.isEmpty { tellPill() }
             if let k = t["tab"] as? String, !k.isEmpty { tab = k }
             if tab == "gym" {
                 tab = "health"
@@ -243,7 +255,13 @@ struct Root: View {
         VStack(spacing: 0) {
             window
                 .overlay(alignment: .bottom) {
-                    if showBar && gym.live != nil && link.tab != "gymlive" && link.tab != "gymstart" { GymMiniBar().padding(.bottom, 12) }
+                    if showBar && gym.live != nil {
+                        if link.tab != "gymlive" && link.tab != "gymstart" {
+                            GymMiniBar().padding(.bottom, 12).onAppear { bar.pill("gym", true) }.onDisappear { bar.pill("gym", false) }
+                        }
+                    } else if showBar {
+                        RtMiniBar(activity: bar.lit == "updates", gymPage: bar.gym && bar.lit == "health").padding(.bottom, 12)
+                    }
                 }
             if showBar { MooTabBar(state: bar) }
         }
@@ -319,17 +337,19 @@ struct Root: View {
 
     private func open(_ url: URL) { MooRoute.open(url) }
 
+    private var room: CGFloat { bar.pilled && showBar ? 76 : 0 }
+
     private var content: some View {
         ZStack {
             VStack(spacing: 0) {
                 WebPage(path: "/")
                     .ignoresSafeArea(.container, edges: edges)
             }
-            if bar.pulse && bar.tab == "chats" && !bar.pc && !bar.inCall { PulseView().transition(.opacity) }
+            if bar.pulse && bar.tab == "chats" && !bar.pc && !bar.inCall { PulseView().safeAreaPadding(.bottom, room).transition(.opacity) }
             if bar.instaShown { InstaView().transition(.opacity) }
-            if bar.pc && !bar.inCall { PCView(inTab: true).transition(.opacity) }
-            if bar.money && !bar.pc && !bar.inCall { NavigationStack { MoneyTool(inTab: true) }.transition(.opacity) }
-            if bar.gym && bar.tab == "health" && !bar.pc && !bar.money && !bar.inCall { GymHome().transition(.opacity) }
+            if bar.pc && !bar.inCall { PCView(inTab: true).safeAreaPadding(.bottom, room).transition(.opacity) }
+            if bar.money && !bar.pc && !bar.inCall { NavigationStack { MoneyTool(inTab: true) }.safeAreaPadding(.bottom, room).transition(.opacity) }
+            if bar.gym && bar.tab == "health" && !bar.pc && !bar.money && !bar.inCall { GymHome().safeAreaPadding(.bottom, room).transition(.opacity) }
         }
     }
 
@@ -412,6 +432,10 @@ enum MooRoute {
             if parts.count > 3, parts[3] == "start", RoutineStore.shared.startNow(parts[1], id: parts[2]) { return }
             if parts.count > 3, parts[3] == "more" { RoutineStore.shared.more(parts[1], id: parts[2]); return }
             if parts.count > 3, parts[3] == "done", RoutineStore.shared.doneNow(parts[1], id: parts[2]) { return }
+            if parts.count == 3, let b = RoutineStore.shared.blocks(parts[1]).first(where: { $0.id == parts[2] }), GymRoom.opens(parts[1], b) {
+                GymStart.openGymPage()
+                return
+            }
             if parts.count > 2 {
                 RoutineStore.shared.askDay = parts[1]
                 RoutineStore.shared.askBlock = parts[2]

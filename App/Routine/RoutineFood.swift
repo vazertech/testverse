@@ -9,6 +9,8 @@ struct RtFood: Decodable, Hashable, Identifiable {
     let protein: Double
     let aka: [String]
     let grams: Double?
+    let carbs: Double?
+    let fat: Double?
     var id: String { key }
 }
 
@@ -113,7 +115,7 @@ struct RtFoodPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("What did you eat?").font(.body.weight(.medium))
+            RtHeading(text: "What did you eat?")
             search
             if !eaten.typed.isEmpty { typedOnes }
             if q.isEmpty { kinds }
@@ -243,7 +245,8 @@ struct SleepStars: View {
         VStack(spacing: 0) {
             ForEach(Routine.sleepStars, id: \.0) { s in row(s.stars, s.name) }
         }
-        .padding(.horizontal, -14)
+        .padding(4)
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(RtFill.card))
     }
 
     private func row(_ stars: Int, _ name: String) -> some View {
@@ -262,7 +265,7 @@ struct SleepStars: View {
                 if on { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Color.primary) }
             }
             .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 44)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(on ? RtFill.chip : Color.clear))
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(on ? RtFill.chip : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

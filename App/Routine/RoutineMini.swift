@@ -1,0 +1,178 @@
+import SwiftUI
+
+struct RtMini: Equatable {
+    enum Kind { case on, over, wait, night }
+    var kind: Kind
+    var tag: String
+    var word: String
+    var line: String
+    var day: String
+    var block: RBlock
+    var on: RoutineOn?
+}
+
+extension RoutineStore {
+    static let nightfall = 60
+
+    func mini(_ now: Date = Date()) -> RtMini? {
+        let day = RTime.today(now), cur = RTime.nowRel(now)
+        if let b = blocks(day).first(where: { $0.id == "bed" }), cur >= b.start - Self.nightfall || sleepDelayed(now) != nil,
+           answers(day)["bed"] == nil, !isOff(b, day), !ticked(day, b), let s = sleepNow(day, now) {
+            let late = sleepDelayed(now)
+            let by: Int = late.map { max(0, cur - RTime.rel($0.since)) } ?? 0
+            let word: String = late != nil ? "Sleep delayed, " + Routine.span(by) : cur >= b.start ? "Time for bed" : "Bed at " + b.at
+            return RtMini(kind: .night, tag: day + "|bed|" + (late != nil ? "late" : cur >= b.start ? "now" : "soon"), word: word,
+                          line: Routine.span(s.left) + ", up at " + s.up, day: day, block: b)
+        }
+        if let o = on(now).first {
+            let over = o.over(now)
+            return RtMini(kind: over ? .over : .on, tag: o.tag + (over ? "|over" : ""), word: RtOnFace.word(o, over), line: o.title, day: o.day, block: o.block, on: o)
+        }
+        guard let b = toAnswer(now).last(where: { $0.id != "bed" && phase(day, $0, now) == .start }) else { return nil }
+        return RtMini(kind: .wait, tag: day + "|" + b.id + "|" + b.at, word: "Since " + b.at, line: b.bare, day: day, block: b)
+    }
+}
+
+struct RtMiniBar: View {
+    var activity = false
+    var gymPage = false
+    var asleep: RtMini?
+    @ObservedObject private var store = RoutineStore.shared
+    @ObservedObject private var look = Look.shared
+    @AppStorage("routine.mini.away") private var away = ""
+    @State private var gone: RtMini?
+    @State private var was: RoutineLate?
+    @State private var drag: CGFloat = 0
+
+    private func shown(_ now: Date) -> RtMini? {
+        guard let m = store.mini(now), m.tag != away else { return nil }
+        if activity && (m.kind != .night || store.sleepDelayed(now) != nil) { return nil }
+        if gymPage && m.kind != .night { return nil }
+        return m
+    }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 20)) { c in
+            let m = gone == nil ? shown(c.date) : nil
+            ZStack {
+                if let g = gone { night(g).transition(.move(edge: .bottom).combined(with: .opacity)) } else if let m {
+                    pill(m).transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.snappy(duration: 0.3), value: gone != nil ? "gone" : m?.tag ?? "")
+            .onChange(of: m != nil || gone != nil, initial: true) { _, on in TabState.shared.pill("day", on) }
+        }
+        .onAppear { if let asleep { gone = asleep } }
+        .onDisappear { TabState.shared.pill("day", false) }
+    }
+
+    private func pill(_ m: RtMini) -> some View {
+        let due = m.kind == .over || m.kind == .wait || m.tag.hasSuffix("|late")
+        return HStack(spacing: 10) {
+            Button { open(m) } label: { text(m.word, m.line, due ? Color.orange : look.accent.color) }.buttonStyle(.plain)
+            switch m.kind {
+            case .on: if let o = m.on { clock(o) }
+            case .over: button("Done") { done(m) }
+            case .wait: button(store.step(m.day, m.block).title) { start(m) }
+            case .night: button("Going to bed") { bed(m) }
+            }
+        }
+        .modifier(RtPill(tight: m.kind == .on))
+        .offset(y: drag)
+        .simultaneousGesture(DragGesture(minimumDistance: 10).onChanged { v in drag = max(0, v.translation.height) }.onEnded { v in
+            if v.translation.height > 26 { away = m.tag; Haptic.tap() }
+            withAnimation(.snappy(duration: 0.2)) { drag = 0 }
+        })
+        .accessibilityAction(named: Text("Hide")) { away = m.tag }
+    }
+
+    private func night(_ m: RtMini) -> some View {
+        HStack(spacing: 10) {
+            text("Good night", store.wakeTime(after: m.day).map { "Up at " + $0 } ?? "In bed", look.accent.color)
+            button("Undo", strong: false) { undo(m) }
+        }
+        .modifier(RtPill(tight: false))
+    }
+
+    private func text(_ word: String, _ line: String, _ tone: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(word).font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(tone)
+            Text(line).font(.system(size: 16, weight: .medium)).monospacedDigit().foregroundStyle(Color.primary)
+        }
+        .lineLimit(1).minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func button(_ title: String, strong: Bool = true, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
+                .foregroundStyle(strong ? Paper.page : Color.primary)
+                .padding(.horizontal, 18).frame(height: 46)
+                .background(Capsule().fill(strong ? Color.primary : RtFill.chip))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(ToolPress())
+    }
+
+    private func clock(_ o: RoutineOn) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { c in
+            let up = !o.open.isEmpty
+            ZStack {
+                Circle().fill(look.accent.color.opacity(0.13))
+                if !up {
+                    Circle().trim(from: 0, to: RtOnFace.part(o, c.date)).stroke(look.accent.color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90)).padding(1.25)
+                }
+                Text(LiveTimer.clock(up ? c.date.timeIntervalSince(o.start) : max(0, o.end.timeIntervalSince(c.date)), up: up))
+                    .font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(look.accent.color)
+                    .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 6)
+            }
+            .frame(width: 50, height: 50)
+        }
+    }
+
+    private func open(_ m: RtMini) {
+        Haptic.tap()
+        MooRoute.open("routine/" + m.day + "/" + m.block.id)
+    }
+
+    private func hush(_ m: RtMini) { Task { await RoutineSync.shared.hush(m.day, m.block.key) } }
+
+    private func start(_ m: RtMini) { if !store.startNow(m.day, id: m.block.id) { open(m) } }
+
+    private func done(_ m: RtMini) {
+        Haptic.done()
+        if !store.doneNow(m.day, id: m.block.id) { open(m) }
+    }
+
+    private func bed(_ m: RtMini) {
+        was = store.dayData(RTime.add(m.day, 1)).late
+        store.toBed(m.day, m.block, at: RTime.hhmm(rtMinutes(Date())))
+        Haptic.done()
+        hush(m)
+        gone = m
+        Task {
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            if gone == m { gone = nil }
+        }
+    }
+
+    private func undo(_ m: RtMini) {
+        if let a = store.answers(m.day)["bed"] { store.undo(a) }
+        if let was { store.lateStart(RTime.add(m.day, 1), was) }
+        Haptic.tap()
+        gone = nil
+    }
+}
+
+private struct RtPill: ViewModifier {
+    let tight: Bool
+    func body(content: Content) -> some View {
+        content
+            .padding(.leading, 20).padding(.trailing, tight ? 7 : 9)
+            .frame(height: 64)
+            .background(Capsule().fill(Paper.card).shadow(color: Color.black.opacity(0.16), radius: 18, x: 0, y: 8))
+            .padding(.horizontal, 14)
+    }
+}

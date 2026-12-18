@@ -71,10 +71,7 @@ struct RtAlarms: View {
                 head
                 how
                 VStack(alignment: .leading, spacing: 12) {
-                    FlowRow(spacing: 8) {
-                        RtChip(title: "Today", on: day == RTime.today()) { day = RTime.today(); kept = [] }
-                        RtChip(title: "Tomorrow", on: day == tomorrow) { day = tomorrow; kept = [] }
-                    }
+                    RtPick(options: [(RTime.today(), "Today"), (tomorrow, "Tomorrow")], value: Binding(get: { day }, set: { day = $0; kept = [] }))
                     ForEach(list) { b in row(b) }
                     quiet(all ? "Only what rings" : "Show the whole day") { withAnimation { all.toggle() } }
                 }
@@ -241,10 +238,10 @@ struct RtRinging: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func group<C: View>(_ title: String, @ViewBuilder _ chips: () -> C) -> some View {
+    private func group<C: View>(_ title: String, @ViewBuilder _ chips: @escaping () -> C) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             RtHeading(text: title)
-            FlowRow(spacing: 8) { chips() }
+            RtGrid(columns: 3) { chips() }
         }
     }
 
@@ -499,16 +496,16 @@ struct RtWhy: View {
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     RtHeading(text: "When instead")
-                    FlowRow(spacing: 8) {
+                    RtGrid(columns: 3) {
                         if due { RtChip(title: again.map { "Rings at " + $0 } ?? "No new time", on: add < 0) { add = -1 } }
                         ForEach([15, 30, 60, 120], id: \.self) { n in RtChip(title: "In " + Routine.span(n), on: add == n) { add = n } }
                         RtChip(title: "Pick a time", on: add == 0) { if add != 0 { own = RTime.moment(day, later) ?? Date(); add = 0 } }
                     }
-                    if add == 0 { RtTimePicker(title: "At", at: $own) }
+                    if add == 0 { RtRows { RtTimeRow(title: "At", at: $own) } }
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     RtHeading(text: "What's holding it up? If you want to say")
-                    FlowRow(spacing: 8) {
+                    RtGrid {
                         ForEach(Routine.lateFor(block.kind).filter { $0.id != "other" }, id: \.id) { r in
                             RtChip(title: r.name, on: reason == r.id) { reason = reason == r.id ? "" : r.id }
                         }
@@ -523,7 +520,7 @@ struct RtWhy: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Paper.page)
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
+            RtDuo {
                 RtButton(title: add >= 0 ? "Move to " + to : reason.isEmpty && words.isEmpty ? "OK" : "Save", action: save)
                 RtButton(title: "Not today", strong: false) { store.cancel(day, block, reason: why, note: words); Haptic.done(); done() }
             }
