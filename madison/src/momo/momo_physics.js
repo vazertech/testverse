@@ -23,6 +23,7 @@ export class MomoSprings {
     this.springs = [];
     this.chains = [];
     this.gravity = new THREE.Vector3(0, -9.8, 0);
+    this.push = new THREE.Vector3();
     root.updateMatrixWorld(true);
     const links = {};
     for (const [bn, j] of Object.entries(jiggle)) {
@@ -83,7 +84,7 @@ export class MomoSprings {
 
   #gravityChange(parent, q0, out) {
     parent.getWorldQuaternion(_qg).multiply(q0);
-    return out.copy(this.gravity).sub(_g.copy(this.gravity).applyQuaternion(_qg));
+    return out.copy(this.gravity).add(this.push).sub(_g.copy(this.gravity).applyQuaternion(_qg));
   }
 
   #axisDist(k, p) {

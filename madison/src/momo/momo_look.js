@@ -29,8 +29,9 @@ export function addHook(m, key, fn) {
 
 function dxl(m) {
   addHook(m, "momo-dxl", sh => {
-    sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>",
-      "#include <emissivemap_fragment>\n totalEmissiveRadiance *= diffuseColor.rgb;\n diffuseColor.rgb = vec3( 0.0 );");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\n#define MOMO_DXL\nvec3 momoAlbedo;")
+      .replace("#include <emissivemap_fragment>",
+      "#include <emissivemap_fragment>\n momoAlbedo = diffuseColor.rgb;\n totalEmissiveRadiance *= diffuseColor.rgb;\n diffuseColor.rgb = vec3( 0.0 );");
   });
 }
 const MOUTH = new Set(["phone_Teeth", "phone_Mouth", "phone_Mouth Cavity"]);
@@ -110,4 +111,32 @@ export function applyMomoLook(root, cfg, scene, opts = {}) {
     if (baked && DXL) dxl(o.material);
   });
   return root;
+}
+
+export const PORES = { k: 0.25, lit: 0.7 };
+export async function momoPores(root, P, opts = {}) {
+  const o = { ...PORES, ...opts }, line = "normal = normalize( tbn * mapN );", chunk = THREE.ShaderChunk.normal_fragment_maps;
+  if (!P?.jpg || !P.rep || !chunk.includes(line)) return null;
+  const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(P.jpg), c => c.charCodeAt(0))], { type: "image/jpeg" }));
+  let t; try { t = await new THREE.TextureLoader().loadAsync(url); } finally { URL.revokeObjectURL(url); }
+  Object.assign(t, { flipY: false, colorSpace: THREE.NoColorSpace, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
+    anisotropy: o.aniso || LOOK.aniso, minFilter: THREE.LinearMipmapLinearFilter, needsUpdate: true });
+  root.traverse(m => {
+    const r = m.isMesh && P.rep[m.material.name];
+    if (!r || !m.material.normalMap) return;
+    const U = m.material.userData.pores = { momoPoreMap: { value: t }, momoPoreRep: { value: r }, momoPoreK: { value: o.k }, momoPoreLit: { value: o.lit } };
+    addHook(m.material, "momo-pores", sh => {
+      Object.assign(sh.uniforms, U);
+      sh.fragmentShader = sh.fragmentShader
+        .replace("void main() {", "uniform sampler2D momoPoreMap;\nuniform float momoPoreRep, momoPoreK, momoPoreLit;\nvec3 momoN0;\nvoid main() {")
+        .replace("#include <normal_fragment_maps>", chunk.replace(line, `momoN0 = normalize( tbn * mapN );
+          mapN.xy += ( texture2D( momoPoreMap, vNormalMapUv * momoPoreRep ).xy * 2.0 - 1.0 ) * normalScale * momoPoreK;
+          ${line}`))
+        .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+          #if NUM_DIR_LIGHTS > 0
+            totalEmissiveRadiance *= clamp( 1.0 + momoPoreLit * ( dot( normal, directionalLights[ 0 ].direction ) - dot( momoN0, directionalLights[ 0 ].direction ) ), 0.75, 1.25 );
+          #endif`);
+    });
+  });
+  return t;
 }

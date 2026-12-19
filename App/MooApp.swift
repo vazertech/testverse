@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreMotion
 import Network
 import SwiftUI
 import UserNotifications
@@ -771,6 +772,8 @@ struct VideoCall: View {
         .onChange(of: desk.face.ready && desk.face.momo) { _, there in if !there { dressing = false } }
         .statusBarHidden()
         .onAppear { StatusBar.hide(true) }
+        .onAppear { desk.feel(true) }
+        .onDisappear { desk.feel(false) }
         .onDisappear { StatusBar.hide(false) }
         .onDisappear { if holding { holding = false; desk.talk("pointercancel") } }
         .onDisappear { desk.drive = false; desk.prefsOpen = false; desk.face = CallFace() }
@@ -845,6 +848,23 @@ final class DeskPage: ObservableObject {
         guard let d = try? JSONSerialization.data(withJSONObject: [key, value]), let s = String(data: d, encoding: .utf8) else { return }
         if tick { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         web?.evaluateJavaScript("window.KosmosCall?.set(...\(s))", completionHandler: nil)
+    }
+
+    private let motion = CMMotionManager()
+    func feel(_ on: Bool) {
+        guard motion.isDeviceMotionAvailable else { return }
+        guard on else {
+            motion.stopDeviceMotionUpdates()
+            web?.evaluateJavaScript("window.KosmosFace?.momo3d?.phone?.(null)", completionHandler: nil)
+            return
+        }
+        guard !motion.isDeviceMotionActive else { return }
+        motion.deviceMotionUpdateInterval = 1.0 / 30
+        motion.startDeviceMotionUpdates(to: .main) { [weak self] m, _ in
+            guard let m, let web = self?.web else { return }
+            let g = m.gravity, a = m.userAcceleration
+            web.evaluateJavaScript(String(format: "window.KosmosFace?.momo3d?.phone?.(%.3f,%.3f,%.3f,%.3f,%.3f,%.3f)", g.x, g.y, g.z, a.x, a.y, a.z), completionHandler: nil)
+        }
     }
 
     func lag() {

@@ -3,7 +3,7 @@ import { addHook } from "./momo_look.js";
 const V = THREE.Vector3, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), sm = u => { u = clamp(u); return u * u * (3 - 2 * u); };
 
 export const NODES = {
-  out: 4.5, down: 8,
+  out: 0, down: 8,
   soft: 130,
   form: 500,
   shear: 1800,
@@ -22,6 +22,7 @@ const CLOTH = {
 export class MomoNodes {
   constructor(root, contact, wear = {}) {
     this.wear = wear;
+    this.push = new V(); this._pl = new V(); this._pq = new THREE.Quaternion();
     this.root = root; this.contact = contact; this.on = true; this.items = {}; this.W = 64;
     const body = []; root.traverse(o => { if (o.isSkinnedMesh && /Momo_Body/.test(o.name) && /Legs|Arms|_Body$/.test(o.material.name)) body.push(o); });
     this.mesh = body[0]; this.tex = { value: null }; this.pl = { value: new THREE.Vector4(1, 0, 0, 0) };
@@ -242,8 +243,9 @@ export class MomoNodes {
         .replace("#include <skinning_vertex>", `#include <skinning_vertex>
   vec3 momoD = momoE( momoN, momoW );
   ${ cloth ? `if ( momoB.x > 0.0 ) { vec3 b = momoE( momoB, momoC ) - momoD, m = normalize( ( skinMatrix * vec4( momoL.xyz, 0.0 ) ).xyz ); momoD += m * max( 0.0, dot( b, m ) - momoL.w + 0.35 * min( momoL.w, 0.012 ) ); }   // pressed, the layers come nearer but keep their order: lining under denim` : "" }
-  transformed += momoD;${ I.C ? "" : " vMomoV = 0.0; if ( momoS > 1.5 ) { vMomoV = 1.0; transformed -= momoP.xyz * ( dot( transformed, momoP.xyz ) - momoP.w ); } else if ( momoS != 0.0 ) { float d = ( dot( transformed, momoP.xyz ) - momoP.w ) * momoS, m = 0.0035; if ( d < m ) transformed += momoP.xyz * momoS * ( ( d > 0.0 ? d * smoothstep( 0.0, m, d ) : 0.0 ) - d ); vMomoV = 1.0 - smoothstep( 0.0, 0.006, d ); }" }`);
-      if (!I.C) sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vMomoV;").replace("#include <opaque_fragment>", "outgoingLight = mix( outgoingLight, max( outgoingLight, diffuseColor.rgb * vec3( 0.20, 0.085, 0.06 ) ), vMomoV );\n#include <opaque_fragment>");
+  transformed += momoD;${ I.C ? "" : " vMomoV = 0.0; if ( momoS > 1.5 ) { vMomoV = 1.0; transformed -= momoP.xyz * ( dot( transformed, momoP.xyz ) - momoP.w ); } else if ( momoS != 0.0 ) { float d = ( dot( transformed, momoP.xyz ) - momoP.w ) * momoS, g = 0.002, w = 0.010; if ( d < g + w ) { float t = clamp( ( d - g ) / w, 0.0, 1.0 ), f = ( 3.0 - 2.0 * t ) * t * t * ( g + w ) + ( t - 1.0 ) * t * t * w; transformed += momoP.xyz * momoS * ( f - d ); } vMomoV = 1.0 - smoothstep( 0.0, 0.006, d ); }" }`);
+      if (!I.C) sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vMomoV;").replace("#include <aomap_fragment>", "#include <aomap_fragment>\n reflectedLight.directSpecular *= 1.0 - 0.6 * vMomoV; reflectedLight.indirectSpecular *= 1.0 - 0.85 * vMomoV;")
+        .replace("#include <opaque_fragment>", "#ifdef MOMO_DXL\n vec3 momoA = momoAlbedo;\n#else\n vec3 momoA = diffuseColor.rgb;\n#endif\noutgoingLight = mix( outgoingLight, max( outgoingLight, momoA * vec3( 0.20, 0.085, 0.06 ) ), vMomoV );\n#include <opaque_fragment>");
     });
   }
 
@@ -280,14 +282,27 @@ export class MomoNodes {
     caps.forEach((c, k) => { p.copy(c.A).applyMatrix4(im4); const a = [p.x, p.y, p.z]; p.copy(c.B).applyMatrix4(im4); const b = [p.x, p.y, p.z], o = c.was || { a, b }; c.was = { a, b }; c.go = { a0: o.a, b0: o.b, a, b, step: warm > 1 ? 1 : .0015 + Math.max(Math.hypot(a[0] - o.a[0], a[1] - o.a[1], a[2] - o.a[2]), Math.hypot(b[0] - o.b[0], b[1] - o.b[1], b[2] - o.b[2])) / sub };
       const r = Math.max(c.r0, c.r1) + .05, sd = c.side === "L" ? 1 : -1, up = c.part === "upperarm", d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], dd = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
       for (let i = 0; i < n; i++) { if (im[i] === 0 || armOf[i] === sd || up && beside[i] === sd) continue; const x = X[3 * i] - a[0], y = X[3 * i + 1] - a[1], z = X[3 * i + 2] - a[2], t = clamp((x * d[0] + y * d[1] + z * d[2]) / dd), q = (x - d[0] * t) ** 2 + (y - d[1] * t) ** 2 + (z - d[2] * t) ** 2; if (q < r * r) near.push(i, k); } });
-    const q9 = 9 * this.mid, ex = M[q9], ey = M[q9 + 3], ez = M[q9 + 6], el = Math.hypot(ex, ey, ez) || 1, mdx = S[3 * this.mid] - this.rest[3 * this.mid] * ex, mdy = S[3 * this.mid + 1] - this.rest[3 * this.mid] * ey, mdz = S[3 * this.mid + 2] - this.rest[3 * this.mid] * ez;
-    this.pl.value.set(ex / el, ey / el, ez / el, (mdx * ex + mdy * ey + mdz * ez) / el);
+    const pb = this.pecB || (this.pecB = ["l", "r"].map(s => this.root.getObjectByName(s + "_pectoral"))), pa = this._pa || (this._pa = [new V(), new V()]);
+    if (pb[0] && pb[1]) {
+      pa[0].setFromMatrixPosition(pb[0].matrixWorld).applyMatrix4(im4); pa[1].setFromMatrixPosition(pb[1].matrixWorld).applyMatrix4(im4);
+      const nl = pa[0].distanceTo(pa[1]) || 1, ux = (pa[0].x - pa[1].x) / nl, uy = (pa[0].y - pa[1].y) / nl, uz = (pa[0].z - pa[1].z) / nl;
+      const w0 = ((pa[0].x + pa[1].x) * ux + (pa[0].y + pa[1].y) * uy + (pa[0].z + pa[1].z) * uz) / 2, lo = [9, 9];
+      for (const [k, sg] of this.bust) { const d = (X[3 * k] * ux + X[3 * k + 1] * uy + X[3 * k + 2] * uz - w0) * sg, j = sg > 0 ? 0 : 1; if (d < lo[j]) lo[j] = d; }
+      const dw = lo[0] < 9 && lo[1] < 9 ? clamp((lo[0] - lo[1]) / 2, -.004, .004) : 0;
+      this.dw = this.dw === undefined || warm > 1 ? dw : this.dw + (dw - this.dw) * (1 - Math.exp(-dt / .12));
+      this.pl.value.set(ux, uy, uz, w0 + this.dw);
+    } else {
+      const q9 = 9 * this.mid, ex = M[q9], ey = M[q9 + 3], ez = M[q9 + 6], el = Math.hypot(ex, ey, ez) || 1, mdx = S[3 * this.mid] - this.rest[3 * this.mid] * ex, mdy = S[3 * this.mid + 1] - this.rest[3 * this.mid] * ey, mdz = S[3 * this.mid + 2] - this.rest[3 * this.mid] * ez;
+      this.pl.value.set(ex / el, ey / el, ez / el, (mdx * ex + mdy * ey + mdz * ez) / el);
+    }
+    const pv = this.pl.value, ex = pv.x, ey = pv.y, ez = pv.z, el = 1, mdx = pv.x * pv.w, mdy = pv.y * pv.w, mdz = pv.z * pv.w;
     this.hits = near.length / 2;
+    const pl = this._pl.copy(this.push).applyQuaternion(this.mesh.getWorldQuaternion(this._pq).invert()), px = pl.x, py = pl.y, pz = pl.z;
     for (let wm = 0; wm < warm; wm++) for (let s = 1; s <= sub; s++) {
       const f = warm > 1 ? 1 : s / sub, f0 = warm > 1 ? 1 : (s - 1) / sub;
       for (let i = 0; i < n; i++) {
         const k = 3 * i; if (im[i] === 0) { for (let a = 0; a < 3; a++) X[k + a] = T0[k + a] + (T[k + a] - T0[k + a]) * f; continue; }
-        const q = 9 * i, G = -9.8 * gr[i], g0 = -M[q + 1] * G, g1 = G - M[q + 4] * G, g2 = -M[q + 7] * G, kk = h * h * w2[i], dc = Math.exp(-dm[i] * h);
+        const q = 9 * i, G = -9.8 * gr[i], g0 = px * gr[i] - M[q + 1] * G, g1 = G + py * gr[i] - M[q + 4] * G, g2 = pz * gr[i] - M[q + 7] * G, kk = h * h * w2[i], dc = Math.exp(-dm[i] * h);
         for (let a = 0; a < 3; a++) { const t = T0[k + a] + (T[k + a] - T0[k + a]) * f, tv = warm > 1 ? 0 : (T[k + a] - T0[k + a]) / (h * sub), u = (tv + (U[k + a] - tv) * dc) * (warm > 1 ? .8 : 1) + (a === 0 ? g0 : a === 1 ? g1 : g2) * h; Q[k + a] = X[k + a]; X[k + a] = (X[k + a] + u * h + kk * t) / (1 + kk); Y[k + a] = t; }
       }
       for (let e = 0; e < L.length; e++) {

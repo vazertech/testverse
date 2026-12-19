@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-  const ME = "momo3d", SRC = "/ios/madison/momo.js?v=97", $ = id => document.getElementById(id);
+  const ME = "momo3d", SRC = "/ios/madison/momo.js?v=98", $ = id => document.getElementById(id);
   let asked = false, why = "", tries = 0;
   const need = () => {
     if (asked) return; asked = true;
@@ -63,6 +63,7 @@
       else if (key === "teach") $("retrain")?.click(); else if (key === "forget") $("forget-voice")?.click();
       else if (key === "room") { if (val) c?.enter(+val); else c?.leave(); }
       else if (key === "tab") c?.go(val); else if (key === "wear") c?.wear(val[0], val[1]);
+      else if (key === "emote") c?.act(val);
       else if (key === "shuffle") c?.shuffle(); else if (key === "first") c?.reset();
       K.tell();
     },

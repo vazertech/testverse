@@ -9,7 +9,7 @@ import { Stage } from "./stage.js";
 import { Closet } from "./closet.js";
 import { Lips } from "./lips.js";
 import { MomoFace } from "./momo/momo_face.js";
-import { applyMomoLook, addHook } from "./momo/momo_look.js";
+import { applyMomoLook, addHook, momoPores } from "./momo/momo_look.js";
 import { momoTone } from "./momo/momo_tone.js";
 import { MomoWardrobe } from "./momo/momo_wardrobe.js";
 import { MomoSprings } from "./momo/momo_physics.js";
@@ -21,6 +21,8 @@ import { MomoNodes } from "./momo/momo_nodes.js";
 const BASE = "/api/avatar/", ME = "momo3d";
 const K = window.KosmosFace || (window.KosmosFace = { on() {}, get() { return null; }, set() {} });
 const V3 = THREE.Vector3;
+const PHONE = { hold: 4, turn: 1.05, shake: 1, most: 19.6, ease: .04 };
+const DOWN = new V3(0, -1, 0);
 
 const SMILE = { mouthSmile: .55, cheekSquint: .32, momoSmileWide: .22, momoNasolabial: .12, eyeSquint: .10, mouthDimple: .08 };
 const FACE = {
@@ -276,6 +278,7 @@ class Momo {
   async load(run) {
     const r = this.renderer, gone = () => run !== this.run;
     const cfg = this.cfg = JSON.parse(new TextDecoder().decode(await this.file("momo.json"))); if (gone()) return;
+    const pores = this.fetched("momo-pores.json").then(b => JSON.parse(new TextDecoder().decode(b))).catch(() => null);
     const [root, lut, hdr] = await this.her(); if (gone()) return;
     this.root = root; this.tone = await momoTone(r, lut);
     const h = new HDRLoader().parse(hdr), sky = new THREE.DataTexture(h.data, h.width, h.height, THREE.RGBAFormat, h.type);
@@ -289,6 +292,7 @@ class Momo {
     Object.assign(key.shadow, { radius: 6.25, blurSamples: 10, bias: -.0004, normalBias: .003 });
     const holder = new THREE.Group(); holder.add(root); S.add(holder); this.holder = holder;
     applyMomoLook(root, cfg.cfg, S, { aniso: 4 });
+    try { await momoPores(root, await pores, { aniso: 4 }); } catch (e) { console.warn("Momo: no pores", e); } if (gone()) return;
     const face = this.face = new MomoFace(root, cfg.cfg); this.names = face.names; face.update(); this.blushOn(root);
     const wr = this.wr = new MomoWardrobe({ root, wardrobe: cfg.wardrobe, base: "", loader: { loadAsync: n => this.model(n) }, scene: S, look: { aniso: 4 } });
     wr.coverLight(key, { size: 1024 });
@@ -357,6 +361,21 @@ class Momo {
     this.tone?.exposure(Math.pow(2, this.cfg?.light?.exposure || 0) * L.exp * this.bright).tint(...L.tint).background(new THREE.Color(L.bg[0]), new THREE.Color(L.bg[1]));
   }
 
+  phone(gx, gy, gz, ax, ay, az) { this.motion = gx == null ? null : { g: new V3(gx, gy, gz), a: new V3(ax, ay, az), t: performance.now() }; }
+  shook(dt) {
+    const m = this.motion, s = this.shake || (this.shake = { b: null, q: new THREE.Quaternion(), cq: new THREE.Quaternion(), d: new V3(), to: new V3(), push: new V3() });
+    s.to.set(0, 0, 0);
+    if (m && performance.now() - m.t < 500 && m.g.lengthSq() > .01) {
+      const g = s.d.copy(m.g).normalize();
+      if (!s.b) s.b = g.clone();
+      s.b.lerp(g, 1 - Math.exp(-dt / PHONE.hold)).normalize();
+      const off = s.b.angleTo(g); if (off > PHONE.turn) s.b.lerp(g, 1 - PHONE.turn / off).normalize();
+      g.applyQuaternion(s.q.setFromUnitVectors(s.b, DOWN)).sub(DOWN).multiplyScalar(9.8).addScaledVector(m.a, -9.8 * PHONE.shake);
+      s.to.copy(g).applyQuaternion(this.cam.getWorldQuaternion(s.cq)).clampLength(0, PHONE.most);
+    } else if (!m) s.b = null;
+    s.push.lerp(s.to, 1 - Math.exp(-dt / (m ? PHONE.ease : .3)));
+    this.springs.push.copy(s.push); this.nodes.push.copy(s.push);
+  }
   frameNow(dt = 1 / 60, now = false) { this.stage.frame(this.cam, this.headBone.getWorldPosition(this.hp || (this.hp = new V3())), this.box.top + this.wr.lift, dt, now); }
   light(look, bright) {
     if (LOOKS[look]) { this.look = look; K.set("kosmos.momo.look", look); }
@@ -447,7 +466,7 @@ class Momo {
     M.extraTurn = { neck1: this.H.map(x => x * .25), neck2: this.H.map(x => x * .25), head: this.H.map(x => x * .5), spine4: [-.5 * chest + T.lean * .6 + 1.5 * this.P, this.H[1] * .12, this.H[2] * .14], spine3: [T.lean * .4 + .8 * this.P, this.H[1] * .08, 0] };
     M.update(dt);
     const b = F.body; this.blush.value.set(clamp(b.blush * .75 + b.flush * .4 + (F.e === "shy" || F.e === "love" ? .12 * s : 0), 0, .8), clamp(b.redness * .5, 0, .5));
-    this.holder.updateMatrixWorld(true); this.springs.update(dt); this.nodes.update(dt); this.face.update();
+    this.holder.updateMatrixWorld(true); this.shook(dt); this.springs.update(dt); this.nodes.update(dt); this.face.update();
   }
   keys(n) {
     const m = this.kn || (this.kn = new Map()); let k = m.get(n);

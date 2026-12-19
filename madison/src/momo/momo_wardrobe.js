@@ -115,13 +115,13 @@ export class MomoWardrobe {
       P.scene.visible = on;
       if (!on) continue;
       if (/neck|curb|deco|twist/.test(t)) for (const o of Object.values(P.meshes).flat()) o.material.userData.lift.value = act.includes("mscheer") && !hide.has("Wear_mscheer_1") ? .016 : LIFT[6];
-      if (t === "mbshirt" && act.some(u => ["sdbody", "egdress", "olitop", "mscheer"].includes(u) && lies(u, "Wear_cc06_0"))) { for (const o of Object.values(P.meshes).flat()) o.material.userData.lift.value = .03; } else if (t === "mbshirt") for (const o of Object.values(P.meshes).flat()) o.material.userData.lift.value = LIFT[3];
+      if (t === "mbshirt" && act.some(u => ["sdbody", "egdress", "olitop", "mscheer"].includes(u) && lies(u, "Wear_cc06_0"))) { for (const o of Object.values(P.meshes).flat()) o.material.userData.lift.value = act.includes("sdbelt") ? .036 : .03; } else if (t === "mbshirt") for (const o of Object.values(P.meshes).flat()) o.material.userData.lift.value = act.includes("sdbelt") ? .03 : LIFT[3];
       for (const [nm, list] of Object.entries(P.meshes)) for (const o of list) {
         let mask = 0; for (const u of act) if (I[u].layer > I[t].layer && lies(u, nm)) mask |= bit(u);
         o.visible = !gone.has(nm) && !hide.has(nm);
         if (o.material.userData.cover) o.material.userData.cover.value = mask;
         for (const [k, i] of Object.entries(o.morphTargetDictionary || {}))
-          if (k.startsWith("over:")) o.morphTargetInfluences[i] = act.includes(k.slice(5)) ? 1 : 0;
+          if (k.startsWith("over:")) o.morphTargetInfluences[i] = act.includes(k.slice(5)) && (t !== "sdbelt" || lies(k.slice(5), "Wear_cc06_1")) ? 1 : 0;
       }
       Object.assign(pose, I[t].pose || {});
       lift = Math.max(lift, I[t].lift || 0);

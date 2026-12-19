@@ -5,6 +5,24 @@ import SwiftUI
 @MainActor
 enum Shots {
     nonisolated static var name: String { ProcessInfo.processInfo.environment["MOO_SHOT"] ?? "" }
+    static func closet(_ tab: String) -> [String: Any] {
+        func slot(_ k: String, _ n: String, _ o: [(String, String)], on: [String] = []) -> [String: Any] {
+            ["key": k, "name": n, "on": on, "options": o.map { x -> [String: Any] in ["key": x.0, "name": x.1] }]
+        }
+        let emotes = [("wave", "Wave"), ("namaste", "Namaste"), ("thumbs", "Thumbs up"), ("peace", "Peace + wink"), ("clap", "Clap"), ("laugh", "Giggle"), ("touched", "Hand on heart"), ("shrug", "Shrug")]
+        return ["who": "momo3d", "ready": true, "room": ["open": true, "tab": tab, "slots": [
+            slot("sets", "Outfits", [("a", "Red set"), ("b", "Denim")]),
+            slot("tops", "Tops", [("redtop", "Red top"), ("croptop", "Crop top"), ("net", "Net top")], on: ["redtop"]),
+            slot("bottoms", "Bottoms", [("jeans", "Jeans"), ("pants", "Pants")], on: ["jeans"]),
+            slot("inner", "Inner wear", [("inner", "Inner wear")], on: ["inner"]),
+            slot("feet", "Feet", [("heels", "Heels")], on: ["heels"]),
+            slot("necklace", "Necklace", [("chain", "Chain")]),
+            slot("earrings", "Earrings", [("hoops", "Hoops")]),
+            slot("bracelet", "Bracelets", [("bangle", "Bangle")]),
+            slot("head", "Head", [("tikka", "Tikka")]),
+            slot("nails", "Nails", [("red", "Red")]),
+            slot("emotes", "Emotes", emotes, on: tab == "emotes" ? ["wave"] : [])] as [[String: Any]]] as [String: Any]]
+    }
     nonisolated static var on: Bool { !name.isEmpty }
 
     static func clean() {
@@ -243,6 +261,13 @@ struct ShotView: View {
     @MainActor private func make() -> AnyView {
         if Shots.name.hasPrefix("gym") || Shots.name.hasPrefix("room") { return gym() }
         if Shots.name.hasPrefix("story") { return AnyView(StoryShot()) }
+        if Shots.name.hasPrefix("wardrobe") {
+            let tab = Shots.name == "wardrobe" ? "emotes" : "tops"
+            return AnyView(ZStack {
+                LinearGradient(colors: [Color(white: 0.36), Color(white: 0.1)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+                Wardrobe {}
+            }.onAppear { DeskPage.shared.face = CallFace(Shots.closet(tab)) })
+        }
         if Shots.name.hasPrefix("reels") { return AnyView(ReelsShot()) }
         Shots.clean()
         let store = RoutineStore.shared, day = RTime.today(), cur = RTime.nowRel()

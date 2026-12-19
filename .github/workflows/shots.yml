@@ -72,7 +72,7 @@ jobs:
           for s in pillnight pillslept; do shoot $s $s 5 3; done
           shoot pillbed pillbed 5 0
           for s in plate platepicked plateswapped swap swappaneer swapegg swapadd meals details detailsdone instead insteadpick insteadon insteadday pcon; do shoot $s $s; done
-          for s in cancel event placegym story storyask; do shoot $s $s; done
+          for s in cancel event placegym story storyask wardrobe wardrobetops; do shoot $s $s; done
           for s in reelsgrid reelsphoto reelswide reelsauto reelsstory reelsreel; do shoot $s $s 9; done
           for s in seenwork seenmeal seensleep seenlist seengym seenother seenoff seenplan; do shoot $s $s 5 22; done
           for s in editwork editmeal editsleep editbed editlist editgym editother editoff editplan editplanmeal editevent editown editon; do shoot $s $s 5 22; done
