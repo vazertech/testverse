@@ -6,7 +6,7 @@ struct CallFace: Equatable {
         let key: String; let name: String; let items: [Item]
         let on: [String], need: Bool
         var id: String { key }
-        var empty: String { key == "nails" ? "Her own" : key == "sets" ? "Your own mix" : "Nothing on" }
+        var empty: String { key == "nails" ? "Her own" : key == "sets" ? "Your own mix" : key == "emotes" ? "Tap one to play" : "Nothing on" }
         var worn: [Item] { items.filter { on.contains($0.key) } }
         var names: String {
             let w: [String] = worn.map { $0.name }
@@ -200,6 +200,7 @@ struct Wardrobe: View {
     let done: () -> Void
 
     private var room: CallFace.Room { desk.face.room ?? CallFace.Room() }
+    private var clothes: [CallFace.Slot] { room.slots.filter { $0.key != "emotes" } }
 
     @MainActor static func covers(_ desk: DeskPage) -> Double {
         let h = desk.web?.bounds.height ?? 0, b = desk.web?.window?.safeAreaInsets.bottom ?? 34
@@ -216,15 +217,18 @@ struct Wardrobe: View {
                 }
                 .buttonStyle(PressStyle())
                 Spacer()
+                if room.slots.contains(where: { $0.key == "emotes" }) {
+                    tool("figure.wave", "Emotes", on: room.tab == "emotes") { desk.set("tab", "emotes") }
+                }
                 tool("arrow.counterclockwise", "Her first clothes") { desk.set("first", true) }
                 tool("shuffle", "Surprise me") { desk.set("shuffle", true) }
             }
             .padding(.horizontal, 16).padding(.top, 6)
             Spacer(minLength: 6)
             HStack {
-                rail(Array(room.slots.prefix(5)))
+                rail(Array(clothes.prefix(5)))
                 Spacer()
-                rail(Array(room.slots.dropFirst(5)))
+                rail(Array(clothes.dropFirst(5)))
             }
             .padding(.horizontal, 12)
             Spacer(minLength: 6)
@@ -241,14 +245,15 @@ struct Wardrobe: View {
         .animation(.easeOut(duration: 0.2), value: room.bare)
     }
 
-    private func tool(_ symbol: String, _ label: String, _ act: @escaping () -> Void) -> some View {
+    private func tool(_ symbol: String, _ label: String, on: Bool = false, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(on ? .black : .white)
                 .frame(width: 44, height: 44)
-                .glass(Circle(), fallback: Color.white.opacity(0.18)).contentShape(Circle())
+                .glass(Circle(), tint: on ? Color.white.opacity(0.85) : nil, fallback: Color.white.opacity(on ? 0.85 : 0.18)).contentShape(Circle())
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func rail(_ slots: [CallFace.Slot]) -> some View {
@@ -282,11 +287,11 @@ struct Wardrobe: View {
             }
             .padding(.horizontal, 20)
             HStack(spacing: 0) {
-                card(s, nil).padding(.leading, 16)
+                if s.key != "emotes" { card(s, nil).padding(.leading, 16) }
                 ScrollViewReader { to in
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) { ForEach(s.items) { card(s, $0) } }
-                            .padding(.leading, 10).padding(.trailing, 16)
+                            .padding(.leading, s.key == "emotes" ? 16 : 10).padding(.trailing, 16)
                     }
                     .onChange(of: s.key, initial: true) { _, _ in if let on = s.worn.first { to.scrollTo(s.key + "." + on.key, anchor: .center) } }
                 }
@@ -301,7 +306,7 @@ struct Wardrobe: View {
 
     private func card(_ s: CallFace.Slot, _ item: CallFace.Item?) -> some View {
         let key = item?.key ?? "none", on: Bool = item == nil ? s.worn.isEmpty : s.on.contains(key), busy = room.busy == s.key + "." + key
-        return Button { desk.set("wear", [s.key, key]) } label: {
+        return Button { if s.key == "emotes" { desk.set("emote", key) } else { desk.set("wear", [s.key, key]) } } label: {
             VStack(spacing: 4) {
                 Group {
                     if item != nil { picture(s, item, 70) } else {
@@ -331,7 +336,8 @@ struct Wardrobe: View {
         } else if let item, let img = desk.pictures[s.key + "." + item.key] {
             Image(uiImage: img).resizable().scaledToFit().frame(width: size, height: size)
         } else {
-            Image(systemName: "tshirt").font(.system(size: size * 0.42)).foregroundStyle(.white.opacity(0.4))
+            Image(systemName: s.key == "emotes" ? "figure.wave" : "tshirt").font(.system(size: size * 0.42))
+                .foregroundStyle(s.key == "emotes" && s.on.contains(item?.key ?? "") ? Color.black.opacity(0.55) : .white.opacity(0.4))
         }
     }
 }
