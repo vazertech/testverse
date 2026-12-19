@@ -97,6 +97,14 @@ struct RtEaten {
             n[f.key] = now
         }
     }
+
+    static func read(_ words: String) -> RtEaten {
+        var e = RtEaten()
+        for p in RtPlan.parts(words) {
+            if let f = p.food { e.add(f, max(1, Int(p.n.rounded()))) } else if !e.typed.contains(p.typed) { e.typed.append(p.typed) }
+        }
+        return e
+    }
 }
 
 struct RtFoodPicker: View {

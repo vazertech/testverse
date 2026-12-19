@@ -217,6 +217,12 @@ extension RoutineStore {
             s.protein += want.p - had.p
             if said[x.key] == nil && !ticked(day, x) { s.open.append(Self.head(x.title)) }
         }
+        let instead = blocks(day).filter { $0.kind != "meal" && $0.of.isEmpty && $0.start < b.start }.compactMap { insteadOn(day, $0) }
+        for o in instead where o.pick == RtInstead.food {
+            let had = sum(RtPlan.parts(o.typed))
+            s.before -= had.k
+            s.protein -= had.p
+        }
         return s
     }
 

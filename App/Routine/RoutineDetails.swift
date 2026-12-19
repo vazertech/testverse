@@ -41,9 +41,12 @@ struct RtInstead: View {
     @ObservedObject private var store = RoutineStore.shared
     @State private var asking = false
     @State private var name = ""
+    @State private var eaten = RtEaten()
     @FocusState private var typing: Bool
 
-    static let rest = ["A call", "A meeting", "Rest", "Food", "Outside", "Family", "Gaming", "Gym"]
+    static let rest = ["A call", "A meeting", "Rest", food, "Outside", "Family", "Gaming", "Gym"]
+    static let food = "Food"
+    private var eating: Bool { other.work.isEmpty && other.pick == Self.food }
     static let kinds: [String] = ["assigned", "team", "focus", "mixed"].compactMap { Routine.workNames[$0] }
     private var projects: [String] {
         let s = store.settings
@@ -76,9 +79,18 @@ struct RtInstead: View {
                     ForEach(Self.rest, id: \.self) { r in RtChip(title: r, on: other.pick == r) { other.pick = other.pick == r ? "" : r; other.work = ""; other.project = "" } }
                 }
             }
-            TextField(other.work.isEmpty && other.pick.isEmpty ? "Or type what it " + (over ? "was" : "is") : "Add details", text: $other.typed, axis: .vertical)
-                .focused($typing).lineLimit(1...5).rtCard(18)
+            if eating {
+                RtFoodPicker(eaten: $eaten, plan: "", meals: Array(store.settings.meals.values).sorted())
+            } else {
+                TextField(other.work.isEmpty && other.pick.isEmpty ? "Or type what it " + (over ? "was" : "is") : "Add details", text: $other.typed, axis: .vertical)
+                    .focused($typing).lineLimit(1...5).rtCard(18)
+            }
         }
+        .onAppear { if eating { eaten = RtEaten.read(other.typed) } }
+        .onChange(of: other.pick) { was, p in
+            if p == Self.food { eaten = RtEaten.read(other.typed) } else if was == Self.food, other.typed == eaten.text { other.typed = "" }
+        }
+        .onChange(of: eaten.text) { _, t in if eating { other.typed = t } }
         .alert("Project", isPresented: $asking) {
             TextField("Name", text: $name)
             Button("Use") { let p = String(name.trimmingCharacters(in: .whitespaces).prefix(60)); name = ""; if !p.isEmpty { other.project = p } }

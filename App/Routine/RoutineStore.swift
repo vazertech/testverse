@@ -39,6 +39,12 @@ final class RoutineStore: ObservableObject {
             }
         }
         if saved.settings.night == Routine.oldNight { saved.settings.night = Routine.night }
+        var plan: [String: String] = [:]
+        for (m, old) in Routine.oldMeals where saved.settings.meals[m] == old { plan[m] = Routine.meals[m] }
+        if !plan.isEmpty {
+            saved.settings.meals.merge(plan) { $1 }
+            if let d = try? JSONSerialization.data(withJSONObject: ["meals": plan]) { saved.queue.append(Op(path: "/api/routine/settings", body: d)) }
+        }
     }
 
     var settings: RoutineSettings { saved.settings }

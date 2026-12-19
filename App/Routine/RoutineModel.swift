@@ -75,9 +75,11 @@ enum Routine {
     static let night = ["Floss", "Brush", "Face wash", "Moisturiser", "Phone down"]
     static let oldMorning = ["Glass of water", "Bathroom", "Brush", "Salt water gargle", "Face wash", "Skincare", "Shower"]
     static let oldNight = ["Brush", "Floss", "Face wash", "Night skincare", "Phone down"]
-    static let meals = ["breakfast": "5 egg omelette, 2 roti, 1 banana", "lunch": "3 roti, dal, sabzi, 1 katori curd",
-                        "snack": "2 banana, 30 g peanuts", "shake": "1 scoop whey, 300 ml milk",
-                        "dinner": "1 katori rice, 2 roti, 100 g paneer", "late": "40 g roasted chana, 10 almonds"]
+    static let meals = ["breakfast": "5 egg omelette, 2 roti, 1 banana", "lunch": "3 roti, dal, 1 katori curd",
+                        "snack": "2 soya chilla, 1 banana", "shake": "1 scoop whey, 300 ml milk",
+                        "dinner": "2 bowl dalia, 1 katori curd", "late": "40 g roasted chana, 10 almonds"]
+    static let oldMeals = ["lunch": "3 roti, dal, sabzi, 1 katori curd", "snack": "2 banana, 30 g peanuts",
+                           "dinner": "1 katori rice, 2 roti, 100 g paneer"]
     static let choices: [String: [(String, String)]] = [
         "wake": [("up", "I'm up")], "bath": [("done", "Done")],
         "meal": [("planned", "As planned"), ("other", "Something else"), ("none", "Not eating")],
