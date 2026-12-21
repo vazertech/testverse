@@ -30,6 +30,9 @@ struct SetupView: View {
                 } header: { Text("Look") } footer: {
                     Text("The first row is Chats and the app's colour: the + button, unread times and counts, the badges. Health, Activity and You each have their own; Money is lime and black.")
                 }
+                Section("Quick actions") {
+                    NavigationLink("Shortcuts and connections") { ConnectionsView() }
+                }
                 pulseSection
                 SlackSetupSection()
                 GmailSetupSection()

@@ -104,6 +104,9 @@ final class GmailStore: ObservableObject {
                 list.sort { $0.at > $1.at }
             }
             rows = list
+            for r in list where r.unread {
+                Attention.check("gmail",r.newest,Date(timeIntervalSince1970:r.at),r.subject + " " + r.snippet)
+            }
             problem = ""
             refreshedAt = Date()
             GmailCache.save(list)

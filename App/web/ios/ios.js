@@ -769,10 +769,48 @@
     for (let k = 0; k < n; k++) p.push(`transparent ${k * s}deg ${k * s + h}deg`, `var(--ios-accent) ${k * s + h}deg ${(k + 1) * s - h}deg`, `transparent ${(k + 1) * s - h}deg ${(k + 1) * s}deg`);
     return `conic-gradient(${p.join(", ")})`;
   };
+  const reportKinds = { "week-diet":"Diet", "week-time":"Hours" };
+  function weekly(id) {
+    const days = (window.__mooRoutine || {}).week || [], food = id === "week-diet";
+    const labels = days.map(x => new Date(x.day+"T12:00:00").toLocaleDateString("en",{weekday:"short"}));
+    const projects = new Map();
+    const hours = days.map(x => Object.entries(x.work || {}).reduce((sum,[name,m]) => {
+      projects.set(name,(projects.get(name)||0)+m); return sum+m;
+    },0)/60);
+    let streak = 0;
+    for(const x of days.slice().reverse()){ if(!x.logged) break; streak++; }
+    const now = days.at(-1) || {};
+    const slides = food ? [
+      {kicker:"Protein · last seven days",text:now.logged ? now.protein+" g today" : "No food logged today",values:days.map(x=>x.logged?x.protein:null),unit:"g",labels},
+      {kicker:"Plan minus intake · kcal",text:streak+" day"+(streak===1?"":"s")+" of food logs",values:days.map(x=>x.logged?x.gap:null),unit:"",labels}
+    ] : [
+      {kicker:"Work · last seven days",text:hours.reduce((a,b)=>a+b,0).toFixed(1)+" hours",values:hours.map(x=>+x.toFixed(1)),unit:"h",labels},
+      {kicker:"Time by project",text:[...projects].sort((a,b)=>b[1]-a[1]).slice(0,7).map(([n,m])=>n+"   "+(m/60).toFixed(1)+" h").join("\n") || "No work logged yet."}
+    ];
+    return {slides,from:0};
+  }
+  async function storyData(h) {
+    if(reportKinds[h.id]) return weekly(h.id);
+    if(h.kind==="brief" || h.id==="daily" || h.id==="learn") {
+      try {
+        const data = await call("/api/highlights");
+        const slides = data.slides.filter(x=>h.id==="learn" ? x.section==="learn" : x.section!=="learn");
+        if(slides.length && data.day===ymd(new Date())) { SV.briefDay=data.day; return {slides,from:0}; }
+      } catch (_) {}
+    }
+    return h.kind==="brief" ? call("/api/today").then(briefSlides) : call("/api/chats/"+encodeURIComponent(h.id)).then(c=>chatSlides(h,c));
+  }
   function highlights() {
     const st = document.getElementById("uiStatus");
     if (!st) return;
     briefCheck();
+    if(window.__mooRoutine?.week) for(const [id,label] of Object.entries(reportKinds)) {
+      if(st.querySelector('[data-id="'+id+'"]')) continue;
+      const el=document.createElement("button");
+      el.type="button"; el.className="v2-st"; el.dataset.id=id;
+      el.innerHTML='<span class="v2-ring"><span class="sv-emblem">'+(id==="week-diet"?"◒":"▥")+'</span></span><small>'+label+'</small>';
+      st.append(el);
+    }
     if (!document.getElementById("iosHlHead")) {
       const h = document.createElement("h2");
       h.id = "iosHlHead";
@@ -857,7 +895,7 @@
     v.querySelector(".sv-who b").textContent = h.label;
     if (dir) { const s = v.querySelector(".sv-stage"); s.classList.remove("next", "prev"); void s.offsetWidth; s.classList.add(dir); }
     draw();
-    (h.kind === "brief" ? call("/api/today").then(briefSlides) : call("/api/chats/" + encodeURIComponent(h.id)).then(c => chatSlides(h, c)))
+    storyData(h)
       .catch(() => ({ slides: [{ text: "Couldn't load this. Open Updates again to try again.", small: true }], from: 0 }))
       .then(r => {
         if (tok !== SV.tok) return;
@@ -917,7 +955,7 @@
     v.querySelector(".sv-go").addEventListener("click", e => { e.stopPropagation(); go(); });
     let g = null;
     v.addEventListener("touchstart", e => {
-      if (e.target.closest(".sv-x, .sv-go") || e.touches.length !== 1) return;
+      if (e.target.closest(".sv-x, .sv-go, audio") || e.touches.length !== 1) return;
       const t = e.touches[0];
       g = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0 };
       SV.held = true;
@@ -970,12 +1008,40 @@
     v.querySelector(".sv-k").textContent = s.kicker || (s.voice ? "Voice note" : "");
     const t = v.querySelector(".sv-t"), txt = s.wait ? "" : s.text || "";
     t.textContent = txt;
+    card.querySelectorAll(".sv-extra").forEach(x=>x.remove());
+    if(SV.sound){ SV.sound.pause(); SV.sound=null; }
+    if(s.photo && /^https:\/\//.test(s.photo)) {
+      const pic=new Image(); pic.className="sv-extra sv-photo"; pic.referrerPolicy="no-referrer";
+      pic.alt=s.kicker || ""; pic.onerror=()=>pic.remove(); pic.src=s.photo; card.prepend(pic);
+    }
+    if(s.source) {
+      const credit=document.createElement("small"); credit.className="sv-extra sv-credit";
+      credit.textContent=s.source+(s.photo&&s.credit&&s.credit!==s.source?" · Photo by "+s.credit:"");
+      card.append(credit);
+    }
+    if(s.values) {
+      const bars=document.createElement("div"); bars.className="sv-extra sv-chart";
+      const high=Math.max(1,...s.values.map(x=>Math.abs(x||0)));
+      s.values.forEach((x,i)=>{
+        const col=document.createElement("div"), bar=document.createElement("i");
+        bar.style.height=(x==null?0:Math.max(2,100*Math.abs(x)/high))+"px";
+        if(x<0)bar.className="negative";
+        col.append(x==null?"–":String(x)+s.unit,bar,s.labels[i]); bars.append(col);
+      });
+      card.append(bars);
+    }
+    if(s.audio && /^\/api\/highlights\/[0-9-]+\/[a-z0-9]+$/.test(s.audio)) {
+      const audio=SV.sound=new Audio(s.audio); audio.className="sv-extra"; audio.controls=true;
+      audio.onloadedmetadata=()=>{ if(SV.sound===audio && isFinite(audio.duration)) SV.dur=Math.max(SV.dur,audio.duration*1000+1000); };
+      audio.onclick=e=>e.stopPropagation(); card.append(audio); audio.play().catch(()=>{});
+    }
     t.dataset.len = s.small ? "l" : txt.length < 70 ? "s" : txt.length < 160 ? "m" : txt.length < 320 ? "l" : "xl";
     const tm = /^\d{4}-\d{2}-\d{2}[ T](\d{2}:\d{2})/.exec(s.time || ""), d = String(s.time || "");
     v.querySelector(".sv-who small").textContent = tm ? (d.slice(0, 10) === ymd(new Date()) ? "Today " : d.slice(8, 10) + "/" + d.slice(5, 7) + " ") + tm[1]
       : h.kind === "brief" ? "Today" : "";
     v.querySelector(".sv-go span").textContent = h.kind === "brief" ? (s.make ? "Make today's briefing" : "Open the briefing") : "Open chat";
-    v.querySelector(".sv-go").hidden = !!s.wait;
+    if(s.link) v.querySelector(".sv-go span").textContent="Read source";
+    v.querySelector(".sv-go").hidden = !!s.wait || !!reportKinds[h.id];
     v.setAttribute("aria-label", `${h.label}, ${SV.i + 1} of ${n}`);
     card.classList.remove("in");
     void card.offsetWidth;
@@ -1022,7 +1088,9 @@
   }
   function go() {
     const h = SV.seq[SV.at];
+    const link=(SV.slides[SV.i]||{}).link;
     close();
+    if(link && /^https:\/\//.test(link)){ const a=document.createElement("a"); a.href=link; a.rel="noreferrer"; a.click(); return; }
     const b = button(h);
     if (!b) return;
     b.dataset.iosPass = "1";
@@ -1031,6 +1099,7 @@
   }
   function close(handoff) {
     if (!SV.on) return;
+    if(SV.sound){ SV.sound.pause(); SV.sound=null; }
     SV.on = false;
     SV.tok++;
     cancelAnimationFrame(SV.raf);

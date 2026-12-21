@@ -8,7 +8,7 @@ extension RoutineStore {
     private func gymWaits(_ day: String, _ b: RBlock) -> Bool { answers(day)[b.key].map { $0.choice == "going" } ?? true }
 
     func isOut(_ day: String, _ now: Date = Date()) -> Bool {
-        guard day == RTime.today(now), let a = dayData(day).away, a.back == nil else { return false }
+        guard day == RTime.today(now), !gymCancelled(day), let a = dayData(day).away, a.back == nil else { return false }
         let n = RTime.nowRel(now) - RTime.rel(a.left)
         return n >= 0 && n < Routine.longest
     }

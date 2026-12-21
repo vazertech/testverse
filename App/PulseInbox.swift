@@ -281,6 +281,9 @@ final class PulseInbox: ObservableObject {
             }
         }
         mentions = byId.values.sorted { $0.at > $1.at }
+        for m in mentions.prefix(20) where !read.contains(m.id) {
+            Attention.check("pulse",m.id,m.at,m.text)
+        }
     }
 
     private func fillThreads(_ keys: [String]) async {

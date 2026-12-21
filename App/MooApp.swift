@@ -248,6 +248,7 @@ struct Root: View {
     @ObservedObject private var gym = GymBook.shared
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
+    @State private var sharedItem: SharedItem?
     @State private var keyboard = false
 
     private var showBar: Bool { bar.bar && !bar.inCall && !bar.story && !bar.gymFull && !keyboard && !(bar.instaShown && bar.instaChat) }
@@ -292,10 +293,14 @@ struct Root: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
         .onChange(of: phase) { _, p in
-            if p == .active { link.start() } else { link.stop() }
+            if p == .active { checkRoutineControl(); if sharedItem == nil { sharedItem = SharedItem.next() }; link.start(); Task { await DayCalendar.shared.resume() } } else { link.stop() }
             if p == .active { RoutineStore.shared.settleDay(); RoutineStore.shared.closeOver(); RoutineStore.shared.live(); RoutineAlarms.shared.reschedule(); Task { await RoutineStore.shared.flush() } }
             if p == .active { RoutineKeep.shared.end(); RoutineSync.shared.start() } else if p == .background { RoutineSync.shared.stop(); RoutineKeep.shared.begin() }
-            if p == .active { PulseStore.shared.start() } else { PulseStore.shared.stop() }
+            if p == .active {
+                PulseStore.shared.start()
+                let waiting = RoutineStore.shared.toAnswer().filter { $0.start + 15 <= RTime.nowRel() }
+                if waiting.count >= 2 { Attention.check("alarms",RTime.today() + waiting[0].key, Date(),"") }
+            } else { PulseStore.shared.stop() }
             if p == .active { SlackStore.shared.start() } else if p == .background { SlackStore.shared.stop() }
             if p == .active { GmailStore.shared.foreground() }
             if p == .background { Background.schedule() }
@@ -318,6 +323,7 @@ struct Root: View {
         .onAppear {
             if !link.paired && link.tab == "moo" { link.tab = "setup" }
             link.start()
+            if link.paired && UserDefaults.standard.bool(forKey:"routine.focus") { MooRoute.open("routine") }
             PulseStore.shared.start()
             SlackStore.shared.start()
             RoutineSync.shared.start()
@@ -332,10 +338,24 @@ struct Root: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { InstaWeb.shared.warm() }
         }
         .onOpenURL { open($0) }
+        .task { sharedItem = SharedItem.next(); checkRoutineControl() }
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("open.routine"))) { _ in checkRoutineControl() }
+        .sheet(item:$sharedItem) { item in SharedReview(item:item) }
         .sheet(item: $pulse.editing) { TodoSheet(draft: $0) }
         .fullScreenCover(item: $pulse.story) { StoryView(open: $0) }
     }
 
+    private func checkRoutineControl() {
+        guard let d = MooGroup.defaults else { return }
+        for key in ["routine","money","pc"] {
+            let at = d.double(forKey:"open."+key)
+            if abs(Date().timeIntervalSince1970 - at) < 30 {
+                d.removeObject(forKey:"open."+key)
+                MooRoute.open(key)
+                break
+            }
+        }
+    }
     private func open(_ url: URL) { MooRoute.open(url) }
 
     private var room: CGFloat { bar.pilled && showBar ? 76 : 0 }

@@ -75,6 +75,10 @@ final class RoutineAlarms: ObservableObject {
     }
 
     func rings(now: Date = Date()) -> [(day: String, block: RBlock, at: Date, n: Int)] {
+        Routine.rings(schedule(now), repeats: repeats, now: now)
+    }
+
+    func schedule(_ now: Date) -> [(day: String, b: RBlock, at: Date)] {
         let store = RoutineStore.shared, today = RTime.today(now)
         var out: [(day: String, b: RBlock, at: Date)] = []
         for day in [today, RTime.add(today, 1)] {
@@ -85,8 +89,15 @@ final class RoutineAlarms: ObservableObject {
                 out.append((day, b, store.ringsAt(day, b, now).flatMap { RTime.moment(day, RTime.clock($0)) } ?? at))
             }
         }
-        for h in holds(now) { out = Routine.waits(out, day: today, after: h.after, until: h.until) }
-        return Routine.rings(out, repeats: repeats, now: now)
+        var original: [String:Int] = [:]
+        for d in store.dayData(today).delays ?? [] {
+            original[d.block] = min(original[d.block] ?? 1440, RTime.rel(d.from))
+        }
+        for h in holds(now) {
+            let from = min(h.after.start, original[h.after.key] ?? h.after.start)
+            out = Routine.waits(out, day: today, after: h.after, until: h.until, originalStart: from, originalTimes: original)
+        }
+        return out
     }
 
     private func holds(_ now: Date) -> [(after: RBlock, until: Date)] {
@@ -94,13 +105,24 @@ final class RoutineAlarms: ObservableObject {
         func plain(_ b: RBlock) -> Bool { !RoutinePlan.isSmall(b) && !Routine.fixed.contains(b.kind) }
         var out: [(after: RBlock, until: Date)] = []
         for o in store.on(now) where o.day == day && o.open.isEmpty && plain(o.block) {
-            if let t = RTime.moment(day, RTime.clock(max(o.until, o.from + o.block.mins))), t > now { out.append((o.block, t)) }
+            if let start = RTime.moment(day, RTime.clock(o.from)) {
+                let end = start.addingTimeInterval(Double(max(o.until - o.from, o.block.mins)) * 60)
+                if end > now { out.append((o.block, end)) }
+            }
         }
         for b in store.blocks(day) where b.ring && b.of.isEmpty && plain(b) && ans[b.key] == nil && store.startedAt(day, b) == nil
             && !store.isOff(b, day) && !store.settled(day, b) {
-            guard let at = store.ringsAt(day, b, now).flatMap({ RTime.moment(day, RTime.clock($0)) }) ?? RTime.moment(day, b.at), at <= now else { continue }
+            guard let at = store.ringsAt(day, b, now).flatMap({ RTime.moment(day, RTime.clock($0)) }) ?? RTime.moment(day, b.at) else { continue }
+            let delayed = store.dayData(day).delays?.last { $0.block == b.key }
+            if at > now {
+                if delayed?.to == b.at || at > (RTime.moment(day, b.at) ?? at) {
+                    out.append((b, at.addingTimeInterval(Double(b.mins) * 60)))
+                }
+                continue
+            }
             let last = (Routine.asks(b) ? repeats : repeats.filter { $0 < b.mins }).max() ?? 0
-            let t = at.addingTimeInterval(Double(last + b.mins) * 60)
+            let stop = store.stops(day, b).last.flatMap { RTime.moment(day, $0) } ?? at
+            let t = max(stop, at.addingTimeInterval(Double(last) * 60)).addingTimeInterval(Double(b.mins) * 60)
             if t > now { out.append((b, t)) }
         }
         return out
@@ -155,8 +177,10 @@ final class RoutineAlarms: ObservableObject {
             want.append(s)
         }
         let there = try? manager.alarms
+        let adjusted = schedule(now)
         let plan = Routine.changes(have: sets, want: want, now: stamp, live: there.map { Set($0.map { $0.id.uuidString }) }) { s in
             guard let b = store.blocks(s.day).first(where: { $0.id == s.block }) else { return false }
+            if let due = adjusted.first(where: { $0.day == s.day && $0.b.id == b.id }), due.at > now { return false }
             return store.answers(s.day)[b.key] == nil && !store.settled(s.day, b) && !store.isOff(b, s.day) && b.start <= RTime.nowRel(now)
         }
         let ringing = Set((there ?? []).filter { $0.state == .alerting }.map { $0.id.uuidString })

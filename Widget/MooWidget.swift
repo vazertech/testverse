@@ -143,9 +143,54 @@ struct MooRing: Widget {
 struct MooWidgets: WidgetBundle {
     var body: some Widget {
         MooStats()
+        DayLinks()
+        if #available(iOS 18.0, *) { DayControl(); MoneyControl(); PCControl() }
         MooTodo()
         MooGym()
         MooRing()
         TimerLiveActivity()
+    }
+}
+
+@available(iOS 18.0, *)
+struct DayControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind:"app.moo.phone.routine") {
+            ControlWidgetButton(action:OpenRoutineControl()) { Label("Today",systemImage:"calendar") }
+        }.displayName("Today in Kosmos")
+    }
+}
+struct DayLinks: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind:"KosmosDay",provider:MooProvider()) { _ in
+            HStack {
+                ForEach(["routine","gym","money","pc"],id:\.self) { key in
+                    Link(destination:URL(string:"mooapp://" + key)!) {
+                        VStack(spacing:8) {
+                            Image(systemName:["routine":"calendar","gym":"dumbbell","money":"indianrupeesign","pc":"desktopcomputer"][key] ?? "circle").font(.title2)
+                            Text(key == "pc" ? "PC" : key.capitalized).font(.caption)
+                        }.frame(maxWidth:.infinity)
+                    }
+                }
+            }.containerBackground(for:.widget) { Color(uiColor:.systemBackground) }
+        }.configurationDisplayName("Quick actions").supportedFamilies([.systemMedium])
+    }
+}
+
+@available(iOS 18.0, *)
+struct MoneyControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind:"app.moo.phone.money") {
+            ControlWidgetButton(action:OpenMoneyControl()) { Label("Money",systemImage:"indianrupeesign.circle") }
+        }.displayName("Money in Kosmos")
+    }
+}
+
+@available(iOS 18.0, *)
+struct PCControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind:"app.moo.phone.pc") {
+            ControlWidgetButton(action:OpenPCControl()) { Label("PC",systemImage:"desktopcomputer") }
+        }.displayName("PC in Kosmos")
     }
 }

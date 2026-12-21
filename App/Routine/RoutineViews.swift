@@ -207,6 +207,7 @@ struct RoutinePage: View {
             .sheet(item: $act) { a in
                 NavigationStack {
                     switch a.what {
+                    case "gymDate": GymDestination(day:day,block:a.block) { act = nil }
                     case "why": RtWhy(day: day, block: a.block) { act = nil }
                     case "edit": RtEdit(day: day, block: a.block) { act = nil }
                     default: RtCancel(day: day, block: a.block) { act = nil }
@@ -217,6 +218,9 @@ struct RoutinePage: View {
             .sheet(item: Binding(get: { sheet.map { Named(name: $0) } }, set: { sheet = $0?.name })) { s in
                 Group {
                 switch s.name {
+                case "calendar": NavigationStack { ConnectionsView() }
+                case "gymDays": NavigationStack { GymDaysEditor() }
+                case "planDate": NavigationStack { PlanDate(day: $day) }
                 case "event": NavigationStack { RtEventForm(day: day) { sheet = nil } }
                 case "off": NavigationStack { OffSheet(day: day) }
                 case "late": NavigationStack { LateSheet(day: day) }.presentationDetents([.medium, .large])
@@ -491,6 +495,13 @@ struct RoutinePage: View {
                     Button { go(b) } label: { Label(store.step(day, b, now).title, systemImage: "play") }
                 }
                 Button { show(b) } label: { Label("Open", systemImage: "checkmark.circle") }
+                if b.kind == "gym" {
+                    Button { act = Act(what:"gymDate",block:b) } label: { Label("Move gym",systemImage:"calendar") }
+                } else if day >= RTime.today(), b.end + 15 < 1440, !Routine.fixed.contains(b.kind) {
+                    Button { store.move(day,b,to:RTime.clock(b.start + 15),every:false,push:true) } label: {
+                        Label("Move 15 minutes later",systemImage:"clock.arrow.circlepath")
+                    }
+                }
                 if store.canTick(day, b, now) {
                     let set = store.ticked(day, b), past = store.missed(day, b, now)
                     Button { store.tick(day, b) } label: {
@@ -565,6 +576,9 @@ struct RoutinePage: View {
 
     private var menu: some View {
         Menu {
+            Button { sheet = "calendar" } label: { Label("Calendar and shortcuts", systemImage: "calendar.badge.clock") }
+            Button { sheet = "planDate" } label: { Label("Plan a date", systemImage: "calendar") }
+            Button { sheet = "gymDays" } label: { Label("Gym days", systemImage: "dumbbell") }
             if !tickable.isEmpty { Button { sheet = "ticks" } label: { Label("Tick off as planned", systemImage: "checklist") } }
             Button { sheet = "timer" } label: { Label("Break timer on my PC", systemImage: "desktopcomputer") }
             if isToday { Button { sheet = "late" } label: { Label("Woke up late", systemImage: "alarm") } }

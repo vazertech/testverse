@@ -5,7 +5,7 @@ enum GymRoom {
     static func opens(_ day: String, _ b: RBlock) -> Bool {
         guard b.kind == "gym", day == RTime.today(), MooLink.shared.paired else { return false }
         let store = RoutineStore.shared
-        return store.answers(day)[b.key].map { $0.choice == "going" } ?? true && store.phase(day, b) != .over
+        return !store.isOff(b,day) && (store.answers(day)[b.key].map { $0.choice == "going" } ?? true) && store.phase(day, b) != .over
     }
 }
 

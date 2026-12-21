@@ -53,6 +53,7 @@ struct PCView: View {
                 .padding(.top, 4)
                 .padding(.bottom, 24)
             }
+            .refreshable { await link.refresh(wait:true) }
             .onAppear { focus(proxy) }
             .onChange(of: tabs.pcFocus) { _, _ in focus(proxy) }
             }

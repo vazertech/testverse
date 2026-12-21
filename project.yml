@@ -15,13 +15,14 @@ targets:
         buildPhase: resources
       - path: Shared
     dependencies:
+      - target: KosmosShare
       - target: MooWidget
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "1.04"
-        CFBundleVersion: "104"
+        CFBundleShortVersionString: "1.05"
+        CFBundleVersion: "105"
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleURLTypes:
@@ -32,6 +33,7 @@ targets:
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UIViewControllerBasedStatusBarAppearance: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSCalendarsFullAccessUsageDescription: Sync selected calendar events with your Kosmos routine.
         NSMicrophoneUsageDescription: Moo listens when you talk to her. The sound meter in Tools uses it too.
         NSCameraUsageDescription: For diet photos, video calls with Moo, and reading QR codes and barcodes in Tools.
         NSLocationWhenInUseUsageDescription: Moo logs when you reach the gym or the office. Tools use it for the weather, the compass, speed and places nearby.
@@ -65,8 +67,8 @@ targets:
       path: Widget/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "1.04"
-        CFBundleVersion: "104"
+        CFBundleShortVersionString: "1.05"
+        CFBundleVersion: "105"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
@@ -76,3 +78,32 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGNING_ALLOWED: "NO"
         APPLICATION_EXTENSION_API_ONLY: "YES"
+
+  KosmosShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Share
+      - path: Shared/ShareInbox.swift
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: Kosmos
+        CFBundleShortVersionString: "1.05"
+        CFBundleVersion: "105"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 1
+              NSExtensionActivationSupportsFileWithMaxCount: 1
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.moo.phone.share
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        CODE_SIGNING_ALLOWED: "NO"

@@ -290,11 +290,10 @@
     const rank = typeof window.iosPinRank === "function" ? window.iosPinRank : () => 0;
     const isPin = li => li.classList.contains("pinned");
     const pinned = moo.concat(sk).filter(isPin).sort((a, b) => rank(a) - rank(b));
-    let prevT = Number.MAX_SAFE_INTEGER;
     const rest = moo.filter(li => !isPin(li)).map(li => {
       const t = mooTime(li.dataset.id);
-      li._t = t > 0 ? t : prevT;
-      if (t > 0) prevT = t;
+      li._t = t > 0 ? t : 0;
+
       return li;
     });
     const order = pinned.concat(rest.concat(sk.filter(li => !isPin(li))).sort((a, b) => b._t - a._t));

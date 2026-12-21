@@ -18,6 +18,10 @@ final class SlackStore: ObservableObject {
     private var usersAt = Date.distantPast
     private var chats: [String: SlackChat] = [:]
     private var msgs: [String: [SlackMsg]] = [:]
+    var recapText: String {
+        msgs.filter { !hidden.contains($0.key) }.flatMap { $0.value }.filter { $0.user != me }
+            .sorted { $0.ts > $1.ts }.prefix(30).map { String($0.text.prefix(200)) }.joined(separator:"\n")
+    }
     private var more: [String: Bool] = [:]
     private var loading = Set<String>()
     private var dirty = Set<String>()
@@ -1045,6 +1049,9 @@ final class SlackStore: ObservableObject {
         var rows: [[String: Any]] = []
         if hasKey {
             for c in chats.values where !hidden.contains(c.id) {
+                if c.kind == "im", rowUnread(c) > 0, c.who != me, let ts = c.latest, let at = Double(ts) {
+                    Attention.check("slack",c.id + ts,Date(timeIntervalSince1970:at),c.preview ?? "")
+                }
                 let t = title(c)
                 var r: [String: Any] = ["id": c.id, "kind": c.kind, "name": t, "unread": rowUnread(c),
                                         "time": (Double(c.latest ?? "") ?? 0) * 1000, "preview": c.preview ?? "",

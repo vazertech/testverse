@@ -625,3 +625,42 @@ extension Notification.Name {
     static let mooRunJS = Notification.Name("moo.runJS")
     static let mooGym = Notification.Name("moo.gym")
 }
+
+extension MooLink {
+    func askFromShortcut(_ question: String, assets: [Int] = []) async -> String {
+        let payload: [String:Any] = ["text":question,"assets":assets]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+              var req = request("/api/chats/current-main/send", post:data) else { return "Pair your PC first." }
+        req.timeoutInterval = 90
+        do {
+            let (bytes,response) = try await session.bytes(for:req)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return "Check the PC connection." }
+            for try await line in bytes.lines where line.hasPrefix("data:") {
+                guard let item = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8)) as? [String:Any] else { continue }
+                if item["type"] as? String == "final", let answer = item["text"] as? String { return answer }
+            }
+        } catch {}
+        return "Couldn’t confirm the reply. Check Chats."
+    }
+
+    func sendSharedFile(_ data: Data, type: String, caption: String) async -> String {
+        guard var req = request("/api/assets", post:data) else { return "Pair your PC first." }
+        req.setValue(type, forHTTPHeaderField:"Content-Type")
+        guard let (raw,response) = try? await session.data(for:req), (response as? HTTPURLResponse)?.statusCode == 200,
+              let item = try? JSONSerialization.jsonObject(with:raw) as? [String:Any],
+              let id = item["id"] as? Int else { return "Upload failed. Check the PC connection." }
+        return await askFromShortcut(caption,assets:[id])
+    }
+}
+
+extension MooLink {
+    func savePerson(_ name:String,relation:String,words:String,data:Data) async -> Bool {
+        guard let info = try? JSONSerialization.data(withJSONObject:["name":name,"relation":relation,"words":words]),
+              let header = String(decoding:info,as:UTF8.self).addingPercentEncoding(withAllowedCharacters:.alphanumerics),
+              var req = request("/api/people/photo",post:data) else { return false }
+        req.setValue("image/jpeg",forHTTPHeaderField:"Content-Type")
+        req.setValue(header,forHTTPHeaderField:"X-Person")
+        guard let (_,response) = try? await session.data(for:req) else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 200
+    }
+}

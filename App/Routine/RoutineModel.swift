@@ -142,9 +142,9 @@ enum Routine {
         case ("wake", _): return [("up", "I'm up")]
         case ("meal", .over): return [("planned", "Ate as planned"), ("other", "Something else"), ("none", "Didn't eat")]
         case ("meal", _): return [("planned", "Eating as planned"), ("other", "Something else"), ("none", "Not eating")]
-        case ("gym", .start): return [("going", "Going"), ("tomorrow", "Tomorrow")]
+        case ("gym", .start): return [("going", "Going"), ("tomorrow", "Move gym")]
         case ("gym", .on): return [("done", "Done")]
-        case ("gym", .over): return [("done", "Went"), ("tomorrow", "Tomorrow")]
+        case ("gym", .over): return [("done", "Went"), ("tomorrow", "Move gym")]
         case ("bed", .over): return [("bed", "Went to bed")]
         case ("bed", _): return [("bed", "Going to bed")]
         case ("work", .start): return [("start", "Start"), ("other", "Doing something else")]
@@ -476,6 +476,8 @@ struct RoutineAnswer: Codable, Equatable, Identifiable {
     var note = ""
     var at: String
     var gone = false
+    var movedGymTo: String?
+    var previousGymType: String?
     var reason: String?
     var asleep: Int?
 

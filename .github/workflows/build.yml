@@ -29,6 +29,8 @@ jobs:
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Moo.app Payload/
           test -d Payload/Moo.app/PlugIns/MooWidget.appex
+          test -d Payload/Moo.app/PlugIns/KosmosShare.appex
+          codesign --force --sign - --timestamp=none --entitlements sign/MooWidget.entitlements Payload/Moo.app/PlugIns/KosmosShare.appex
           codesign --force --sign - --timestamp=none --entitlements sign/MooWidget.entitlements Payload/Moo.app/PlugIns/MooWidget.appex
           codesign --force --sign - --timestamp=none --entitlements sign/Moo-nohealth.entitlements Payload/Moo.app
           zip -qry Moo-nohealth.ipa Payload

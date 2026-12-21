@@ -387,7 +387,17 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         web?.evaluateJavaScript("(() => { const a = document.querySelector('a[href=\"/direct/new/\"]'); if (a) a.click(); else location.assign('/direct/new/'); })()")
     }
 
+    @Published var loadFailed = false
+
+    func retryCurrent() {
+        loadFailed = false
+        if let w = web, let path = w.url?.path, path.hasPrefix("/direct/") {
+            w.reload()
+        } else { reload() }
+    }
+
     func reload() {
+        loadFailed = false
         web?.load(Self.english(Self.home))
     }
 
@@ -465,6 +475,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         let n = e as NSError
         if n.domain == NSURLErrorDomain && n.code == NSURLErrorCancelled { return }
         if n.domain == "WebKitErrorDomain" && n.code == 102 { return }
+        loadFailed = true
         let at = (n.userInfo[NSURLErrorFailingURLErrorKey] as? URL).map { Self.bare($0) } ?? "?"
         remember("didn't load " + at + ": " + n.localizedDescription + " (" + n.domain + " " + String(n.code) + ")")
     }
@@ -502,6 +513,7 @@ final class InstaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
     }
 
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
+        loadFailed = false
         if cover { covered() }
         w.evaluateJavaScript("navigator.userAgent") { r, _ in
             guard let s = r as? String, !s.isEmpty, UserDefaults.standard.string(forKey: "insta.ua") != s else { return }
@@ -629,6 +641,13 @@ struct InstaView: View {
             VStack(spacing: 0) {
                 if full && insta.saved && !cover { ownTop("Saved") }
                 if full && !insta.profile.isEmpty && !insta.saved && !cover { ownTop(insta.profile) }
+                if insta.loadFailed {
+                    HStack {
+                        Text("Instagram didn’t load.").font(.subheadline)
+                        Spacer()
+                        Button("Retry") { insta.retryCurrent() }
+                    }.padding()
+                }
                 InstaWebView()
                     .ignoresSafeArea(.all, edges: cover ? .all : [])
             }

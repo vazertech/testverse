@@ -56,12 +56,17 @@ struct RoutinePlan {
     let type: String
     var settings: RoutineSettings
     var data: RoutineDay
+    var gymCancelled = false
     var done: Set<String> = []
 
     static func isSmall(_ b: RBlock) -> Bool { b.kind == "habit" && b.mins <= small }
 
     func blocks() -> [RBlock] {
         var list = Routine.template(type, office: settings.office)
+        if type == "gym", let gym = list.first(where: { $0.id == "gym" }), isOff(gym) {
+            list.removeAll { $0.id == "shake" }
+            if let i = list.firstIndex(where: { $0.id == "dinner" }) { list[i].at = "21:00" }
+        }
         let every = settings.mins ?? [:], today = data.mins ?? [:]
         for i in list.indices {
             let id = list[i].id
@@ -98,6 +103,7 @@ struct RoutinePlan {
     func covering(_ b: RBlock) -> RoutineEvent? { (data.events ?? []).first { $0.covers.contains(b.key) } }
 
     func isOff(_ b: RBlock) -> Bool {
+        if gymCancelled && b.key == "gym" { return true }
         if b.kind == "event" { return false }
         if covering(b) != nil { return true }
         guard let off = data.off else { return false }
@@ -383,19 +389,25 @@ extension Routine {
         }
         var kept: [Ring] = []
         for r in list.sorted(by: { (rank($0, now), $0.at) < (rank($1, now), $1.at) }) where kept.count < most {
-            if r.n == 0 || !kept.contains(where: { abs($0.at.timeIntervalSince(r.at)) < 90 }) { kept.append(r) }
+            if r.n == 0 {
+                var ring = r
+                while kept.contains(where: { abs($0.at.timeIntervalSince(ring.at)) < 60 }) {
+                    ring.at = ring.at.addingTimeInterval(60)
+                }
+                kept.append(ring)
+            } else if !kept.contains(where: { abs($0.at.timeIntervalSince(r.at)) < 90 }) { kept.append(r) }
         }
         return kept.sorted { $0.at < $1.at }
     }
-    static func waits(_ list: [(day: String, b: RBlock, at: Date)], day: String, after: RBlock, until: Date) -> [(day: String, b: RBlock, at: Date)] {
+    static func waits(_ list: [(day: String, b: RBlock, at: Date)], day: String, after: RBlock, until: Date, originalStart: Int? = nil, originalTimes: [String:Int] = [:]) -> [(day: String, b: RBlock, at: Date)] {
         let held = Set(list.indices.filter { i in
             let r = list[i]
-            return r.day == day && r.b.start > after.start && r.b.key != after.key && r.at < until
+            return r.day == day && min(r.b.start, originalTimes[r.b.key] ?? r.b.start) >= (originalStart ?? after.start) && r.b.key != after.key && r.at < until
                 && !fixed.contains(r.b.kind) && !RoutinePlan.isSmall(r.b)
         })
         guard !held.isEmpty else { return list }
         var out = list, t = until
-        for i in held.sorted(by: { list[$0].at < list[$1].at }) {
+        for i in held.sorted(by: { (list[$0].at, $0) < (list[$1].at, $1) }) {
             while list.indices.contains(where: { !held.contains($0) && abs(list[$0].at.timeIntervalSince(t)) < 90 }) { t = t.addingTimeInterval(300) }
             out[i].at = t
             t = t.addingTimeInterval(300)
@@ -405,6 +417,7 @@ extension Routine {
     static func held(_ list: [Ring], until hold: Date) -> [Ring] {
         var kept = list.filter { $0.at >= hold }, seen = Set<String>(), n = 0
         for r in list where r.at < hold && seen.insert(r.day + "|" + r.block.id).inserted {
+            while kept.contains(where: { abs($0.at.timeIntervalSince(hold.addingTimeInterval(Double(n) * 300))) < 90 }) { n += 1 }
             kept.append((r.day, r.block, hold.addingTimeInterval(Double(n) * 300), 0))
             n += 1
         }

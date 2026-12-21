@@ -70,16 +70,27 @@ final class RoutineStore: ObservableObject {
         if let t = d.type { return t }
         let wd = RTime.weekday(day), o = settings.office
         if o.enabled && o.days.contains(wd) { return "office" }
-        if wd == "sun" { return "sunday" }
-        return gymDays().contains(wd) ? "gym" : "rest"
+        if gymDays().contains(wd) { return "gym" }
+        return wd == "sun" ? "sunday" : "rest"
+    }
+
+    func gymCancelled(_ day: String) -> Bool {
+        guard let choice = answers(day)["gym"]?.choice else { return false }
+        return ["skip", "tomorrow"].contains(choice)
+    }
+
+    func setGymDays(_ selected: Set<String>) async {
+        guard !selected.isEmpty else { return }
+        await BodyStore.shared.save(["gym_days": selected.sorted().joined(separator: ",")])
+        write()
     }
 
     func plan(_ day: String) -> RoutinePlan {
         let done = Set(answers(day).filter { $0.value.choice != "going" }.map { $0.key })
-        return RoutinePlan(day: day, type: type(day), settings: settings, data: dayData(day), done: done)
+        return RoutinePlan(day: day, type: type(day), settings: settings, data: dayData(day), gymCancelled: gymCancelled(day), done: done)
     }
 
-    private func bare(_ day: String) -> RoutinePlan { RoutinePlan(day: day, type: type(day), settings: settings, data: dayData(day)) }
+    private func bare(_ day: String) -> RoutinePlan { RoutinePlan(day: day, type: type(day), settings: settings, data: dayData(day), gymCancelled: gymCancelled(day)) }
 
     private func take(_ p: RoutinePlan) {
         saved.settings = p.settings
@@ -106,24 +117,37 @@ final class RoutineStore: ObservableObject {
         return RoutineTips.tip(b, day: day, bed: bedTime(day))
     }
 
+    private func effectiveToday(_ now: Date) -> [RBlock] {
+        let day = RTime.today(now)
+        let schedule = RoutineAlarms.shared.schedule(now)
+        var times: [String:String] = [:]
+        for r in schedule where r.day == day && RTime.today(r.at) == day {
+            times[r.b.id] = RTime.clock(RTime.nowRel(r.at))
+        }
+        return blocks(day).map { block -> RBlock in
+            var b = block
+            if let at = times[b.id] { b.at = at }
+            return b
+        }.sorted { $0.start < $1.start }
+    }
+
     func toAnswer(_ now: Date = Date()) -> [RBlock] {
         let day = RTime.today(now), ans = answers(day), cur = RTime.nowRel(now)
-        return blocks(day).filter { b in
+        return effectiveToday(now).filter { b in
             guard b.ring, b.start <= cur, ans[b.key] == nil, !isOff(b, day) else { return false }
             guard !settled(day, b) else { return false }
-            if let h = waitsHome(day, b, now), cur < h { return false }
             return Routine.stays.contains(b.kind) ? b.of.isEmpty : cur < b.end
         }
     }
 
     func next(_ now: Date = Date()) -> RBlock? {
         let day = RTime.today(now), cur = RTime.nowRel(now), ans = answers(day)
-        return blocks(day).first { b in b.end > cur && !isOff(b, day) && ans[b.key] == nil && !begun(day, b) }
+        return effectiveToday(now).first { b in b.end > cur && !isOff(b, day) && ans[b.key] == nil && !begun(day, b) }
     }
 
     func upcoming(_ now: Date = Date()) -> RBlock? {
         let day = RTime.today(now), cur = RTime.nowRel(now), ans = answers(day)
-        return blocks(day).first { b in b.start > cur && !isOff(b, day) && ans[b.key] == nil && !begun(day, b) }
+        return effectiveToday(now).first { b in b.start > cur && !isOff(b, day) && ans[b.key] == nil && !begun(day, b) }
     }
 
     func sleepDelayed(_ now: Date = Date()) -> (bed: RBlock, since: String)? {
@@ -206,7 +230,7 @@ final class RoutineStore: ObservableObject {
     }
 
     func answer(_ day: String, _ asked: RBlock, _ choice: String, project: String = "", rating: Int? = nil,
-                items: [String] = [], note: String = "", at: String? = nil, reason: String = "", asleep: Int? = nil, filed: Bool = false) {
+                items: [String] = [], note: String = "", at: String? = nil, reason: String = "", asleep: Int? = nil, filed: Bool = false, gymTarget: String? = nil) {
         let when = at ?? RTime.hhmm(Calendar.current.component(.hour, from: Date()) * 60 + Calendar.current.component(.minute, from: Date()))
         let fresh = !filed && day == RTime.today() && Routine.starts(asked.kind, choice) && phase(day, asked) != .over && startedAt(day, asked) == nil
         let pressed = dayData(day).started?[asked.id].flatMap { RTime.rel($0) >= asked.start - 60 ? $0 : nil }
@@ -217,6 +241,11 @@ final class RoutineStore: ObservableObject {
         let ran = startedAt(day, block) != nil
         let begins = !filed && day == RTime.today() && Routine.starts(block.kind, choice) && phase(day, block) != .over
         if dayData(day).type == nil { let t = type(day); change(day) { $0.type = t } }
+        if block.kind == "gym" && choice == "tomorrow" {
+            let dest = gymTarget ?? RTime.add(day,1)
+            a.movedGymTo = dest
+            a.previousGymType = dayData(dest).type
+        }
         saved.answers.append(a)
         untick(day, block)
         if choice != "none" && choice != "skip" { countOnTime(day, block, at: startedAt(day, block) ?? when) }
@@ -230,8 +259,17 @@ final class RoutineStore: ObservableObject {
         } else if ran && !filed {
             change(day) { $0.finished = ($0.finished ?? [:]).merging([block.id: when]) { $1 } }
         }
+        if block.kind == "gym" && gymCancelled(day) {
+            change(day) { d in
+                d.away = nil
+                d.started?["gym"] = nil
+                d.begun?["gym"] = nil
+                d.held?["shake"] = nil
+                if d.call == nil { d.held?["dinner"] = nil }
+            }
+        }
         if block.kind == "gym" && choice == "tomorrow" {
-            let next = RTime.add(day, 1)
+            let next = gymTarget ?? RTime.add(day, 1)
             change(next) { $0.type = "gym" }
             send("/api/routine/change", ["what": "type", "day": next, "type": "gym"])
         }
@@ -241,6 +279,7 @@ final class RoutineStore: ObservableObject {
             let t = food(day, block)
             if t != settings.meals[block.meal], !t.isEmpty { body["choice"] = "other"; body["note"] = String(t.prefix(300)) }
         }
+        if let gymTarget { body["gym_target"] = gymTarget }
         if let r = rating { body["rating"] = r }
         if !reason.isEmpty { body["reason"] = reason }
         if let n = asleep { body["asleep"] = n }
@@ -281,6 +320,11 @@ final class RoutineStore: ObservableObject {
     func undo(_ a: RoutineAnswer) {
         guard saved.answers.contains(where: { $0.id == a.id }) else { return }
         for i in saved.answers.indices where saved.answers[i].day == a.day && saved.answers[i].block == a.block { saved.answers[i].gone = true }
+        if let target = a.movedGymTo, dayData(target).type == "gym", answers(target).isEmpty,
+           (dayData(target).started ?? [:]).isEmpty {
+            change(target) { $0.type = a.previousGymType }
+            send("/api/routine/change", ["what":"type","day":target,"type":type(target)])
+        }
         let ids = blocks(a.day).filter { $0.key == a.block }.map { $0.id }
         change(a.day) { d in for id in ids { d.finished?[id] = nil } }
         if !["wake", "meal"].contains(blocks(a.day).first { $0.key == a.block }?.kind ?? ""), !on().contains(where: { $0.day == a.day && $0.block.key == a.block }) {
@@ -953,6 +997,20 @@ final class RoutineStore: ObservableObject {
         if let s = sleepDelayed() {
             card["night"] = "Sleep delayed since " + s.since
         } else if let a = inBed() { card["night"] = "In bed since " + a.at + (wakeTime(after: day).map { " · up at " + $0 } ?? "") }
+        card["gymCancelled"] = gymCancelled(day)
+        card["week"] = week(ending:day).map { row -> [String:Any] in
+            let d = row.day
+            let meals = blocks(d).filter { $0.kind == "meal" && $0.of.isEmpty && !isOff($0,d) && (d != day || $0.start <= RTime.nowRel()) }
+            let foods = meals.flatMap { ate(d,$0) }
+            var gap = 0.0
+            if let last = meals.last {
+                let portion = ate(d,last)
+                let value = short(d,last,kcal:portion.map(\.kcal).reduce(0,+),protein:portion.map(\.protein).reduce(0,+))
+                gap = value.meal + value.before
+            }
+            return ["day":d,"work":row.work,"protein":Int(foods.map(\.protein).reduce(0,+).rounded()),
+                    "logged":!foods.isEmpty,"gap":Int(gap.rounded())]
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: card, options: .sortedKeys) else { return "" }
         return String(data: data, encoding: .utf8) ?? ""
     }

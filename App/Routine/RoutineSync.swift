@@ -104,15 +104,17 @@ final class RoutineSync: ObservableObject {
 
     private func plan() -> [String: Any] {
         let store = RoutineStore.shared, today = RTime.today()
+        let schedule = RoutineAlarms.shared.schedule(Date())
         let names = ["gym": "Gym day", "rest": "Rest day", "sunday": "Sunday, half day", "office": "Office day"]
         let days: [[String: Any]] = (0..<3).map { i in
             let day = RTime.add(today, i), ans = store.answers(day)
             let list: [[String: Any]] = store.blocks(day).compactMap { b in
                 guard let at = RTime.moment(day, b.at) else { return nil }
-                let start = at.timeIntervalSince1970 * 1000
+                let effective = schedule.first { $0.day == day && $0.b.id == b.id }?.at ?? at
+                let start = effective.timeIntervalSince1970 * 1000
                 var state = "open"
                 if let a = ans[b.key] {
-                    state = a.choice == "going" ? "going" : a.choice == "none" || a.choice == "skip" ? "off" : "done"
+                    state = a.choice == "going" ? "going" : ["none","skip","tomorrow"].contains(a.choice) ? "off" : "done"
                 } else if store.isOff(b, day) { state = "off" }
                 return ["id": b.id, "key": b.key, "kind": b.kind, "title": b.title, "sub": b.cut > 0 ? "\(b.cut) min less today" : "",
                         "tip": store.tip(b, day)?.line ?? "", "start": Int(start), "end": Int(start) + b.mins * 60000,

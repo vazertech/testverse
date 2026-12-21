@@ -28,12 +28,17 @@ const ICON = {
 };
 
 async function api(path, opts = {}) {
+  const chatRead = S.chatRead || (S.chatRead = new Map());
+  const read = !opts.method && /^\/api\/chats\/[^/?]+$/.test(path) ? (chatRead.get(path) || 0) + 1 : 0;
+  if (read) chatRead.set(path, read);
   const o = { method: opts.method || "GET", headers: {} };
   if (opts.body !== undefined) { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(opts.body); }
   const r = await fetch(path, o).catch(e => { MooBoot.call("MooUI", "net", path, 0); throw e; });
   MooBoot.call("MooUI", "net", path, r.status);
   if (!r.ok) throw Object.assign(new Error((await r.text()) || String(r.status)), { status: r.status });
-  return r.json();
+  const data = await r.json();
+  if (read && read !== chatRead.get(path)) throw Object.assign(new Error("Stale chat response"), { stale:true });
+  return data;
 }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function inline(s) {
@@ -346,6 +351,7 @@ function openDraft() {
 }
 
 async function openChat(id) {
+  const nav = S.chatNavigation = (S.chatNavigation || 0) + 1;
   closeDrawer();
   if (S.sel && !(S.cur && S.cur.meta.id === id)) endSelect();
   if (S.cur && S.cur.meta.id === id) { paintHeader(); return; }
@@ -356,8 +362,13 @@ async function openChat(id) {
     paintHeader(); renderMessages();
     return;
   }
-  try { S.cur = await api("/api/chats/" + encodeURIComponent(id)); }
+  try {
+    const copy = await api("/api/chats/" + encodeURIComponent(id));
+    if (nav !== S.chatNavigation || hashChat() !== id || S.streaming && S.live?.cid === id) return;
+    S.cur = copy;
+  }
   catch (e) {
+    if (nav !== S.chatNavigation || hashChat() !== id || e.stale) return;
     if (e.status !== 404) { reopen(id); return; }
     if (MooBoot.call("MooUI", "after", "gone")) return; toast("That chat is gone."); location.hash = "#/new"; return;
   }
@@ -404,7 +415,8 @@ function toBottom(force) { const m = $("#messages"); if (force || nearBottom()) 
 function renderMessages() {
   $("#messages").innerHTML = "";
   const th = thread();
-  const calls = S.cur.calls || [];
+  const calls = [...(S.cur.calls || [])].sort((a,b) => String(a.t).localeCompare(String(b.t)));
+  S.cur.turns.sort((a,b) => (a.i < 0 ? Infinity : a.i) - (b.i < 0 ? Infinity : b.i));
   if (!S.cur.turns.length && !calls.length) {
     if (S.cur.meta.mode === "reminders" && MooBoot.call("MooRem", "hello", th)) return;
     const desk = S.cur.meta.mode === "memory";
@@ -999,6 +1011,9 @@ async function send(text, extra, opts = {}) {
       paintHeader(); $("#messages").innerHTML = "";
     } catch (e) { toast("Couldn't start the chat."); return; }
   }
+  const chatRead = S.chatRead || (S.chatRead = new Map());
+  const readPath = "/api/chats/" + encodeURIComponent(S.cur.meta.id);
+  chatRead.set(readPath, (chatRead.get(readPath) || 0) + 1);
   S.streaming = true;
   askToNotify();
   setInput("");

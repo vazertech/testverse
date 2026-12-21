@@ -267,11 +267,11 @@ final class MoneyStore: ObservableObject {
         if b != book { book = b; MoneyKind.custom = b.cats }
     }
 
-    func addMessage(_ text: String) -> Added {
+    func addMessage(_ text: String, received: Date = Date()) -> Added {
         reload()
         let t = BankSMS.clean(text)
-        if let same = book.entries.first(where: { $0.sms == t && abs($0.at.timeIntervalSinceNow) < 172_800 }) { return .same(same) }
-        switch BankSMS.read(t) {
+        if let same = book.entries.first(where: { $0.sms == t && abs($0.at.timeIntervalSince(received)) < 172_800 }) { return .same(same) }
+        switch BankSMS.read(t, now:received) {
         case let .skipped(why):
             return .skipped(why)
         case let .due(d):
@@ -289,11 +289,17 @@ final class MoneyStore: ObservableObject {
             commit(b)
             return .balance(bal)
         case let .payment(r):
+            if let same = book.entries.first(where: { old in
+                let samePayee = !r.payee.isEmpty && Self.key(old.payee) == Self.key(r.payee)
+                return !old.sms.isEmpty && old.income == r.income && abs(old.amount - r.amount) < 0.005 &&
+                    (old.ref.isEmpty || r.ref.isEmpty) && !r.account.isEmpty && old.account == r.account &&
+                    samePayee && abs(old.at.timeIntervalSince(received)) < 90
+            }) { return .same(same) }
             if !r.ref.isEmpty, let same = book.entries.first(where: { $0.ref == r.ref && $0.income == r.income }) { return .same(same) }
             var kind = r.kind
             if let mine = book.payees[Self.key(r.payee)], !r.payee.isEmpty, MoneyKind.fits(mine, income: r.income) { kind = mine }
             var e = MoneyEntry(amount: r.amount, income: r.income, category: kind, payee: r.payee, note: "",
-                               way: r.way, at: r.date ?? Date(), account: r.account, ref: r.ref, sms: t)
+                               way: r.way, at: r.date ?? received, account: r.account, ref: r.ref, sms: t)
             e.via = r.via
             e.bank = r.bank
             e.check = r.sure < BankSMS.lookBelow
@@ -581,7 +587,13 @@ struct AddBankMessage: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let line = MoneyStore.shared.addMessage(message).line
+        let result = MoneyStore.shared.addMessage(message)
+        var line = result.line
+        if case .skipped = result, LocalReader.ready, !message.isEmpty {
+            let clean = message.replacingOccurrences(of: #"\b\d{4,}\b"#, with:"…", options:.regularExpression)
+            let hint = await LocalReader.read(clean,task:"Classify this bank text in one short sentence. Explain whether it reports a completed payment, request, balance or alert. Never show names, codes, account numbers or amounts. If uncertain, say to review it.")
+            if !hint.isEmpty { line += " " + hint }
+        }
         return .result(dialog: "\(line)")
     }
 }

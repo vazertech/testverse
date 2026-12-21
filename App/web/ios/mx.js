@@ -482,6 +482,7 @@
   function gymCard() {
     const g = window.__mooGym;
     if (!g) return "";
+    if (window.__mooRoutine?.gymCancelled && !g.live) return "";
     const live = g.live, state = live ? "live" : g.state;
     const right = live ? '<span class="mx-gyr">In progress</span>'
       : state === "gym" ? `<span class="mx-gyr">${GYI.pin}At the gym</span>` : `<span class="mx-gyr dim">This week${IC.chev}</span>`;

@@ -142,7 +142,9 @@ struct BlockSheet: View {
                 }
             }
             .sheet(item: Binding(get: { sheet.map { Named(name: $0) } }, set: { sheet = $0?.name })) { s in
-                if s.name == "edit" {
+                if s.name == "gymDate" {
+                    NavigationStack { GymDestination(day: day, block: block) { finish() } }
+                } else if s.name == "edit" {
                     NavigationStack { RtEdit(day: day, block: fresh) { edited() } }.presentationDragIndicator(.visible)
                 } else if s.name == "why" {
                     NavigationStack { RtWhy(day: day, block: block) { finish() } }.presentationDragIndicator(.visible)
@@ -464,6 +466,9 @@ struct BlockSheet: View {
             } else if open { Button { store.unstart(day, block); Haptic.tap() } label: { Label("Not started yet", systemImage: "arrow.uturn.backward") } }
             if !over { Button(action: finished) { Label("End it now", systemImage: "stop.fill") } }
         }
+        if block.kind == "gym" && day > RTime.today() && on == nil && given == nil {
+            Button { sheet = "gymDate" } label: { Label("Move gym",systemImage:"calendar") }
+        }
         ForEach(rest, id: \.0) { c in Button { press(c.0) } label: { Label(c.1, systemImage: Self.icons[c.0] ?? "checkmark") } }
         if ticks {
             let on = store.ticked(day, block)
@@ -517,6 +522,7 @@ struct BlockSheet: View {
     }
 
     private func pick(_ choice: String) {
+        if choice == "tomorrow", block.kind == "gym" { sheet = "gymDate"; return }
         var at = asksTime && (block.kind != "bed" || moved) ? clock : phase == .start ? pressed : nil
         if lastNight {
             guard let b = bedAt else { return }
