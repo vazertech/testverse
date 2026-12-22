@@ -8,7 +8,7 @@ export class Stage {
   read() {
     let v = {}; try { v = JSON.parse(this.K.get("kosmos.momo.view") || "{}") || {}; } catch (_) {}
     const n = (x, a, b, d = 0) => (Number.isFinite(x) ? clamp(x, a, b) : d);
-    const z = n(v.z, .4, 6, 1), k = Math.max(0, 1 - 1 / z);
+    const z = n(v.z, .2, 6, 1), k = Math.max(0, 1 - 1 / z);
     return { m: VIEWS[v.m] ? v.m : "waist", z, x: n(v.x, -.3 * k, .3 * k), y: n(v.y, -1.2 * k, 1.2 * k), t: n(v.t, -Math.PI, Math.PI) };
   }
   keep() { clearTimeout(this.saving); this.saving = setTimeout(() => { if (!this.room) this.K.set("kosmos.momo.view", JSON.stringify({ ...this.v, t: wrapPi(this.v.t) })); this.K.tell?.(); }, 400); }
@@ -24,23 +24,33 @@ export class Stage {
       return [V, (a ? a.floor ? V0 / 2 - a.floor : a.y : top / 2 + .03) - V * low / 2];
     }
     const F = VIEWS[this.v.m] || VIEWS.waist;
-    if (this.v.m === "full") { const V = Math.max((top + .02) * 1.12, .86 / asp); return [V, V * .45]; }
+    if (this.v.m === "full") { const V = this.fullHeight(top, asp); return [V, V * .474]; }
     const V = Math.max(F.V, F.V * .46 / asp * .9); return [V, top + F.top - V / 2];
+  }
+  fullHeight(top, asp) { return Math.max(top * 1.09, .78 / asp); }
+  far(top, asp) {
+    if (this.room) return 2.9;
+    return this.v.m === "full" ? this.fullHeight(top, asp) : Math.max(top * .82, .61 / asp);
   }
   frame(cam, head, top, dt, now = false) {
     const asp = cam.aspect || .46, v = this.v, held = this.pts.size > 0, [V0, cy0] = this.base(top, asp);
     if (!held && Math.abs(this.spin) > .02) { v.t += this.spin * dt; this.spin *= Math.exp(-dt / .45); if (Math.abs(this.spin) <= .02) this.keep(); }
-    const V = V0 / v.z, up = smooth((1.3 - V) / .7), to = { V, px: v.x, cy: cy0 + v.y, t: v.t };
+    const far = this.far(top, asp);
+    if (!this.room) v.z = Math.max(v.z, V0 / far);
+    const V = V0 / v.z, up = smooth((1.3 - V) / .7);
+    const wide = !this.room && far > V0 ? clamp((V - V0) / (far - V0), 0, 1) : 0;
+    const cy = cy0 + v.y + wide * (top - .414 * far - cy0);
+    const to = { V, px: v.x, cy, t: v.t, far: this.room ? far : this.fullHeight(top, asp) };
     const s = this.s || (this.s = { x: head.x * .6, ...to }), k = now ? 1 : 1 - Math.exp(-dt / (held ? .045 : .16));
     s.x += (head.x * (.35 + .5 * up) - s.x) * (now ? 1 : 1 - Math.exp(-dt / .9));
     for (const n in to) s[n] += (to[n] - s[n]) * k;
     const D = s.V / 2 / Math.tan(cam.fov * Math.PI / 360), c = Math.cos(s.t), q = Math.sin(s.t), x = s.x + c * s.px, z = -q * s.px;
     cam.position.set(x + q * D, s.cy + D * .02, z + c * D); cam.lookAt(x, s.cy, z);
-    this.now = { V: s.V, asp, t: wrapPi(s.t) };
+    this.now = { V: s.V, asp, t: wrapPi(s.t), D, px: s.px + c * s.x, cy: s.cy, far: s.far };
   }
   hold(top) {
     const v = this.v, asp = this.now?.asp || .46, [V0, cy0] = this.base(top, asp);
-    v.z = clamp(v.z, V0 / 2.9, V0 / .24); const V = V0 / v.z, w = Math.max(.12, .30 - V * asp * .12);
+    v.z = clamp(v.z, V0 / this.far(top, asp), V0 / .24); const V = V0 / v.z, w = Math.max(.12, .30 - V * asp * .12);
     v.x = clamp(v.x, -w, w); v.y = clamp(cy0 + v.y, Math.min(.35, cy0), Math.max(top - .03, cy0)) - cy0;
     if (!this.room) { const k = Math.max(0, V0 - V) / 2; v.x = clamp(v.x, -k * asp, k * asp); v.y = clamp(v.y, -k, k); }
   }

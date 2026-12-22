@@ -120,7 +120,7 @@ class Momo {
   }
   async mood() { try { const r = await fetch("/api/mood", { cache: "no-store" }); if (r.ok) this.feel.setMood(await r.json()); } catch (_) {} }
 
-  speak(v, round = 0, hum = false) { this.voice = { v: +v || 0, round: +round || 0, hum: !!hum, at: performance.now() }; this.lips.meter(+v || 0); }
+  speak(v, round = 0, hum = false) { this.voice = { src: K.playing?.currentSrc || K.playing?.src, v: +v || 0, round: +round || 0, hum: !!hum, at: performance.now() }; this.lips.meter(+v || 0); }
   set(name) { this.feel.cue(String(name || ""), performance.now()); }
   blink() { this.moves?._blink(); }
   touch(kind, side = "left") {
@@ -464,7 +464,7 @@ class Momo {
   draw(dt) {
     this.frameNow(dt); this.feetNow();
     if (this.step++ % 2 === 0) this.renderer.shadowMap.needsUpdate = true;
-    this.tone.render(this.scene, this.cam);
+    this.tone.render(this.scene, this.cam, this.stage.now);
   }
   pace(dt) {
     const q = this.q; if (q.done || dt > .25) return;
@@ -484,7 +484,9 @@ class Momo {
     const C = K.playing && !K.playing.paused ? this.lips.read(K.playing) : null, en = this.en = (this.en || 0) + ((C ? clamp(C.loud[Math.min(C.T - 1, Math.max(0, Math.round((K.playing.currentTime || 0) * 100)))] * 9, 0, 1) : .55) - (this.en || 0)) * (1 - Math.exp(-dt / .28));
     add(FACE[F.e], F.w * up(s) * own * burst * (.86 + .26 * en));
     if (F.from !== F.e) add(FACE[F.from], (1 - F.w) * up(s) * own);
-    const speaks = !!K.playing && !K.playing.paused && !K.playing.ended, V = this.vary || (this.vary = { e: "", i: -1, n: -1, t: 0, on: [] }), list = VARY[F.e] || [];
+    const meter = now - this.voice.at < 120 && this.voice.src === (K.playing?.currentSrc || K.playing?.src) ? this.voice.v : 0;
+    const Q = this.lips.at(K.playing, now, dt, meter), speaks = this.lips.audible;
+    const V = this.vary || (this.vary = { e: "", i: -1, n: -1, t: 0, on: [] }), list = VARY[F.e] || [];
     if (F.e !== V.e || (speaks && F.seg?.tr && F.seg.i !== V.i && now - V.t > 1100) || now - V.t > (speaks ? 4600 : 7500)) {
       const c = list.map((_, i) => i).filter(i => F.e !== V.e || i !== V.n); V.n = c.length ? c[Math.floor(Math.random() * c.length)] : -1; V.e = F.e; V.i = F.seg?.i ?? -1; V.t = now; if (V.n >= 0 && !V.on.some(v => v.k === list[V.n])) V.on.push({ k: list[V.n], w: 0 });
     }
@@ -499,11 +501,12 @@ class Momo {
       const mv = MOVE[g.name]?.(u, pk);
       if (mv) { const k = bell(u, .1, .3); if (mv.h) for (let i = 0; i < 3; i++) head[i] += mv.h[i] * k; chest += (mv.c || 0) * k; }
     }
-    const L = this.lip, talking = now - this.voice.at < 160, v = talking ? this.voice.v : 0;
+    const L = this.lip, talking = speaks && meter > .045, v = talking ? meter : 0;
+    if (!talking) { L.j = L.r = L.h = L.w = L.peak = L.want = 0; L.rise = false; }
     const jt = clamp((v - .05) * .5, 0, .30), rt = talking ? smooth((this.voice.round - .5) / .45) * .85 : 0, to = (a, b, tau) => a + (b - a) * (1 - Math.exp(-dt / tau));
     if (v > L.peak + .06) { if (!L.rise) { L.rise = true; L.want = Math.random() * 2 - 1; } L.peak = v; } else if (v < L.peak - .08) { L.rise = false; L.peak = v; }
     L.j = to(L.j, jt, jt > L.j ? .035 : .06); L.r = to(L.r, rt, .07); L.h = to(L.h, talking && this.voice.hum ? 1 : 0, .04); L.w = to(L.w, talking ? L.want : 0, .07);
-    const Q = this.lips.at(K.playing, now, dt), qm = Q ? Q.on : 0, say = this.say = to(this.say || 0, Q ? Q.on * Q.talk : 0, Q && Q.on * Q.talk > (this.say || 0) ? .04 : .16), ql = 1 - qm, shut = Q ? Q.shut * qm : 0, tuck = Q ? Q.tuck * qm : 0;
+    const qm = Q ? Q.on : 0, say = this.say = to(this.say || 0, Q ? Q.on * Q.talk : 0, Q && Q.on * Q.talk > (this.say || 0) ? .04 : .16), ql = 1 - qm, shut = Q ? Q.shut * qm : 0, tuck = Q ? Q.tuck * qm : 0;
     const j = L.j * ql, r = L.r, open = clamp((j + (Q ? Q.jaw * qm : 0)) / .3, 0, 1), on = clamp(j / .05, 0, 1), hum = L.h * ql, wide = Math.max(0, L.w) * (1 - r), slim = Math.max(0, -L.w);
     const beat = clamp((j + (Q ? Q.beat * qm : 0)) / .3, 0, 1);
     const fm = this.fm || (this.fm = {}); for (const k in fm) if (!(k in w)) w[k] = 0; for (const k in w) if (/^(mouth|momo|jaw|cheek)/.test(k)) { const v = fm[k] = to(fm[k] || 0, w[k], .085); w[k] = v; if (Math.abs(v) < 1e-4) delete fm[k]; }
@@ -522,6 +525,8 @@ class Momo {
     if (talking) w.browInnerUp = (w.browInnerUp || 0) + .16 * clamp((v - .5) * 2, 0, 1);
     add(T.face, 1); for (let i = 0; i < 3; i++) head[i] += T.head[i];
     if (T.state === "listening") add({ browInnerUp: .16, browOuterUp: .16, mouthSmile: .14, eyeWide: .06 }, clamp((now - T.since) / 700, 0, 1));
+    const rest = !speaks && !room;
+    if (rest) for (const k in w) if (/^(jaw|tongue|mouth(Upper|Lower|Funnel|Pucker|Stretch|Roll|Shrug|Press|Close))/.test(k)) w[k] = 0;
     if (this.lids) { const u = (now - this.lids.t0) / this.lids.dur; if (u > 1) this.lids = null; else add({ eyeBlink: this.lids.k, cheekSquint: .3 * this.lids.k }, bell(u, .22, .4)); }
     if (this.touchKick) { const C = this.touchKick, u = (now - C.t0) / 900; if (u > 1) this.touchKick = null; else { const k = bell(u, .2, .5) * C.k; head[2] += 6 * C.side * k; head[1] += 3 * C.side * k; head[0] -= 5 * C.up * k; } }
     head[0] += X.pitch; head[1] += X.turn; head[2] += X.tilt;
@@ -530,7 +535,7 @@ class Momo {
     for (const n in w) for (const k of this.keys(n)) out[k] = (out[k] || 0) + w[n];
     for (const k in out) { const m = MAX[k.replace(/(Left|Right)$/, "")] ?? 1, v = out[k] / m; out[k] = m * Math.max(0, v < .86 ? v : 1 - .14 * Math.exp(-(v - .86) / .3)); }
     const e = this.eye || (this.eye = new V3()), G = this.glance && now < this.glance.until ? this.glance : T.gaze ? { x: T.gaze[0], y: T.gaze[1] } : null;
-    M.extraFace = out; M.talk = Math.max(clamp(j / .08, 0, 1) * .8, say * .95); M.shoes = this.wr.shoePose || {}; M.eye = this.cam.getWorldPosition(e); M.look = [G ? G.x : 0, (G ? G.y : 0) - X.down + X.up];
+    M.extraFace = out; M.talk = rest ? 1 : Math.max(clamp(j / .08, 0, 1) * .8, say * .95); M.shoes = this.wr.shoePose || {}; M.eye = this.cam.getWorldPosition(e); M.look = [G ? G.x : 0, (G ? G.y : 0) - X.down + X.up];
     M.energy = (.85 + .4 * A.EMOTIONS[F.e][1]) * (quiet ? .6 : 1);
     M.extraTurn = { neck1: this.H.map(x => x * .25), neck2: this.H.map(x => x * .25), head: this.H.map(x => x * .5), spine4: [-.5 * chest + T.lean * .6 + 1.5 * this.P, this.H[1] * .12, this.H[2] * .14], spine3: [T.lean * .4 + .8 * this.P, this.H[1] * .08, 0] };
     M.update(dt);

@@ -69,43 +69,111 @@
   };
 
   const realFetch = window.fetch.bind(window);
-  const one = block => {
-    const body = block.split("\n").filter(l => l.startsWith("data:")).map(l => l.slice(5).trimStart()).join("\n");
-    if (!body) return;
-    try { const ev = JSON.parse(body); if (ev.type === "final" || ev.type === "audio") K.emit(ev); } catch (_) {}
+  const wait = (ms, signal) => new Promise((resolve, reject) => {
+    const stop = () => { clearTimeout(timer); reject(new DOMException("Call interrupted", "AbortError")); };
+    const timer = setTimeout(() => { signal?.removeEventListener("abort", stop); resolve(); }, ms);
+    if (signal?.aborted) stop(); else signal?.addEventListener("abort", stop, { once: true });
+  });
+  const sendTurn = async (url, init) => {
+    let r = await realFetch(url, init);
+    for (let n = 0; r.status === 409 && n < 12; n++) {
+      const error = await r.clone().json().catch(() => null);
+      if (error?.detail !== "Desk is already responding") break;
+      await wait(Math.min(120 * 2 ** n, 1500), init.signal);
+      r = await realFetch(url, init);
+    }
+    return r;
   };
-  const read = async stream => {
-    const reader = stream.getReader(), dec = new TextDecoder(); let buf = "";
+
+  const event = block => {
+    const body = block.split("\n").filter(l => l.startsWith("data:")).map(l => l.slice(5).trimStart()).join("\n");
+    if (!body) return false;
     try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf = (buf + dec.decode(value, { stream: true })).replace(/\r\n/g, "\n");
-        let i; while ((i = buf.indexOf("\n\n")) >= 0) { one(buf.slice(0, i)); buf = buf.slice(i + 2); }
-      }
-      if (buf.trim()) one(buf);
-    } catch (_) {}
+      const ev = JSON.parse(body);
+      if (ev.type === "final" || ev.type === "audio") K.emit(ev);
+      return ev.type === "done";
+    } catch (_) { return false; }
+  };
+  const reply = (r, signal) => {
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = "", closed = false, controller;
+    const finish = (cancel, error) => {
+      if (closed) return;
+      closed = true; signal?.removeEventListener("abort", abort);
+      if (cancel) reader.cancel().catch(() => {});
+      reader.releaseLock();
+      if (error) controller.error(error);
+    };
+    const abort = () => finish(true, new DOMException("Call interrupted", "AbortError"));
+    const body = new ReadableStream({
+      start(c) {
+        controller = c;
+        if (signal?.aborted) abort(); else signal?.addEventListener("abort", abort, { once: true });
+      },
+      async pull(c) {
+        try {
+          const { done, value } = await reader.read();
+          if (closed) return;
+          if (done) {
+            buf += dec.decode(); if (buf.trim()) event(buf);
+            c.close(); finish(false); return;
+          }
+          buf = (buf + dec.decode(value, { stream: true })).replace(/\r\n/g, "\n");
+          c.enqueue(value);
+          let i;
+          while ((i = buf.indexOf("\n\n")) >= 0) {
+            const end = event(buf.slice(0, i)); buf = buf.slice(i + 2);
+            if (end) { c.close(); finish(true); return; }
+          }
+        } catch (e) { finish(true, e); }
+      },
+      cancel() { finish(true); }
+    });
+    return new Response(body, { status: r.status, statusText: r.statusText, headers: r.headers });
   };
   window.fetch = async (input, init) => {
-    const r = await realFetch(input, init);
+    const url = String(input && input.url || input);
+    const route = /\/api\/desk\/voice\/sessions\/[^/?]+\/(send|live)(?:\?|$)/.exec(url)?.[1];
+    const r = route === "send" && typeof input === "string" && init?.method === "POST" && typeof init.body === "string"
+      ? await sendTurn(input, init) : await realFetch(input, init);
+    if (route && r.ok && r.body) return reply(r, init?.signal ?? input?.signal);
     try {
-      const url = String(input && input.url || input);
-      if (r.body && /\/api\/desk\/voice\/sessions\/[^/?]+\/(send|live|speak)/.test(url)) {
-        const [a, b] = r.body.tee();
-        read(b);
-        return new Response(a, { status: r.status, statusText: r.statusText, headers: r.headers });
-      }
       if (r.ok && /\/api\/desk\/voice\/sessions\/[^/?]+\/hello/.test(url)) r.clone().json().then(t => { if (t?.url) K.emit({ type: "line", url: t.url, text: String(t.text || "") }); }).catch(() => {});
       if (r.ok && /\/api\/desk\/voice\/sessions\/[^/?]+\/transcribe/.test(url)) r.clone().json().then(t => { if (t && t.accepted === true && t.text) K.emit({ type: "heard", text: String(t.text) }); }).catch(() => {});
     } catch (_) {}
     return r;
   };
 
-  const play = HTMLMediaElement.prototype.play;
+  const watched = new WeakSet(), play = HTMLMediaElement.prototype.play;
+  const voice = src => /\/(?:api\/desk\/voice\/sessions\/[^/]+\/audio\/|static\/desk-prompts\/(?!sfx-)|audio\/reply\/)/.test(src);
   HTMLMediaElement.prototype.play = function () {
-    if (this instanceof HTMLAudioElement && !/\/sfx-/.test(this.src)) K.playing = this;
+    if (this instanceof HTMLAudioElement && !watched.has(this)) {
+      watched.add(this);
+      const clear = () => { if (K.playing === this) K.playing = null; };
+      for (const name of ["pause", "waiting", "seeking", "ended", "emptied", "error", "abort"]) this.addEventListener(name, clear);
+      this.addEventListener("playing", () => {
+        if (!this.paused && !this.ended && voice(this.currentSrc || this.src)) K.playing = this;
+        else clear();
+      });
+    }
     return play.apply(this, arguments);
   };
+
+  let Recorder;
+  Object.defineProperty(window, "MooMicrophone", {
+    configurable: true, get: () => Recorder,
+    set(Mic) {
+      Recorder = class extends Mic {
+        async stop() {
+          const context = this.ctx, closed = super.stop();
+          if (!context) return closed;
+          let timer;
+          try { await Promise.race([closed, new Promise(resolve => { timer = setTimeout(resolve, 650); })]); }
+          finally { clearTimeout(timer); }
+        }
+      };
+    }
+  });
 
   const live = face => face?.dataset.style === ME;
   const wrap = Cls => {
