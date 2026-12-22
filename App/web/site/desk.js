@@ -14,9 +14,6 @@
     try { const v=localStorage.getItem(key); if(v!=null&&phone) phone.setItem(key,v); return v; } catch (_) { return null; }
   };
   const save = (key,value) => { try { phone?.setItem(key,String(value)); } catch (_) {} try { localStorage.setItem(key,value); } catch (_) {} };
-  const voiceSelect = $("#voice-provider");
-  voiceSelect.value = read("moo.desk.ttsProvider") === "local" ? "local" : "elevenlabs";
-  voiceSelect.addEventListener("change", () => save("moo.desk.ttsProvider", voiceSelect.value));
   let wake = null, captionTimer = null, recordTimer = null, turnAbort = null, audioContext = null, analyser = null, audioBuffer = null, spectrumBuffer = null, powerBuffer = null;
   const recorder = new window.MooMicrophone();
   const touchSounds=new window.MooFaceTouch.GestureSounds("/static/desk-prompts/",rig);
@@ -318,7 +315,6 @@
     if(hint&&(turn===S.turn||S.rec?.mode==="followup"))say("",hint,true);
   }
   async function ask(recognition,turn=S.turn,conversation=false,said="") {
-    const ttsProvider = voiceSelect.value;
     const controller=new AbortController(); turnAbort=controller;
     const turnId="desk"+Date.now().toString(36),base=VOICE+"/sessions/"+encodeURIComponent(S.session);
     let finalIndex=-1,gotAudio=false,failed=false,seen=0,doneEvent=false,retryKind="reply";P.failed=false;
@@ -371,7 +367,7 @@
     };
     try {
       let connected=false,lastError;
-      try{await stream(base+"/send",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recognition,turn:turnId,tts_provider:ttsProvider})});connected=true;}catch(e){lastError=e;}
+      try{await stream(base+"/send",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({recognition,turn:turnId})});connected=true;}catch(e){lastError=e;}
       for(let attempt=0;!connected&&!stopped()&&!lastError?.gone&&attempt<12;attempt++){
         await visible();say("","Reconnecting to Moo’s reply…",true);await wait(Math.min(1000*(attempt+1),5000));
         try{
@@ -381,7 +377,7 @@
       if(stopped())return;
       if(!connected)throw lastError||new Error("Desk voice unavailable");
       if(!gotAudio && finalIndex>=0 && !failed) {
-        const reply=await request(base+"/speak",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({turn:turnId,tts_provider:ttsProvider}),signal:controller.signal},180000);
+        const reply=await request(base+"/speak",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({turn:turnId}),signal:controller.signal},180000);
         if(reply.url)enqueue(reply.url,turn);
         else{failed=true;say("","Moo’s voice wasn’t ready. Try again.",true);}
       }
@@ -406,7 +402,7 @@
     try{
       await voiceSession();if(turn!==S.turn)return;
       const r=await request(VOICE+"/sessions/"+encodeURIComponent(S.session)+"/hello",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({turn:"hello"+Date.now().toString(36),tts_provider:voiceSelect.value})},30000);
+        body:JSON.stringify({turn:"hello"+Date.now().toString(36)})},30000);
       if(turn!==S.turn)return;
       if(r.text)say("",r.text);
       if(r.url)enqueue(r.url,turn);

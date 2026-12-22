@@ -185,15 +185,24 @@ extension RoutineStore {
     static func foodKeys(_ b: RBlock) -> [String] {
         b.meal.isEmpty ? [] : b.meal == "snack" && b.title.lowercased().contains("shake") ? ["snack", "shake"] : [b.meal]
     }
-    func food(_ day: String, _ meal: String) -> String { dayData(day).meals?[meal] ?? settings.meals[meal] ?? "" }
+    func defaultFood(_ day: String, _ meal: String) -> String {
+        RtWeekRule.applying(rules(day), to: settings.meals[meal] ?? "")
+    }
+    func food(_ day: String, _ meal: String) -> String { dayData(day).meals?[meal] ?? defaultFood(day, meal) }
+    func foodSuggestions(_ day: String) -> [String] {
+        settings.meals.keys.map { defaultFood(day, $0) }.filter { !$0.isEmpty }.sorted()
+    }
+    func changedByRule(_ day: String, _ block: RBlock) -> Bool {
+        Self.foodKeys(block).contains { defaultFood(day, $0) != (settings.meals[$0] ?? "") }
+    }
     func food(_ day: String, _ b: RBlock) -> String { Self.foodKeys(b).map { food(day, $0) }.filter { !$0.isEmpty }.joined(separator: ", ") }
-    func usualFood(_ b: RBlock) -> String { Self.foodKeys(b).compactMap { settings.meals[$0] }.filter { !$0.isEmpty }.joined(separator: ", ") }
+    func usualFood(_ day: String, _ b: RBlock) -> String { Self.foodKeys(b).map { defaultFood(day, $0) }.filter { !$0.isEmpty }.joined(separator: ", ") }
     func parts(_ day: String, _ b: RBlock) -> [RtPart] { Self.foodKeys(b).flatMap { RtPlan.parts(food(day, $0), meal: $0) } }
 
     func menu(_ day: String, _ b: RBlock) -> [RtPart] {
         guard let a = answers(day)[b.key], a.choice == "planned" || a.choice == "other" else { return RtPlan.marked(parts(day, b), false) }
         let had = ate(day, b), there = Set(had.map { $0.food?.key ?? $0.typed })
-        let usual: [RtPart] = Self.foodKeys(b).flatMap { RtPlan.parts(settings.meals[$0] ?? "", meal: $0) }
+        let usual: [RtPart] = Self.foodKeys(b).flatMap { RtPlan.parts(defaultFood(day, $0), meal: $0) }
         return had + RtPlan.marked(usual.filter { !there.contains($0.food?.key ?? $0.typed) }, false)
     }
     func ate(_ day: String, _ b: RBlock) -> [RtPart] {
@@ -207,12 +216,12 @@ extension RoutineStore {
     func short(_ day: String, _ b: RBlock, kcal: Double, protein: Double) -> RtShort {
         func sum(_ list: [RtPart]) -> (k: Double, p: Double) { (list.map(\.kcal).reduce(0, +), list.map(\.protein).reduce(0, +)) }
         var s = RtShort()
-        let plan = sum(RtPlan.parts(usualFood(b)))
+        let plan = sum(RtPlan.parts(usualFood(day, b)))
         s.meal = plan.k - kcal
         s.protein = plan.p - protein
         let said = answers(day)
         for x in blocks(day) where x.kind == "meal" && x.of.isEmpty && x.start < b.start && !isOff(x, day) {
-            let want = sum(RtPlan.parts(usualFood(x))), had = sum(ate(day, x))
+            let want = sum(RtPlan.parts(usualFood(day, x))), had = sum(ate(day, x))
             s.before += want.k - had.k
             s.protein += want.p - had.p
             if said[x.key] == nil && !ticked(day, x) { s.open.append(Self.head(x.title)) }
@@ -231,7 +240,7 @@ extension RoutineStore {
         for k in keys {
             let t = RtPlan.text(parts.filter { $0.meal == k || (!keys.contains($0.meal) && k == keys.first) })
             if every { setMeal(k, t) }
-            setFood(day, k, every || t == RtPlan.text(RtPlan.parts(settings.meals[k] ?? "")) ? nil : t)
+            setFood(day, k, every || t == RtPlan.text(RtPlan.parts(defaultFood(day, k))) ? nil : t)
         }
         if let a = answers(day)[b.key], a.choice == "planned" {
             answer(day, b, "planned", at: a.at, filed: true)
@@ -341,6 +350,8 @@ struct RtPlate: View {
     var title = "What to eat"
     var picks = false
     var scopes = true
+    var todayOnly = false
+    var rules: [RtWeekRule] = []
     var sums = true
     let change: ([RtPart], Bool) -> Void
 
@@ -355,6 +366,10 @@ struct RtPlate: View {
                 if sums { Text(RtPlan.total(picks ? parts.filter(\.have) : parts)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8) }
                 if picks && parts.contains(where: { !$0.have }) { side("All") { change(RtPlan.marked(parts, true), false); Haptic.tap() } }
                 if let usual { side("Usual") { change(usual, false); Haptic.tap() }.accessibilityLabel("Back to the usual food") }
+            }
+            if todayOnly {
+                Text(parts.isEmpty ? "A weekday rule left this meal empty. Add what you plan to eat." : "Weekday rule applied. Changes here are for this date.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             RtRows {
                 ForEach(Array(parts.enumerated()), id: \.offset) { i, p in line(i, p) }
@@ -374,12 +389,12 @@ struct RtPlate: View {
         }
         .sheet(item: $pick) { p in
             NavigationStack {
-                RtSwap(part: p.i >= 0 && p.i < parts.count ? parts[p.i] : nil, scopes: scopes) { new, every in
+                RtSwap(part: p.i >= 0 && p.i < parts.count ? parts[p.i] : nil, scopes: scopes && !todayOnly, rules: rules) { new, every in
                     var all = parts
                     if p.i < 0 { if var n = new { n.meal = parts.last?.meal ?? ""; n.have = true; all.append(n) } } else if p.i < all.count {
                         if var n = new { n.have = true; all[p.i] = n } else { all.remove(at: p.i) }
                     }
-                    change(all, every)
+                    change(all, every && !todayOnly)
                 }
             }
             .presentationDetents([.large]).presentationDragIndicator(.visible)
@@ -429,6 +444,7 @@ struct RtPlate: View {
 struct RtSwap: View {
     let part: RtPart?
     let scopes: Bool
+    var rules: [RtWeekRule] = []
     let done: (RtPart?, Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var now: RtPart?
@@ -486,6 +502,7 @@ struct RtSwap: View {
                 let meals = Array(RoutineStore.shared.settings.meals.values).sorted()
                 same = RtFoods.often("", meals).map { f in RtPart(food: f, grams: RtPart.weighed(f)) }
             }
+            same = same.filter { candidate in !rules.contains { $0.matches(candidate.words) } }
         }
     }
 

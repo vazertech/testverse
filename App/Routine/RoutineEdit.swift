@@ -93,7 +93,7 @@ struct RtRecord: View {
             switch what {
             case .did: did
             case .other:
-                RtInstead(block: block, over: !on, other: $other, titled: false)
+                RtInstead(block: block, over: !on, other: $other, day: day, titled: false)
                 if !on && !early { times }
             case .not: why
             }
@@ -121,7 +121,7 @@ struct RtRecord: View {
             RtRows { RtProject(day: day, block: block, project: $project) { project = $0 }.padding(.horizontal, 16).frame(minHeight: 50) }
         }
         if block.kind == "meal" {
-            RtPlate(parts: parts, title: on ? "What you eat" : "What you ate", picks: true) { new, always in
+            RtPlate(parts: parts, title: on ? "What you eat" : "What you ate", picks: true, todayOnly: store.changedByRule(day, block), rules: store.rules(day)) { new, always in
                 withAnimation { parts = new }
                 fed = true
                 if always { every = true }

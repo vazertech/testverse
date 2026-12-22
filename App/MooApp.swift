@@ -112,7 +112,16 @@ final class TabState: ObservableObject {
 
     var lit: String { pc ? "you" : money ? "money" : tab }
 
+    func dismissPageDrawers() {
+        web?.evaluateJavaScript("window.dispatchEvent(new Event('kosmos:tabchange'))")
+    }
+
     func select(_ key: String) {
+        dismissPageDrawers()
+        let link = MooLink.shared
+        if ["pc", "tools", "widgets", "body", "goal", "here", "deadlines", "routine", "alarms", "timer"].contains(link.tab) {
+            link.tab = "moo"
+        }
         UISelectionFeedbackGenerator().selectionChanged()
         if gym {
             withAnimation(.snappy(duration: 0.25)) { gym = false }
@@ -431,6 +440,9 @@ enum MooRoute {
         let link = MooLink.shared, bar = TabState.shared
         let parts = what.split(separator: "/").map(String.init)
         guard let key = parts.first, free.contains(link.tab) else { return }
+        if ["money", "pc", "chats", "updates", "health", "journal", "gym", "pulse", "todo"].contains(key) {
+            bar.dismissPageDrawers()
+        }
         switch key {
         case "tools":
             bar.tool = parts.count > 1 ? parts[1] : nil

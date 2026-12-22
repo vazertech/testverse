@@ -15,6 +15,7 @@ extension RoutineStore {
 
     func canTick(_ day: String, _ b: RBlock, _ now: Date = Date()) -> Bool {
         guard b.of.isEmpty, answers(day)[b.key] == nil, !isOff(b, day), !begun(day, b), dayData(day).finished?[b.id] == nil else { return false }
+        if b.kind == "meal" && food(day, b).isEmpty { return false }
         return Routine.canTick(b, cur: cur(day, now))
     }
 

@@ -179,6 +179,14 @@ struct RoutinePage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     head
+                    if !store.rules(day).isEmpty {
+                        Button { sheet = "weekRules" } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Label("Weekday rules", systemImage: "calendar.badge.checkmark").font(.subheadline.weight(.semibold))
+                                ForEach(store.rules(day)) { rule in Text(rule.label).fixedSize(horizontal: false, vertical: true) }
+                            }.frame(maxWidth: .infinity, alignment: .leading).rtCard(16)
+                        }.buttonStyle(.plain)
+                    }
                     if let off = store.dayData(day).off { offCard(off) }
                     yesterdayCard
                     if isToday { nowCard }
@@ -219,6 +227,7 @@ struct RoutinePage: View {
                 Group {
                 switch s.name {
                 case "calendar": NavigationStack { ConnectionsView() }
+                case "weekRules": NavigationStack { RtWeekRules(day: day, close: true) }
                 case "gymDays": NavigationStack { GymDaysEditor() }
                 case "planDate": NavigationStack { PlanDate(day: $day) }
                 case "event": NavigationStack { RtEventForm(day: day) { sheet = nil } }
@@ -578,6 +587,7 @@ struct RoutinePage: View {
         Menu {
             Button { sheet = "calendar" } label: { Label("Calendar and shortcuts", systemImage: "calendar.badge.clock") }
             Button { sheet = "planDate" } label: { Label("Plan a date", systemImage: "calendar") }
+            Button { sheet = "weekRules" } label: { Label("Weekday rules", systemImage: "calendar.badge.checkmark") }
             Button { sheet = "gymDays" } label: { Label("Gym days", systemImage: "dumbbell") }
             if !tickable.isEmpty { Button { sheet = "ticks" } label: { Label("Tick off as planned", systemImage: "checklist") } }
             Button { sheet = "timer" } label: { Label("Break timer on my PC", systemImage: "desktopcomputer") }
@@ -784,6 +794,7 @@ struct RoutineSettingsView: View {
                 NavigationLink("Break timer on my PC") { RtTimerPage() }
                 NavigationLink { RtFocusProject() } label: { LabeledContent("Focus project", value: store.settings.focusProject.isEmpty ? "None" : store.settings.focusProject) }
                 NavigationLink("Meals") { RtMeals() }
+                NavigationLink("Weekday rules") { RtWeekRules() }
             }
             Section {
                 NavigationLink { RtChecklist(title: "Morning routine", which: "morning") } label: { LabeledContent("Morning routine", value: "\(store.settings.morning.count) steps") }

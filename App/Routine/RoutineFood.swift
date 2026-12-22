@@ -111,6 +111,7 @@ struct RtFoodPicker: View {
     @Binding var eaten: RtEaten
     let plan: String
     let meals: [String]
+    var rules: [RtWeekRule] = []
     @State private var cat = ""
     @State private var often: [RtFood] = []
     @FocusState private var typing: Bool
@@ -132,7 +133,11 @@ struct RtFoodPicker: View {
                 if q.count > 1 && !list.contains(where: { $0.name.lowercased() == q.lowercased() }) { own }
             }
         }
-        .onAppear { if often.isEmpty { often = RtFoods.often(plan, meals) } }
+        .onAppear {
+            if often.isEmpty {
+                often = RtFoods.often(plan, meals).filter { food in !rules.contains { $0.matches(food.name) } }
+            }
+        }
     }
 
     private var typedOnes: some View {

@@ -571,3 +571,24 @@ html.ios-app .mx-dots button { position: relative; width: 6px; height: 6px; padd
 html.ios-app .mx-dots button::after { content: ""; position: absolute; inset: -9px -4px; }
 html.ios-app .mx-dots button.on { width: 16px; background: var(--ink); }
 @media (prefers-reduced-motion: reduce) { html.ios-app .mx-dots button { transition: none; } html.ios-app .mx-tc { transition: none; } }
+
+html.ios-app .mx-hist [hidden] { display: none !important; }
+html.ios-app .mx-hist .mx-howh { gap: 8px; }
+html.ios-app .mx-hist .mx-howh h3 { min-width: 0; font-size: 20px; }
+html.ios-app .mx-hist .mx-howx { flex: none; }
+html.ios-app .mx-hist button[data-mxback], html.ios-app .mx-hist button[data-mxday], html.ios-app .mx-hnav button {
+  appearance: none; color: var(--ink); font: 600 15px/1.3 var(--sans); background: transparent; border: 0;
+  min-height: 44px; padding: 0; text-align: left; flex: none; }
+html.ios-app .mx-hist button.mx-hr { position: relative; width: 100%; padding: 12px 20px 12px 0; border-bottom: .5px solid var(--mx-track); }
+html.ios-app .mx-hist button.mx-hr::after { content: "›"; position: absolute; right: 0; top: 8px; font-size: 20px; color: var(--muted); }
+html.ios-app .mx-hist button.mx-hdetails { display: flex; justify-content: space-between; align-items: center;
+  width: 100%; padding: 10px 14px; background: var(--soft); margin-top: 10px; border-radius: 15px; }
+html.ios-app .mx-hdetails span { font-size: 21px; }
+html.ios-app .mx-hnav { display: flex; gap: 6px; align-items: center; justify-content: space-between; margin-top: 14px; font-size: 16px; }
+html.ios-app .mx-hist .mx-hnav button { font-size: 24px; width: 44px; text-align: center; border-radius: 14px; background: var(--soft); }
+html.ios-app .mx-hnav button:disabled { opacity: .32; }
+html.ios-app .mx-hparts { padding: 0; list-style: none; margin: 8px 0; }
+html.ios-app .mx-hparts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: baseline;
+  overflow-wrap: anywhere; padding: 14px 0; border-bottom: .5px solid var(--mx-track); font: 500 16px/1.35 var(--sans); }
+html.ios-app .mx-hparts small { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; }
+html.ios-app .mx-hparts b { font: 600 15px/1.35 var(--sans); font-variant-numeric: tabular-nums; }

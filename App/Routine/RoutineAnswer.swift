@@ -98,20 +98,20 @@ struct BlockSheet: View {
                 VStack(alignment: .leading, spacing: 26) {
                     head
                     if block.kind == "meal" { diet }
-                    if writing && block.kind != "meal" { RtInstead(block: block, over: on == nil && phase == .over, other: $other) } else if told {
+                    if writing && block.kind != "meal" { RtInstead(block: block, over: on == nil && phase == .over, other: $other, day: day) } else if told {
                         RtDone(day: day, block: fresh, asking: asksHow)
                         if asksHow { howItWent; noteField }
                     } else {
                     if let on { RtOnFace(on: on, titled: !on.instead.isEmpty).rtCard(26) }
                     if writing && !open {
-                        RtFoodPicker(eaten: $eaten, plan: store.food(day, block), meals: Array(store.settings.meals.values).sorted())
+                        RtFoodPicker(eaten: $eaten, plan: store.food(day, block), meals: store.foodSuggestions(day), rules: store.rules(day))
                     }
                     if detailed && block.items.isEmpty && !past { noteField }
                     if block.kind == "meal" && !writing && (given == nil || given?.choice == "planned") { eats }
                     if open {
                         if let e = store.covering(block, day) { instead(e) } else if writing && block.kind == "meal" {
                             if asksTime { RtRows { RtTimeRow(title: "When", at: $when) } }
-                            RtFoodPicker(eaten: $eaten, plan: store.food(day, block), meals: Array(store.settings.meals.values).sorted())
+                            RtFoodPicker(eaten: $eaten, plan: store.food(day, block), meals: store.foodSuggestions(day), rules: store.rules(day))
                         } else if lastNight { RtBedAsk(night: day, at: $bedAt) } else if block.kind == "wake" && !ahead {
                             questions; morningAfter; tip
                         } else if ahead { RtPlanned(day: day, block: fresh); tip } else if past { questions; morningAfter } else if !block.items.isEmpty { questions; tip } else {
@@ -212,20 +212,20 @@ struct BlockSheet: View {
             RtDiet(name: block.title, had: list, plan: everyDay, short: short)
         } else { RtDiet(name: block.title, had: [], plan: store.parts(day, block)) }
     }
-    private var everyDay: [RtPart] { RoutineStore.foodKeys(block).flatMap { RtPlan.parts(store.settings.meals[$0] ?? "", meal: $0) } }
+    private var everyDay: [RtPart] { RoutineStore.foodKeys(block).flatMap { RtPlan.parts(store.defaultFood(day, $0), meal: $0) } }
 
     private var eats: some View {
-        let usual = store.usualFood(block)
+        let usual = store.usualFood(day, block)
         if picks {
             var plan: [RtPart]?
             if given == nil && store.food(day, block) != usual { plan = RtPlan.marked(everyDay, false) }
             let asks: String = given != nil ? "What you eat" : phase == .over ? "What did you eat?" : "What do you have?"
-            return RtPlate(parts: menu, usual: plan, title: asks, picks: true, sums: false) { new, every in
+            return RtPlate(parts: menu, usual: plan, title: asks, picks: true, todayOnly: store.changedByRule(day, block), rules: store.rules(day), sums: false) { new, every in
                 withAnimation { took(new, every) }
             }
         }
         let parts = store.parts(day, block)
-        return RtPlate(parts: parts, usual: store.food(day, block) == usual ? nil : everyDay, sums: false) { new, every in
+        return RtPlate(parts: parts, usual: store.food(day, block) == usual ? nil : everyDay, todayOnly: store.changedByRule(day, block), rules: store.rules(day), sums: false) { new, every in
             withAnimation { store.setParts(day, block, new, every: every) }
         }
     }
@@ -253,7 +253,7 @@ struct BlockSheet: View {
         guard picks && c.0 == "planned" else { return c.1 }
         return had.isEmpty ? "Tick what you have" : phase == .over ? "Ate this" : "Eating this"
     }
-    private func blocked(_ c: (String, String)) -> Bool { picks && c.0 == "planned" && had.isEmpty }
+    private func blocked(_ c: (String, String)) -> Bool { c.0 == "planned" && (picks ? had.isEmpty : store.food(day, block).isEmpty) }
 
     private var noteField: some View {
         TextField(on == nil ? "Add details: how it went, what you got done" : "Add details: what you're on, how it's going",

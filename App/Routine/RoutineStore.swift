@@ -10,6 +10,7 @@ final class RoutineStore: ObservableObject {
         var days: [String: RoutineDay] = [:]
         var answers: [RoutineAnswer] = []
         var queue: [Op] = []
+        var weekRules: [RtWeekRule]?
     }
     struct Op: Codable { var path: String; var body: Data }
 
@@ -48,6 +49,26 @@ final class RoutineStore: ObservableObject {
     }
 
     var settings: RoutineSettings { saved.settings }
+
+    var weekRules: [RtWeekRule] { saved.weekRules ?? [] }
+    func rules(_ day: String) -> [RtWeekRule] { weekRules.filter { $0.applies(day) } }
+
+    private func keepMeal(_ day: String, _ b: RBlock) {
+        var meals = dayData(day).meals ?? [:]
+        for key in Self.foodKeys(b) { meals[key] = food(day, key) }
+        change(day) { $0.meals = meals }
+    }
+    func setWeekRules(_ rules: [RtWeekRule]) {
+        let day = RTime.today(), answered = answers(day)
+        for b in blocks(day) where b.kind == "meal" && b.of.isEmpty && answered[b.key]?.choice == "planned" {
+            keepMeal(day, b)
+        }
+        saved.weekRules = rules
+        for date in aheadDays where date >= day {
+            for b in blocks(date) where b.kind == "meal" && ticked(date, b) && food(date, b).isEmpty { untick(date, b) }
+        }
+        write()
+    }
 
     private func write() {
         if let data = try? JSONEncoder().encode(saved) { try? data.write(to: file, options: .atomic) }
@@ -231,6 +252,10 @@ final class RoutineStore: ObservableObject {
 
     func answer(_ day: String, _ asked: RBlock, _ choice: String, project: String = "", rating: Int? = nil,
                 items: [String] = [], note: String = "", at: String? = nil, reason: String = "", asleep: Int? = nil, filed: Bool = false, gymTarget: String? = nil) {
+        if asked.kind == "meal" && choice == "planned" {
+            guard !food(day, asked).isEmpty else { return }
+            keepMeal(day, asked)
+        }
         let when = at ?? RTime.hhmm(Calendar.current.component(.hour, from: Date()) * 60 + Calendar.current.component(.minute, from: Date()))
         let fresh = !filed && day == RTime.today() && Routine.starts(asked.kind, choice) && phase(day, asked) != .over && startedAt(day, asked) == nil
         let pressed = dayData(day).started?[asked.id].flatMap { RTime.rel($0) >= asked.start - 60 ? $0 : nil }
@@ -485,7 +510,7 @@ final class RoutineStore: ObservableObject {
         for o in on() where o.day == day && o.block.id != b.id { finish(day, o.block, at: at) }
     }
 
-    func partly(_ day: String, _ b: RBlock) -> Bool { b.kind == "meal" && answers(day)[b.key]?.choice == "planned" && food(day, b) != usualFood(b) }
+    func partly(_ day: String, _ b: RBlock) -> Bool { b.kind == "meal" && answers(day)[b.key]?.choice == "planned" && food(day, b) != usualFood(day, b) }
     var aheadDays: [String] { saved.days.filter { !($0.value.ahead ?? []).isEmpty }.map { $0.key }.sorted() }
     func setAhead(_ day: String, _ marks: [String: Bool]) {
         change(day) { d in

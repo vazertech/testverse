@@ -37,6 +37,7 @@ struct RtInstead: View {
     let block: RBlock
     let over: Bool
     @Binding var other: RtOther
+    var day = RTime.today()
     var titled = true
     @ObservedObject private var store = RoutineStore.shared
     @State private var asking = false
@@ -80,7 +81,7 @@ struct RtInstead: View {
                 }
             }
             if eating {
-                RtFoodPicker(eaten: $eaten, plan: "", meals: Array(store.settings.meals.values).sorted())
+                RtFoodPicker(eaten: $eaten, plan: "", meals: store.foodSuggestions(day), rules: store.rules(day))
             } else {
                 TextField(other.work.isEmpty && other.pick.isEmpty ? "Or type what it " + (over ? "was" : "is") : "Add details", text: $other.typed, axis: .vertical)
                     .focused($typing).lineLimit(1...5).rtCard(18)

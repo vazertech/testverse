@@ -607,11 +607,8 @@
       + '<h2 class="v2-sec">Quotes that drive you</h2><div class="v2-group v2-quotes">'
       + q.map(x => `<div class="v2-item v2-static"><span><b class="v2-qt">${esc(x.text)}</b></span><button type="button" class="v2-tx" data-act="quote-drop" data-id="${Number(x.id)}" aria-label="Remove this quote">×</button></div>`).join("")
       + `<form class="v2-say v2-qadd" id="uiQuote" autocomplete="off"><input name="text" maxlength="300" placeholder="Add a quote" aria-label="Add a quote" enterkeyhint="done"><button type="submit" aria-label="Add">${PH("plus-b", 16, "+")}</button></form></div>`
-      + '<h2 class="v2-sec">Memory</h2><div class="v2-group">'
-      + item("desk", IC.desk, "Tell her to remember", "The people, dates and things in your lives")
-      + item("remembers", IC.memory, "What she remembers", d.inbox ? d.inbox + " waiting for your OK" : "People, plans, traits and files", pill(d.inbox))
-      + item("knows", IC.knows, "What she knows", "Your shared world")
-      + item("learned", IC.learned, "What she's learned", d.learned ? d.learned + " notes from her searches" : "Notes from her web searches") + "</div>"
+      + '<div class="v2-group v2-gap">' + item("her-memory", IC.memory, "Memory",
+        d.inbox ? d.inbox + " waiting for your OK" : "Topics, people and what Momo knows", pill(d.inbox)) + "</div>"
       + '<h2 class="v2-sec">Every day</h2><div class="v2-group">'
       + item("today", IC.today, "Today's briefing", d.words ? "Today's words: " + d.words : "The news, your world and today's words")
       + item("word", IC.word, "Learn a word", "She picks a new one for your Daily update")
@@ -619,6 +616,258 @@
       + (d.learn ? item("learn", IC.lesson, "Daily learning", previewOf(d.learn) || "A lesson a day to practise", pill(d.learn.unread)) : "")
       + "</div>"
       + '<div class="v2-group v2-gap">' + item("settings", IC.settings, "Settings", "Look, notifications, connections and devices" + (d.ios ? ", your PC and this iPhone" : "")) + "</div>";
+  }
+  function memorySheet(start="topics") {
+    const tabs={topics:"Topics", people:"People", saved:"Saved", context:"Context"};
+    const n=inboxN(), learned=Number(byId("learnedLabel").textContent) || 0;
+    const buttons=Object.entries(tabs).map(([id,name])=>
+      `<button type="button" role="tab" data-panel="${id}" id="mt-${id}" aria-controls="mp-${id}">${name}</button>`).join("");
+    const panel=(id,content)=>`<section role="tabpanel" aria-labelledby="mt-${id}" id="mp-${id}" hidden>${content}</section>`;
+    sheet('<section class="memory-hub"><header><div><h3 id="memory-title">Memory</h3><button class="memory-done" type="button">Done</button></div>'
+      + '<nav role="tablist" aria-label="Memory">'+buttons+'</nav></header>'
+      + panel("topics",'<section class="daily-topics"><h4>Preferred topics</h4>'
+        + '<p class="sub">Follow these in your Daily update. Topics are used in news searches, so leave out private details.</p>'
+        + '<form class="topic-add" autocomplete="off"><input aria-label="Topic" placeholder="Add a topic" maxlength="80" enterkeyhint="done" disabled>'
+        + '<button class="btn" type="submit" disabled>Add</button></form>'
+        + '<div class="topic-notice" role="status" aria-live="polite">Getting your topics…</div><ul class="topic-list"></ul>'
+        + '<div class="row-actions"><button class="btn ghost" id="topicUndo" hidden>Undo</button><button class="btn ghost" id="topicRefresh" hidden>Reload</button>'
+        + '<button class="btn" id="topicSave" disabled>Save</button></div></section>')
+      + panel("people",'<h4>People she knows</h4><p class="sub">Your introductions and the people in her saved memories.</p>'
+        + '<div class="people-tools"><input type="search" placeholder="Find a person" aria-label="Find a person"><button class="btn" type="button" data-new>Add</button></div>'
+        + '<div class="people-edit"></div><p class="people-info" role="status"></p><div class="people-list"></div>')
+      + panel("saved",'<h4>Saved memories</h4><div class="v2-group">'
+        + item("desk", IC.desk, "Tell her to remember", "Add or correct a memory in chat")
+        + item("remembers", IC.memory, "What she remembers", n ? n+" waiting for your OK" : "Plans, traits, calls and files",pill(n))
+        + item("knows", IC.knows, "What she knows", "Edit your shared background")
+        + item("learned", IC.learned, "What she’s learned", learned ? learned+" notes from her searches" : "Notes from her searches")+"</div>")
+      + panel("context",'<h4>What she can draw on</h4><p class="sub">Momo can use these records in chats and calls. Dates show the latest entry on your PC.</p>'
+        + '<div class="context-list" role="status"></div><p class="sub">Money totals and work updates come up when you ask. Phone-only data stays on your device.</p>'
+        + '<button type="button" class="btn ghost">Refresh</button>')
+      + '</section>',body=>{
+        const hub=body.querySelector(".memory-hub"), modal=hub.closest(".sheet");
+        const buttons=[...hub.querySelectorAll("[role=tab]")], initialized=new Set();
+        const pending=[];
+        function leave() {
+          return !pending.some(check=>check()) || window.confirm("Discard unsaved changes in Memory?");
+        }
+        hub.canDismiss=leave;
+        hub.querySelector(".memory-done").onclick=closeSheet;
+        function show(id) {
+          for(const b of buttons) {
+            const active=b.dataset.panel===id;
+            b.setAttribute("aria-selected",String(active));b.tabIndex=active?0:-1;
+            hub.querySelector("#"+b.getAttribute("aria-controls")).hidden=!active;
+          }
+          modal.scrollTop=0;
+          if(initialized.has(id))return;
+          initialized.add(id);
+          if(id==="topics") pending.push(topicEditor(hub.querySelector(".daily-topics")));
+          if(id==="people") pending.push(peopleEditor(hub.querySelector("#mp-people"),leave));
+          if(id==="context") contextPanel(hub.querySelector("#mp-context"));
+        }
+        buttons.forEach((button,i)=>{
+          button.onclick=()=>show(button.dataset.panel);
+          button.onkeydown=e=>{
+            const to={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:buttons.length-1}[e.key];
+            if(to===undefined)return;
+            e.preventDefault();
+            const next=buttons[(to+buttons.length)%buttons.length];
+            show(next.dataset.panel);next.focus();
+          };
+        });
+        hub.querySelectorAll("[data-act]").forEach(b=>b.onclick=e=>{
+          if(!leave())return;
+          if(b.dataset.act==="desk")closeSheet();
+          onAct(e);
+        });
+        show(start);
+      });
+  }
+
+  function contextPanel(root) {
+    const list=root.querySelector(".context-list"), btn=root.querySelector("button");
+    btn.onclick=async()=>{
+      if(btn.disabled)return;
+      btn.disabled=true;list.textContent="Checking your PC…";
+      try {
+        const {sources}=await api("/api/you/context",{method:"POST",body:{}});
+        list.innerHTML=sources.map(({name,detail,state})=>`<div><b>${esc(name)}</b><span>${esc(state)}</span><small>${esc(detail)}</small></div>`).join("");
+      } catch(_) { list.textContent="Connect to your PC to check what’s available."; }
+      finally {btn.disabled=false;}
+    };
+    btn.onclick();
+  }
+
+  function peopleEditor(root,leave) {
+    const get=q=>root.querySelector(q);
+    const input=get("input"), add=get("[data-new]"), info=get(".people-info"), list=get(".people-list"), edit=get(".people-edit");
+    const tools=get(".people-tools");
+    const modal=root.closest(".sheet");
+    let people=[], busy=false, dirty=false;
+    function paint() {
+      const query=input.value.trim().toLowerCase();
+      let count=0;
+      list.innerHTML=people.map((p,i)=>{
+        if(query && ![p.name,p.relation,p.words,...(p.cards || []).map(c=>c.summary)].join(" ").toLowerCase().includes(query))return "";
+        count++;
+        const source=p.relation || "From her memories";
+        const actions=(p.cards || []).map((c,n)=>
+          `<button type="button" data-card="${Number(c.id)}">Open memory${n?" "+(n+1):""}</button>`).join("");
+        return `<details data-person="${i}"><summary><span class="people-letter" aria-hidden="true">${esc(Array.from(p.name)[0].toUpperCase())}</span>
+          <span><b>${esc(p.name)}</b><small>${esc(source)}${p.photo?" · Photo on PC":""}</small></span></summary>
+          <div class="people-notes">${esc(p.words || p.cards?.[0]?.summary || "")}</div>
+          <div class="people-actions"><button type="button" data-edit-person>${p.revision?"Edit":"Add details"}</button>${actions}</div></details>`;
+      }).join("");
+      info.textContent=count ? "" : query ? "No matching people." : "Introduce someone with Add. You can also share a photo to Kosmos and choose Person.";
+    }
+    function finish() {
+      edit.replaceChildren();tools.hidden=list.hidden=false;dirty=false;
+      input.value="";paint();if(root.isConnected && !root.hidden)modal.scrollTop=0;
+    }
+    async function sync(body, form=null) {
+      if(busy)return;
+      busy=true;
+      input.disabled=add.disabled=true;
+      if(form)form.querySelector("fieldset").disabled=true;
+      info.textContent=form?"Saving…":"Getting people…";
+      try {
+        const result=await api("/api/you/people",{method:"POST",body});
+        if(!Array.isArray(result.people))throw Error();
+        people=result.people;
+        finish();
+        if(form && body.action!=="list" && root.isConnected && !modal.hidden)toast(body.action==="remove"?"Introduction removed.":"Saved on your PC.");
+      } catch(e) {
+        info.textContent=e.status===409 ? "That name is in use or the card changed. Reload to check." :
+          e.status===400 ? "Check the name, relationship and notes." : "Couldn’t reach your PC. Try again.";
+        if(!form || e.status===409){
+          const reload=document.createElement("button"); reload.className="btn ghost";reload.textContent="Reload";
+          reload.onclick=()=>{if(!dirty || window.confirm("Discard this edit and reload people?"))sync({action:"list"},form);};
+          info.append(" ",reload);
+        }
+      } finally {
+        busy=false;
+        input.disabled=add.disabled=false;
+        if(form)form.querySelector("fieldset").disabled=false;
+      }
+    }
+    function editor(p={}) {
+      if(busy)return;
+      list.hidden=tools.hidden=true;info.textContent="";
+      edit.innerHTML=`<form autocomplete="off"><fieldset>
+        <div class="field"><label for="memory-name">Name</label><input id="memory-name" name="person" maxlength="60" required value="${esc(p.name || "")}"></div>
+        <div class="field"><label for="memory-relation">How you know them</label><input id="memory-relation" name="relation" maxlength="100" required value="${esc(p.relation || "")}" placeholder="Friend, sister, teammate…"></div>
+        <div class="field"><label for="memory-note">What should Momo remember?</label><textarea id="memory-note" name="words" rows="3" maxlength="600">${esc(p.words || "")}</textarea></div>
+        <p class="sub">Saved on your PC. ${p.photo?"Editing keeps their photo.":"To add a photo, share it to Kosmos and choose Person."}</p>
+        <div class="row-actions">${p.revision?'<button type="button" class="btn ghost danger" data-remove-person>Remove</button>':""}
+          <button type="button" class="btn ghost" data-cancel>Cancel</button><button class="btn" type="submit">Save</button></div>
+        </fieldset></form>`;
+      const form=edit.querySelector("form");
+      form.oninput=()=>{dirty=true;};
+      get("[data-cancel]").onclick=finish;
+      form.onsubmit=e=>{
+        e.preventDefault();
+        const name=form.elements.person.value.trim(),relation=form.elements.relation.value.trim();
+        if(!name || !relation){info.textContent="Add a name and relationship.";return;}
+        sync({action:p.revision?"edit":"add",name,relation,words:form.elements.words.value.trim(),revision:p.revision},form);
+      };
+      if(p.revision)get("[data-remove-person]").onclick=()=>{
+        if(window.confirm("Remove your introduction for "+p.name+(p.photo?" and the private photo":"")+"? Other saved memories stay.")) {
+          sync({action:"remove",name:p.name,revision:p.revision},form);
+        }
+      };
+      modal.scrollTop=0;
+      form.elements[p.name?"relation":"person"].focus();
+    }
+    input.oninput=paint;
+    add.onclick=()=>editor();
+    list.onclick=e=>{
+      const b=e.target.closest("button");
+      if(!b || busy)return;
+      if(b.hasAttribute("data-card")){if(leave())openRemembers("cards",Number(b.dataset.card));}
+      else editor(people[Number(b.closest("details").dataset.person)]);
+    };
+    sync({action:"list"});
+    return ()=>dirty;
+  }
+
+  function topicEditor(root) {
+    const get = sel => root.querySelector(sel);
+    const input=get("input"), submit=get("form button"), list=get("ul"), info=get("[role=status]");
+    const undo=get("#topicUndo"), save=get("#topicSave"), refresh=get("#topicRefresh");
+    let state=null, names=[], past=[], edit=-1, busy=false;
+    const text = () => input.value.normalize("NFKC").trim().replace(/\s+/g," ");
+    const dirty = () => !!state && (JSON.stringify(names)!==JSON.stringify(state.topics) || !!text());
+    function controls() {
+      input.disabled=busy || !state;
+      submit.disabled=input.disabled || !text();
+      submit.textContent=edit<0 ? "Add" : "Update";
+      save.disabled=busy || !dirty();
+      undo.hidden=!past.length && edit<0 && !text();
+      undo.disabled=busy;
+      refresh.disabled=busy;
+      root.querySelectorAll("li button").forEach(b=>b.disabled=busy);
+    }
+    function paint() {
+      list.innerHTML=state.defaults.map(x=>'<li><span>'+esc(x)+'</span><small>Default</small></li>').join("")
+        + names.map((x,i)=>'<li><span>'+esc(x)+'</span><button type="button" data-edit="'+i+'" aria-label="Edit '+esc(x)+'">Edit</button>'
+          + '<button type="button" data-drop="'+i+'" aria-label="Remove '+esc(x)+'">Remove</button></li>').join("");
+      info.textContent=names.length+" of "+state.limit+" personal topics"+(dirty() ? " · Unsaved" : "");
+      controls();
+    }
+    function reset() { edit=-1; input.value=""; input.placeholder="Add a topic"; }
+    function stage() {
+      const x=text(), key=v=>v.normalize("NFKC").toLowerCase().replace(/\s+/g," ").trim();
+      if (!x) return false;
+      if(!/[\p{L}\p{N}]/u.test(x) || x.length>state.maxLength || /[<>\[\]\x60{}\\]|:\/\//.test(x)) {
+        info.textContent="Enter a short subject without a link or markup."; return false;
+      }
+      if(state.defaults.some(v=>key(x)===key(v)) || names.some((v,i)=>i!==edit && key(x)===key(v))) {
+        info.textContent="That topic is already in your list."; return false;
+      }
+      if(edit<0 && names.length>=state.limit) { info.textContent="Remove a topic to make room."; return false; }
+      past.push(names.slice());
+      if(edit<0) names.push(x); else names[edit]=x;
+      reset(); paint(); return true;
+    }
+    input.oninput=controls;
+    get("form").onsubmit=e=>{e.preventDefault(); if(!busy && state && stage()) input.focus();};
+    list.onclick=e=>{
+      const b=e.target.closest("button");
+      if(!b || busy) return;
+      if(text() && (edit<0 || text()!==names[edit])) {info.textContent="Add or undo the current edit first.";return;}
+      if(b.dataset.edit!=null) {
+        edit=Number(b.dataset.edit);input.value=names[edit];input.placeholder="Edit topic";input.focus();input.select();controls();
+      } else if(b.dataset.drop!=null) {
+        past.push(names.slice());names.splice(Number(b.dataset.drop),1);reset();paint();
+      }
+    };
+    undo.onclick=()=>{ if(edit<0 && !text() && past.length) names=past.pop();reset();paint(); };
+    async function load() {
+      busy=true; controls();
+      try {
+        const data=await api("/api/you/topics");
+        if(!Array.isArray(data.topics) || !Array.isArray(data.defaults)) throw Error();
+        state=data;names=data.topics.slice();past=[];reset();refresh.hidden=true;paint();
+      } catch (_) {info.textContent="Connect to your PC and try again.";refresh.hidden=false;}
+      finally {busy=false;controls();}
+    }
+    refresh.onclick=()=>{if(!dirty() || window.confirm("Reload the saved topics and discard your changes?")) load();};
+    save.onclick=async()=>{
+      if(busy || !state || (text() && !stage())) return;
+      busy=true;controls();info.textContent="Saving…";
+      try {
+        const data=await api("/api/you/topics",{method:"PUT",body:{topics:names,revision:state.revision}});
+        if(!data || !data.revision) throw Error();
+        state=data; names=data.topics.slice(); past=[]; reset(); paint(); refresh.hidden=true;
+        info.textContent="Saved for the next Daily update.";
+      } catch(e) {
+        refresh.hidden=e.status!==409;
+        info.textContent=e.status===409 ? "Topics changed on another device. Reload to see them." :
+          e.status===400 ? "Check for duplicate topics or unsupported characters." : "Couldn’t save. Reconnect to your PC and try again.";
+      } finally {busy=false;controls();}
+    };
+    load();
+    return dirty;
   }
   function dropQuote(id) {
     api(`/api/you/quotes/${encodeURIComponent(id)}/drop`, { method: "POST" }).then(d => { quotes = (d && d.quotes) || []; drawPage(false); })
@@ -647,9 +896,9 @@
       + picRow("avMoo", "moo", "Her picture", "On every talk chat · letters, an emoji or a photo")
       + `<button type="button" class="v2-item" data-act="photo"><span class="photo-thumb"${d.photo ? ` style="background-image:url('${esc(cssUrl(d.photo))}')"` : ""}></span>`
       + `<span><b>Her photo on calls</b><small>${d.photo ? "Change photo" : "Add a photo"}</small></span>${IC.chev}</button>`
-      + `<div class="v2-item v2-static" data-voice-row${S.voiceProv && S.voiceProv.elevenlabs ? "" : " hidden"}><span><b>Her voice</b>`
-      + `<small>One voice for all her chats and calls: notes, Daily update, lessons · ElevenLabs is faster, over the internet</small></span>`
-      + `${seg("voice", (S.voiceProv && S.voiceProv.provider) || "local", [["local", "Her own"], ["elevenlabs", "ElevenLabs"]])}</div></div>`
+      + '<div class="v2-item v2-static" data-voice-row><span><b>Voice for everything</b>'
+      + '<small>One voice for all her chats and calls, the desk, Daily updates, lessons and Highlights. ElevenLabs receives the text and uses credits. The PC voice is the fallback.</small></span>'
+      + seg("voice", (S.voiceProv && S.voiceProv.provider) || "", [["local", "PC voice"], ["elevenlabs", "ElevenLabs"]]) + '</div></div>'
       + (d.sheet ? '<h2 class="v2-sec">You</h2><div class="v2-group">'
       + picRow("avYou", "boo", "Your picture", "Letters, an emoji or a photo") + "</div>" : "")
       + '<h2 class="v2-sec">Notifications</h2><div class="v2-group v2-push" data-push-box>'
@@ -672,17 +921,31 @@
              ios: isIos() && !inSheet, back: TITLE[backTo] || "You",
              push: B.call("MooPush", "html"), dev: B.call("MooDev", "html") };
   }
+  let voiceEpoch=0, savingVoice=false;
+  function voiceState(box,st,disabled=false) {
+    const row=box.querySelector("[data-voice-row]");
+    if (!row) return;
+    row.querySelectorAll("[data-v]").forEach(x=>{
+      x.disabled=disabled || !st || (x.dataset.v==="elevenlabs" && !st.elevenlabs);
+      x.setAttribute("aria-pressed",String(!!st && x.dataset.v===st.provider));
+    });
+    const note=row.querySelector("small");
+    if(note) {
+      if(!note.dataset.base) note.dataset.base=note.textContent;
+      note.textContent=note.dataset.base+(disabled ? " Connecting…" : !st ? " Open Settings again when the PC is online." : !st.elevenlabs ? " ElevenLabs needs setup on the PC." : "");
+    }
+  }
   function settingsMeta(box) {
     const put = (k, t) => { const el = box.querySelector(`[data-act="${k}"] small`); if (el) el.textContent = t; };
     api("/api/spotify/status").then(st => put("spotify", st.connected ? "Connected" : st.configured ? "Not connected" : "Set up")).catch(() => put("spotify", ""));
     api("/api/gifs/status").then(st => { S.gifsOn = st.connected; put("gifs", st.connected ? "On" : "Set up"); }).catch(() => put("gifs", ""));
+    const epoch=++voiceEpoch;
+    voiceState(box,S.voiceProv,true);
     api("/api/voice/provider").then(st => {
-      S.voiceProv = st;
-      const row = box.querySelector("[data-voice-row]");
-      if (!row) return;
-      row.hidden = !st.elevenlabs;
-      row.querySelectorAll("[data-v]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === st.provider)));
-    }).catch(() => {});
+      if (epoch!==voiceEpoch || savingVoice) return;
+      S.voiceProv=st;
+      voiceState(box,st);
+    }).catch(() => {if(epoch===voiceEpoch) voiceState(box,null);});
   }
   function drawPage(fresh) {
     if (!ready()) return;
@@ -723,10 +986,14 @@
     if (s) {
       const name = s.parentNode.dataset.set, v = s.dataset.v;
       if (name === "voice") {
+        if (savingVoice || s.disabled || v===S.voiceProv?.provider) return;
+        savingVoice=true;voiceEpoch++;
+        const update=()=>document.querySelectorAll("[data-voice-row]").forEach(row=>voiceState(row.parentNode,S.voiceProv,savingVoice));
+        update();
         api("/api/voice/provider", { method: "POST", body: { provider: v } }).then(st => {
-          S.voiceProv = st;
-          s.parentNode.querySelectorAll("[data-v]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === st.provider)));
-        }).catch(() => {});
+          S.voiceProv=st;toast("Voice saved for new recordings.");
+        }).catch(() => toast("Couldn’t save the voice. Check the PC connection."))
+          .finally(()=>{savingVoice=false;update();});
         return;
       }
       store("moo-theme", v); applyTheme();
@@ -735,7 +1002,8 @@
     }
     if (!a) return;
     const act = a.dataset.act;
-    if (act === "today") openToday();
+    if (act === "her-memory" || act === "daily-topics") memorySheet();
+    else if (act === "today") openToday();
     else if (act === "me" || act === "to-profile") toTab("you");
     else if (act === "settings") toTab("settings");
     else if (act === "journal") toTab("journal");

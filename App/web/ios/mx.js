@@ -653,15 +653,18 @@
       + `<h4>Badges</h4><p class="mx-hwp">${Object.keys(G.got).length} of ${BADGES.length} earned. Once earned, a badge stays.</p><div class="mx-hwg">`
       + BADGES.map(([k, name, how, icon]) => `<div class="${G.got[k] ? "got" : ""}"><i>${G.got[k] ? icon : IC.lock}</i><span><b>${esc(name)}</b><small>${esc(how)}</small></span></div>`).join("")
       + `</div><p class="mx-hwn">Scored on this phone from Moo's health days, so days older than her last 30 stay counted.</p></section></div>`;
-    closeHow();
+    closeHow(true);
     document.body.insertAdjacentHTML("beforeend", h);
     const el = document.body.lastElementChild;
     requestAnimationFrame(() => el.classList.add("on"));
     post({ vibrate: 8 });
   }
-  function closeHow() {
+  addEventListener("kosmos:tabchange", () => closeHow(true));
+  function closeHow(immediate = false) {
     document.querySelectorAll(".mx-how").forEach(x => {
+      if (immediate) { x.remove(); return; }
       x.classList.remove("on");
+      x.inert = true;
       setTimeout(() => x.remove(), 260);
     });
   }
@@ -711,9 +714,46 @@
     });
     return into;
   }
+  async function journalRead(path) {
+    const r = await fetch(path, { credentials: "same-origin" });
+    if (!r.ok) throw new Error("Journal unavailable");
+    const data = await r.json();
+    data.kept = !!r.headers.get("X-Moo-Kept");
+    return data;
+  }
+  function journalCounts(rows) {
+    if (!Array.isArray(rows)) return;
+    const ledger = {};
+    for (const [day, count, gym] of rows) ledger[day] = [count, gym];
+    TOT.J = ledger;
+    TOT.jSeen = D.journal;
+    store.set("mx.tot.j", ledger);
+    store.set("mx.tot.jat", Date.now());
+    TOT.failAt = 0;
+    soon();
+  }
+  let journalVersion = 0;
+  addEventListener("moo:journalCounts", e => {
+    journalVersion++;
+    journalCounts(e.detail);
+  });
+  addEventListener("moo:life", () => {
+    journalVersion++; TOT.failAt=0;
+    store.set("mx.tot.jat", 0);
+    soon();
+  });
   function recount() {
     if (TOT.job || Date.now() - store.get("mx.tot.jat", 0) < 6 * 3600e3 || Date.now() - TOT.failAt < 300e3) return;
+    const version = journalVersion;
     TOT.job = (async () => {
+      const timeline = await fetch("/api/journal/timeline", { credentials: "same-origin" });
+      if (timeline.ok) {
+        if (timeline.headers.get("X-Moo-Kept")) throw new Error("away");
+        const {counts} = await timeline.json();
+        if (version === journalVersion) journalCounts(counts);
+        return;
+      }
+      if (timeline.status !== 404 && timeline.status !== 405) throw new Error("away");
       const got = {};
       let before = "", complete = false, newest = "";
       for (let n = 0; n < 60; n++) {
@@ -726,6 +766,7 @@
         if (!x.more || !x.next) { complete = true; break; }
         before = x.next;
       }
+      if (version !== journalVersion) return;
       const old = jLedger();
       let fresh = got;
       if (complete) Object.keys(old).forEach(k => { if (newest && k > newest) fresh[k] = old[k]; });
@@ -1036,6 +1077,7 @@
       const bits = [kcal ? fmt(kcal) + " kcal" : "", prot ? fmt(prot) + " g protein" : "", water ? water + " L water" : ""].filter(Boolean);
       if (bits.length) h.insertAdjacentHTML("beforeend", `<span class="mx-dsum" data-mx="dsum">${esc(bits.join(" · "))}</span>`);
     });
+    if ($(".jd-map", life)) return;
     const days = ((D.journal && D.journal.days) || []), by = {};
     days.forEach(d => { by[d.day] = (d.entries || []).length; });
     const cells = [], end = lifeNow(), start = new Date(end); start.setDate(end.getDate() - ((end.getDay() + 6) % 7) - 21);
@@ -1091,7 +1133,7 @@
 
   const phoneOf = r => (r && r.extra && r.extra.phone) || {};
   const numOf = v => (v === null || v === undefined || v === "" || isNaN(Number(v)) ? null : Number(v));
-  const firstOf = (...v) => { for (const x of v) { const n = numOf(x); if (n) return n; } return null; };
+  const firstOf = (...v) => { for (const x of v) { const n = numOf(x); if (n != null) return n; } return null; };
   const HM = {
     kcal: { name: "Energy", unit: "kcal", val: r => firstOf(r.kcal), goal: () => targetsOf().kcal, tools: [["tools/calories", "Calories"]] },
     protein: { name: "Protein", unit: "g", val: r => firstOf(r.protein_g), goal: () => targetsOf().protein_g, tools: [["tools/calories", "Calories"]] },
@@ -1128,9 +1170,10 @@
     HD.job = get("/api/health/days?n=120" + (last ? "&end=" + dayBefore(last) : "")).then(x => {
       const got = (x && Array.isArray(x.days)) ? x.days : [];
       HD.rows = HD.rows.concat(got);
+      if (!last && !got.length) HD.rows = D.days.slice();
       if (!got.length || got.every(r => r.empty)) HD.end = true;
       HD.job = null;
-    }, () => { HD.job = null; HD.end = true; });
+    }, () => { if (!last) HD.rows = D.days.slice(); HD.job = null; HD.end = true; });
     return HD.job;
   }
   function histFirst() {
@@ -1139,7 +1182,7 @@
     return histMore().then(() => { HD.at = Date.now(); });
   }
   async function histAll() { for (let i = 0; i < 15 && !HD.end; i++) await histMore(); }
-  const H = { k: null, span: store.get("mx.hspan", 30), sel: -1, pts: [] };
+  const H = { day: "", request: 0, logs: [], scroll: 0, k: null, span: store.get("mx.hspan", 30), sel: -1, pts: [] };
   const SPANS = [[7, "Week"], [30, "Month"], [90, "3 months"], [0, "All"]];
   const dayName = (d, wd = true) => {
     const t = new Date(d + "T12:00:00");
@@ -1241,10 +1284,97 @@
     s += lab(0) + (pts.length > 2 ? lab(Math.floor((pts.length - 1) / 2)) : "") + (pts.length > 1 ? lab(pts.length - 1) : "");
     return `<svg class="mx-hc${H.sel >= 0 ? " picked" : ""}${m.line ? " line" : ""}" viewBox="-4 -6 ${w + 8} ${h + 24}" data-n="${pts.length}" aria-hidden="true">${s}</svg>`;
   }
+  function dayDetail(m, days) {
+    const ix = days.findIndex(d => d.day === H.day);
+    const r = HD.rows.find(r => r.day === H.day) || {}, x = r.extra || {}, ph = phoneOf(r);
+    const v = ix < 0 ? null : days[ix].v, rows = [], notes = [];
+    const val = (n, unit) => numOf(n) == null ? "" : n + " " + unit;
+    const item = (name, value, sub = "") => {
+      if (!value && !sub) return;
+      rows.push(`<li><div>${esc(name)}${sub ? `<small>${esc(sub)}</small>` : ""}</div><b>${esc(value)}</b></li>`);
+    };
+    const join = a => a.filter(Boolean).join(" · ");
+    const isFood = H.k === "kcal" || H.k === "protein", local = LOC() || {};
+    if (isFood) {
+      for (const food of x.meals || []) {
+        const primary = H.k === "kcal" ? val(food.kcal, "kcal") : val(food.protein, "g");
+        item(food.text || food.meal || "Meal", primary || "Unknown", join([food.at,
+          H.k === "kcal" ? val(food.protein, "g protein") : val(food.kcal, "kcal"),
+          val(food.carbs, "g carbs"), val(food.fat, "g fat"), food.est && "Estimate"]));
+      }
+      if (x.kcal_partial || (x.meals || []).some(f => numOf(f[H.k]) == null))
+        notes.push("Some items have missing values. The total covers known amounts only.");
+      if (x.estimated) notes.push("Some values are estimates.");
+    } else if (H.k === "sleep") {
+      const s = x.sleep || {}, a = ph.sleep || {};
+      const q = (local.day === H.day && local.sleep_q) || s.quality;
+      if (q) item("Quality", (QF[q - 1] || "Logged") + " · " + q + "/5");
+      item("Bedtime", s.bed || a.bed);
+      item("Wake time", s.wake || a.wake);
+      for (const [key, name] of [["inbed_h","In bed"],["asleep_h","Asleep"],["deep_h","Deep"],["core_h","Core"],["rem_h","REM"],["awake_h","Awake"]])
+        if (numOf(a[key]) != null) item(name, spanH(a[key]), "Apple Health");
+      if (s.source === "iphone" && !a.asleep_h && a.inbed_h) notes.push("Only time in bed was available for this night.");
+    } else if (H.k === "heart") {
+      item("Heart rate variability", val(ph.hrv_ms, "ms"));
+      item("Resting heart rate", val(ph.resting_hr, "bpm"), ph.resting_hr ? "Apple Health" : "");
+    } else if (H.k === "water" || H.k === "weight") {
+      if (H.k === "weight") item("Apple Health", val(ph.weight_kg, "kg"));
+      if (H.k === "water" && local.day === H.day && local.water_ml)
+        item("On this iPhone", val(local.water_ml, "ml"), "Included in the daily total");
+      if (H.logs === null) notes.push("Loading entries…");
+      else if (H.logs === false) notes.push("Couldn’t reach the journal. Reopen this day to try again.");
+      else for (const e of H.logs) item(e.text || e.label, e.meta, e.time);
+      if (H.k === "water" && local.day === H.day && local.water_ml > (Number(r.water_l) || 0) * 1000)
+        notes.push("Some water logged on this iPhone has no entry in the journal yet.");
+    } else {
+      for (const [k, name, key, unit] of [["steps","Steps","steps","steps"],["walked","Distance","distance_km","km"],
+          ["active","Active energy","active_kcal","kcal"],["exercise","Exercise","exercise_min","min"],["flights","Flights climbed","flights","flights"]])
+        if (k !== H.k) item(name, val(ph[key] ?? r[key], unit));
+      for (const w of ph.workouts || []) item(w.kind || "Workout", val(w.minutes,"min"),
+        join([w.at, "Apple Health", val(w.km,"km"), val(w.kcal,"kcal")]));
+      for (const w of x.workouts || []) item(w.text || "Workout", val(w.minutes,"min"), join([w.at,"Journal"]));
+      if ((x.workouts || []).length && (ph.workouts || []).length) notes.push("The same workout may appear in both sources.");
+    }
+    if (!rows.length && !notes.length) notes.push("Only a daily reading was saved for this date.");
+    const previous = ix > 0 && days[ix - 1], goal = m.goal && m.goal();
+    const diff = previous && v != null ? Number((v - previous.v).toFixed(m.dec || 0)) : null;
+    const change = diff == null ? "" : (diff > 0 ? "+" : "") + nice(m, diff) + " " + m.unit + " since " + dayName(previous.day, false);
+    const nav = (d, label, arrow) => `<button type="button" aria-label="${label} logged day" ${d ? `data-mxday="${esc(d.day)}"` : "disabled"}>${arrow}</button>`;
+    const controls = m.log && H.day === today()
+      ? histChart(m, H.pts, goal) + logBox(H.k) : "";
+    return `<div class="mx-hnav">${nav(days[ix-1],"Previous","‹")}<strong>${esc(dayName(H.day))}</strong>${nav(days[ix+1],"Next","›")}</div>`
+      + `<div class="mx-hread"><small>${esc(m.name)}</small><b>${nice(m,v)} <small>${esc(m.unit)}</small></b><span>${esc(join([goal && "Goal " + nice(m,goal) + " " + m.unit, change]))}</span></div>`
+      + controls
+      + `<h4>${isFood ? "Meals" : H.k === "sleep" ? "Through the night" : "Recorded details"}</h4><ul class="mx-hparts">${rows.join("")}</ul>`
+      + notes.map(n => `<p class="mx-hwp">${esc(n)}</p>`).join("");
+  }
+  function showDay(day) {
+    const sheet = $(".mx-hist .mx-hows");
+    if (!sheet || !histSeries(HM[H.k]).days.some(d => d.day === day && d.v != null)) return;
+    if (!H.day) H.scroll = sheet.scrollTop;
+    H.day = day;
+    const req = ++H.request, k = H.k;
+    const entries = j => ((j?.days || []).find(d => d.day === day)?.entries || []).filter(e => e.kind === k);
+    H.logs = entries(D.journal);
+    if ((k === "water" || k === "weight") && (!H.logs.length || day === today())) {
+      const next = new Date(day + "T12:00:00");
+      next.setDate(next.getDate() + 1);
+      if (!H.logs.length) H.logs = null;
+      get("/api/journal?n=1&before=" + ymd(next)).then(entries, () => H.logs || false).then(logs => {
+        if (req !== H.request || !sheet.isConnected || day !== H.day) return;
+        H.logs = logs;
+        histPaint();
+      });
+    }
+    histPaint();
+    sheet.scrollTop = 0;
+    $(".mx-hist [data-mxback]").focus({ preventScroll: true });
+  }
   function histBody() {
     const m = HM[H.k], goal = m.goal ? m.goal() : null, ser = histSeries(m);
     H.pts = ser.pts;
     const got = ser.days.filter(d => d.v != null), vals = got.map(d => d.v);
+    if (H.day) return dayDetail(m, got);
     const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
     const best = vals.length ? (m.low ? Math.min(...vals) : Math.max(...vals)) : null;
     const hit = goal && !m.line ? vals.filter(v => v >= goal).length : null;
@@ -1255,42 +1385,65 @@
     const when = ser.days.length ? `${dayName(ser.days[0].day, false)} – ${dayName(ser.days[ser.days.length - 1].day, false)}` : "";
     const stat = (k, v) => `<div><small>${esc(k)}</small><b>${v}</b></div>`;
     const change = m.line && got.length > 1 ? got[got.length - 1].v - got[0].v : null;
-    const list = got.slice().reverse().slice(0, 400).map(d => {
+    const selected = p && ser.unit === "day" ? p : got[got.length - 1];
+    const list = got.slice().reverse().map(d => {
       const on = goal && !m.line && (m.low ? d.v <= goal : d.v >= goal);
-      return `<div class="mx-hr${on ? " on" : ""}"><span>${esc(dayName(d.day))}</span><b>${nice(m, d.v)}<small> ${esc(m.unit)}</small></b>`
-        + (goal && !m.line ? `<i><em style="width:${Math.min(100, Math.round(d.v / goal * 100))}%"></em></i>` : "") + "</div>";
+      return `<button type="button" data-mxday="${esc(d.day)}" class="mx-hr${on ? " on" : ""}"><span>${esc(dayName(d.day))}</span><b>${nice(m, d.v)}<small> ${esc(m.unit)}</small></b>`
+        + (goal && !m.line ? `<i><em style="width:${Math.min(100, Math.round(d.v / goal * 100))}%"></em></i>` : "") + "</button>";
     }).join("");
     return `<div class="mx-hread"><small>${esc(head)}</small><b>${nice(m, big)}<small> ${esc(m.unit)}</small></b><span>${esc(when)}${ser.unit === "day" ? "" : ` · a ${ser.unit} a bar`}</span></div>`
-      + histChart(m, H.pts, goal) + logBox(H.k)
+      + histChart(m, H.pts, goal)
+      + (selected ? `<button type="button" class="mx-hdetails" data-mxday="${esc(selected.day)}">Details for ${esc(dayName(selected.day))} <span aria-hidden="true">›</span></button>` : "")
+      + logBox(H.k)
       + `<div class="mx-hst">${stat("Average", nice(m, avg) + " " + esc(m.unit))}${stat(m.low ? "Lowest" : m.line ? "Highest" : "Best", nice(m, best) + " " + esc(m.unit))}`
       + stat("Logged", `${got.length} of ${ser.days.length} days`)
       + (hit != null ? stat("On target", plural(hit, "day")) : change != null ? stat("Change", (change > 0 ? "+" : "") + nice(m, change) + " " + esc(m.unit)) : stat("Goal", goal ? nice(m, goal) + " " + esc(m.unit) : "–"))
       + "</div>"
       + (goal ? `<p class="mx-hwp">The dashed line is your ${m.line ? "goal" : "target"}, ${nice(m, goal)} ${esc(m.unit)}.${hit != null ? " Green: target met." : ""}</p>` : "")
-      + `<h4>Every day</h4>` + (list ? `<div class="mx-hl">${list}</div>${got.length > 400 ? `<p class="mx-hwp">And ${got.length - 400} days before.</p>` : ""}` : `<p class="mx-hwp">No ${esc(m.name.toLowerCase())} logged in this time.</p>`)
+      + `<h4>Every day</h4>` + (list ? `<div class="mx-hl">${list}</div>` : `<p class="mx-hwp">No ${esc(m.name.toLowerCase())} logged in this time.</p>`)
       + (m.tools ? `<div class="mx-hgo">${m.tools.map(([o, t]) => `<button type="button" data-mxhgo="${o}">${esc(t)}</button>`).join("")}</div>` : "");
   }
   function histPaint() {
     const box = $(".mx-hist .mx-hb");
     if (!box) return;
+    $(".mx-hist .mx-hseg").hidden = !!H.day;
+    $(".mx-hist [data-mxback]").hidden = !H.day;
     box.innerHTML = histBody();
     $$(".mx-hist .mx-hseg button").forEach(b => b.classList.toggle("on", Number(b.dataset.mxhs) === H.span));
   }
-  function histOpen(k) {
+  function histOpen(k, overview = false) {
     if (!HM[k]) return;
-    H.k = k; H.sel = -1; HL.halves = null; HL.q = null;
-    closeHow();
+    H.k = k; H.sel = -1; H.day = ""; H.request++; H.logs = []; HL.halves = null; HL.q = null;
+    closeHow(true);
     if (HM[k].log) post({ log: { ask: true } });
     const h = `<div class="mx-how mx-hist" role="dialog" aria-modal="true" aria-label="${esc(HM[k].name)} over time"><div class="mx-howb" data-mxclose></div><section class="mx-hows">`
-      + `<div class="mx-howh"><h3>${esc(HM[k].name)}</h3><button type="button" class="mx-howx" data-mxclose aria-label="Close">${IC.plus}</button></div>`
+      + `<div class="mx-howh"><button type="button" data-mxback hidden>‹ History</button><h3>${esc(HM[k].name)}</h3><button type="button" class="mx-howx" data-mxclose aria-label="Close">${IC.plus}</button></div>`
       + `<div class="mx-hseg" role="tablist">${SPANS.map(([n, t]) => `<button type="button" role="tab" data-mxhs="${n}"${n === H.span ? ' class="on"' : ""}>${t}</button>`).join("")}</div>`
       + `<div class="mx-hb"><div class="mx-hnone">Loading…</div></div></section></div>`;
     document.body.insertAdjacentHTML("beforeend", h);
     const el = document.body.lastElementChild;
     requestAnimationFrame(() => el.classList.add("on"));
-    histFirst().then(() => (H.span ? null : histAll())).then(histPaint);
+    histFirst().then(() => {
+      if (!el.isConnected || el.inert) return;
+      const latest = histSeries(HM[k]).days.filter(d => d.v != null).at(-1);
+      if (!overview && latest && (!HM[k].log || latest.day === today())) showDay(latest.day);
+      else histPaint();
+      if (!H.span) histAll().then(() => { if (el.isConnected && !el.inert) histPaint(); });
+    });
   }
   document.addEventListener("click", e => {
+    const btn = e.target.closest && e.target.closest(".mx-hist [data-mxday],.mx-hist [data-mxback]");
+    if (btn) {
+      e.preventDefault();
+      if (btn.dataset.mxday) return showDay(btn.dataset.mxday);
+      const day = H.day;
+      H.day = ""; H.request++; H.logs = [];
+      histPaint();
+      $(".mx-hist .mx-hows").scrollTop = H.scroll;
+      const target = $$(".mx-hist [data-mxday]").find(b => b.dataset.mxday === day);
+      if (target) target.focus({ preventScroll: true });
+      return;
+    }
     const s = e.target.closest && e.target.closest(".mx-hist [data-mxhs]");
     if (s) {
       e.preventDefault();
@@ -1320,6 +1473,11 @@
     const t = e.touches ? e.touches[0] : e, r = svg.getBoundingClientRect();
     const i = clamp(Math.floor(((t.clientX - r.left) / r.width) * H.pts.length), 0, H.pts.length - 1);
     const pick = H.pts[i].v == null ? -1 : i;
+    if (H.day) {
+      if (e.type !== "click") return;
+      if (pick >= 0 && H.pts[pick].n === 1 && H.pts[pick].day !== H.day) showDay(H.pts[pick].day);
+      return;
+    }
     if (pick === H.sel) return;
     H.sel = pick;
     if (pick >= 0) post({ vibrate: 4 });
@@ -1330,7 +1488,7 @@
   document.addEventListener("click", e => {
     if (!e.target.closest || !e.target.closest(".mx-hist .mx-hb")) return;
     if (e.target.closest(".mx-hc")) return histPick(e);
-    if (H.sel >= 0 && !e.target.closest("button")) { H.sel = -1; histPaint(); }
+    if (!H.day && H.sel >= 0 && !e.target.closest("button")) { H.sel = -1; histPaint(); }
   });
   let restAt = 0;
   setInterval(() => {
@@ -1377,7 +1535,7 @@
     e.preventDefault();
     e.stopImmediatePropagation();
     post({ vibrate: 8 });
-    histOpen(k);
+    histOpen(k, !!e.target.closest("[data-mxhist]"));
   }, true);
   document.addEventListener("click", e => {
     const g = inApp() && e.target.closest && e.target.closest("[data-mxgym]");
@@ -1440,6 +1598,6 @@
     });
   })();
 
-  window.MooMX = { load, paint, game: () => D.game };
+  window.MooMX = { load, paint, journalRead, game: () => D.game };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch); else watch();
 })();

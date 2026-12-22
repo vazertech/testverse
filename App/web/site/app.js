@@ -1409,9 +1409,15 @@ function prettyDate(d, yearly) {
   if (/^\d{4}-\d{2}$/.test(d)) return new Date(d + "-01T00:00").toLocaleDateString(undefined, { month: "short", year: "numeric" });
   const x = new Date(d + "T00:00"); return isNaN(x) ? d : x.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) + (yearly ? " · yearly" : "");
 }
+function memoryOrigin() {
+  const origin = document.querySelector("#sheetBody > .memory-hub [role=tabpanel]:not([hidden])");
+  return () => !origin || (origin.isConnected && !origin.hidden && !$("#sheet").hidden);
+}
 async function openRemembers(tab = "inbox", arg = null) {
+  const current = memoryOrigin();
   let ov = {};
   try { ov = await api("/api/mem"); } catch (e) { toast("Her memory isn't reachable: " + e.message); return; }
+  if (!current()) return;
   paintInbox(ov);
   if (tab === "inbox" && !ov.inbox) tab = "cards";
   const tabs = MEMTABS.map(([k, l]) => `<button data-tab="${k}" aria-pressed="${k === tab}">${l}${k === "inbox" && ov.inbox ? ` <b>${ov.inbox}</b>` : ""}</button>`).join("");
@@ -1608,9 +1614,13 @@ function sheet(html, onOpen) {
   if (onOpen) onOpen($("#sheetBody"));
   const f = $("#sheet input, #sheet textarea"); if (f && fine()) f.focus({ preventScroll: true });
 }
-function closeSheet() { $("#sheet").hidden = true; $("#sheetBack").hidden = true; if (S.poll) { clearInterval(S.poll); S.poll = null; } }
+function closeSheet(event) {
+  const hub = $("#sheetBody > .memory-hub");
+  if (hub && event && hub.canDismiss && !hub.canDismiss()) return;
+  if (hub) hub.remove();
+  $("#sheet").hidden = true; $("#sheetBack").hidden = true; if (S.poll) { clearInterval(S.poll); S.poll = null; } }
 $("#sheetBack").onclick = closeSheet;
-document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("#sheet").hidden) closeSheet(); else closeSide(); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("#sheet").hidden) closeSheet(e); else closeSide(); } });
 
 function askDelete(m) {
   sheet(`<h3>Delete this chat?</h3>
@@ -1815,8 +1825,10 @@ async function learnWord() {
   }, 3000);
 }
 async function openLearned(open = null) {
+  const current = memoryOrigin();
   let d = { topics: [] };
   try { d = await api("/api/knowledge"); } catch (e) { /* show empty */ }
+  if (!current()) return;
   paintLearnedCount(d.topics);
   const day = t => { const x = new Date(t.replace(" ", "T")); return isNaN(x) ? t.slice(0, 10) : x.toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
   const body = d.topics.length ? d.topics.map(t => `
@@ -1849,8 +1861,11 @@ function paintLearnedCount(topics) {
   $("#learnedLabel").textContent = n ? String(n) : "";
 }
 async function openProfile() {
-  let mem = { text: "" };
-  try { mem = await api("/api/memory"); } catch (e) { /* show empty */ }
+  const current = memoryOrigin();
+  let mem;
+  try { mem = await api("/api/memory"); }
+  catch (e) { if (current()) toast("Connect to your PC to edit your shared background."); return; }
+  if (!current() || typeof mem?.text !== "string") return;
   const theme = store("moo-theme") || "system";
   sheet(`<h3>What she knows</h3>
     <p class="sub">Your shared world (memory.md). It comes along to every chat, and edits apply from the next message.</p>

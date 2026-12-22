@@ -306,26 +306,16 @@ html.v2.ios-app .v2-today .v2-row2 { margin-top: 12px; }
 
 html.ios-app.ios-sv-open, html.ios-app.ios-sv-open body { overflow: hidden; }
 html.ios-app .ios-sv { position: fixed; inset: 0; z-index: 9000; background: #000; opacity: 0; transition: opacity .2s ease;
-  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
-  --sv1: color-mix(in srgb, var(--ios-accent, #25D366) 88%, #000); --sv2: color-mix(in srgb, var(--ios-accent, #25D366) 52%, #000); }
+  touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  --story-accent:#8ee5ca; --paper:#fafaf8; --type:#162230; --spot:#09695d; --tint:#bde9ff; }
 html.ios-app .ios-sv[hidden] { display: none; }
 html.ios-app .ios-sv.on { opacity: 1; }
-html.ios-app .ios-sv[data-k=daily] { --sv1: #F97316; --sv2: #DB2777; }
-html.ios-app .ios-sv[data-k=learn] { --sv1: #8E5CF7; --sv2: #3B3FD8; }
-html.ios-app .ios-sv[data-k=today] { --sv1: #0EA5E9; --sv2: #1D4ED8; }
-html.ios-app .ios-sv[data-k=reminders] { --sv1: #FF375F; --sv2: #B4235A; }
 html.ios-app .ios-sv .sv-stage { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; color: #fff;
   padding: calc(env(safe-area-inset-top, 0px) + 8px) 0 calc(env(safe-area-inset-bottom, 0px) + 14px);
-  background: linear-gradient(160deg, var(--sv1), var(--sv2)); transform: scale(.97); transition: transform .26s cubic-bezier(.2,.8,.2,1); }
+  background: #121416; transform: scale(.97); transition: transform .26s cubic-bezier(.2,.8,.2,1); }
 html.ios-app .ios-sv.on .sv-stage { transform: none; }
-html.ios-app .ios-sv .sv-stage::before { content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(circle at 88% 8%, rgba(255,255,255,.18), transparent 38%), radial-gradient(circle at 6% 92%, rgba(255,255,255,.12), transparent 36%),
-    linear-gradient(180deg, rgba(0,0,0,.18), transparent 22%, transparent 60%, rgba(0,0,0,.28)); }
 html.ios-app .ios-sv .sv-stage > * { position: relative; }
-html.ios-app .ios-sv .sv-stage.next { animation: svNext .34s cubic-bezier(.2,.8,.2,1); }
-html.ios-app .ios-sv .sv-stage.prev { animation: svPrev .34s cubic-bezier(.2,.8,.2,1); }
-@keyframes svNext { from { transform: translateX(38%) scale(.94); opacity: .3; } to { transform: none; opacity: 1; } }
-@keyframes svPrev { from { transform: translateX(-38%) scale(.94); opacity: .3; } to { transform: none; opacity: 1; } }
+html.ios-app .ios-sv .sv-stage > :is(.sv-head,.sv-bars,.sv-player,.sv-foot) { width:min(100%,560px); margin-inline:auto; box-sizing:border-box; }
 html.ios-app .ios-sv .sv-bars { display: flex; gap: 4px; padding: 0 10px; }
 html.ios-app .ios-sv .sv-bars > i { flex: 1; height: 2.5px; border-radius: 2px; overflow: hidden; background: rgba(255,255,255,.35); }
 html.ios-app .ios-sv .sv-bars > i > b { display: block; width: 0; height: 100%; border-radius: inherit; background: #fff; }
@@ -339,20 +329,36 @@ html.ios-app .ios-sv .sv-who b { font: 600 16px/1.2 var(--sans); overflow: hidde
 html.ios-app .ios-sv .sv-who small { font: 400 13px/1.25 var(--sans); opacity: .82; }
 html.ios-app .ios-sv .sv-x { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: #fff; }
 html.ios-app .ios-sv .sv-x svg { width: 24px; height: 24px; }
-html.ios-app .ios-sv .sv-card { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; padding: 20px 28px; overflow: hidden; }
-html.ios-app .ios-sv .sv-card.in { animation: svIn .34s ease both; }
-@keyframes svIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+html.ios-app .ios-sv .sv-deck { flex:1; display:grid; place-items:center; grid-template: minmax(0,1fr) / minmax(0,1fr);
+  margin:clamp(12px,3vh,30px) 0; min-height:0; padding:0 clamp(14px,5vw,28px); }
+html.ios-app .ios-sv .sv-card {
+  position:relative; min-height:0; width:min(100%,502px); height:min(100%,590px); display:flex; flex-direction:column;
+  justify-content:safe center; padding:24px; border-radius:27px; overflow:auto; overscroll-behavior:contain; touch-action:pan-y;
+  color:var(--type); background:var(--paper); box-sizing:border-box; text-align:left; scrollbar-width:none;
+}
+html.ios-app .ios-sv .sv-card > * { flex-shrink:0; }
+html.ios-app .ios-sv .sv-card.in { animation:svIn .32s cubic-bezier(.2,.8,.2,1) both; }
+html.ios-app .ios-sv .sv-card[data-direction=prev] { --entry:-22%; }
+html.ios-app .ios-sv .sv-card[data-direction=""] { --entry:0%; }
+@keyframes svIn { from { opacity:.25; transform:translateX(var(--entry,22%)) scale(.95); } to { opacity:1; transform:none; } }
 html.ios-app .ios-sv .sv-k { margin-bottom: 14px; font: 600 12.5px/1.3 var(--sans); letter-spacing: 1.2px; text-transform: uppercase; opacity: .82; }
 html.ios-app .ios-sv .sv-k:empty { display: none; }
-html.ios-app .ios-sv .sv-t { white-space: pre-line; overflow-wrap: anywhere; font-family: var(--sans); text-shadow: 0 1px 12px rgba(0,0,0,.12); }
+html.ios-app .ios-sv .sv-t { white-space: pre-line; overflow-wrap: anywhere; font-family: var(--sans); letter-spacing:-.02em; }
 html.ios-app .ios-sv .sv-t[data-len=s] { font-size: 34px; line-height: 1.2; font-weight: 600; text-align: center; }
 html.ios-app .ios-sv .sv-t[data-len=m] { font-size: 26px; line-height: 1.3; font-weight: 600; text-align: center; }
 html.ios-app .ios-sv .sv-t[data-len=l] { font-size: 20px; line-height: 1.42; font-weight: 600; }
 html.ios-app .ios-sv .sv-t[data-len=xl] { font-size: 17px; line-height: 1.48; font-weight: 550; }
-html.ios-app .ios-sv .sv-card:has(.sv-t[data-len=s]) .sv-k, html.ios-app .ios-sv .sv-card:has(.sv-t[data-len=m]) .sv-k { text-align: center; }
-html.ios-app .ios-sv .sv-card.wait::after { content: ""; align-self: center; width: 28px; height: 28px; border-radius: 50%;
-  border: 3px solid rgba(255,255,255,.35); border-top-color: #fff; animation: svSpin .8s linear infinite; }
-@keyframes svSpin { to { transform: rotate(360deg); } }
+html.ios-app .ios-sv:not(.sv-cover,[data-k=pulse-team]) .sv-card:has(.sv-t:is([data-len=s],[data-len=m])) .sv-k { text-align:center; }
+html.ios-app .ios-sv .sv-pixels { display:none; }
+html.ios-app .ios-sv .sv-card.wait { justify-content:center; align-items:center; }
+html.ios-app .ios-sv :is(.wait,.sv-art) .sv-pixels { display:flex; gap:5px; }
+html.ios-app .ios-sv .sv-art .sv-pixels { position:absolute; inset:0; align-items:center; justify-content:center; background:#eff3f6; }
+html.ios-app .ios-sv .sv-pixels i { width:9px; height:9px; background:var(--spot); animation:svPixels 1s steps(3) infinite; }
+html.ios-app .ios-sv .sv-pixels i:nth-child(2) { animation-delay:.1s; }
+html.ios-app .ios-sv .sv-pixels i:nth-child(3) { animation-delay:.2s; }
+html.ios-app .ios-sv .sv-pixels i:nth-child(4) { animation-delay:.3s; }
+html.ios-app .ios-sv .sv-pixels i:nth-child(5) { animation-delay:.4s; }
+@keyframes svPixels { 0%,60%,100% { transform:none; opacity:.38; } 30% { transform:translateY(-12px); opacity:1; } }
 html.ios-app .ios-sv .sv-foot { display: flex; justify-content: center; padding: 4px 16px 0; }
 html.ios-app .ios-sv .sv-go { display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 6px; height: 44px; padding: 0 20px;
   border: 0; border-radius: 999px; background: rgba(255,255,255,.2); color: #fff; font: 600 15px/1 var(--sans);
@@ -361,7 +367,7 @@ html.ios-app .ios-sv .sv-go[hidden] { display: none; }
 html.ios-app .ios-sv .sv-go svg { width: 18px; height: 18px; }
 html.ios-app .ios-sv.held .sv-bars, html.ios-app .ios-sv.held .sv-head, html.ios-app .ios-sv.held .sv-foot { opacity: 0; transition: opacity .2s ease .3s; }
 @media (prefers-reduced-motion: reduce) {
-  html.ios-app .ios-sv .sv-stage.next, html.ios-app .ios-sv .sv-stage.prev, html.ios-app .ios-sv .sv-card.in { animation: none; }
+  html.ios-app .ios-sv .sv-pixels i, html.ios-app .ios-sv .sv-card.in { animation: none; }
 }
 html.v2.ios-app .v2-say { height: 48px; padding: 4px 4px 4px 16px; background: var(--fill); }
 
@@ -693,3 +699,211 @@ html.v2.ios-app .ios-wall > i { position: absolute; left: -720px; top: -720px; r
 .ios-app .sv-chart i { width:72%; background:currentColor; border-radius:9px; }
 .ios-app .sv-chart i.negative { opacity:.5; }
 .ios-app .ios-sv .sv-card:has(.sv-extra) { overflow:auto; justify-content:safe center; }
+
+html.ios-app .team-pulse { background:#d7f6ee; color:#086d62; }
+html.ios-app .team-pulse svg { width:56%; height:56%; }
+html.ios-app .ios-sv[data-k=pulse-team] { --paper:#f2f8f5; }
+html.ios-app .ios-sv .sv-foot { align-items:center; gap:clamp(6px,3vw,16px); }
+html.ios-app .ios-sv .team-nav {
+  display:grid; place-items:center; background:#ffffff1a; border:1px solid #ffffff40;
+  border-radius:50%; width:46px; height:46px; font:400 32px/1 var(--sans); color:white;
+}
+html.ios-app .ios-sv[data-k=pulse-team] .sv-card { display:block; overflow:auto; overscroll-behavior:contain; padding:22px 20px 10px; touch-action:pan-y; }
+html.ios-app .ios-sv[data-k=pulse-team] .sv-t[data-len] { font:650 clamp(22px,6.4vw,30px)/1.19 var(--sans); letter-spacing:-.025em; text-align:left; }
+html.ios-app .ios-sv[data-k=pulse-team] .sv-credit { display:block; margin-top:9px; font:500 13px/1.35 var(--sans); }
+html.ios-app .ios-sv[data-k=pulse-team] audio { display:block; margin-top:14px; max-width:100%; }
+html.ios-app .ios-sv .team-list { margin-top:18px; text-align:left; font:450 15px/1.4 var(--sans); overflow-wrap:anywhere; }
+html.ios-app .ios-sv .team-line { background:#fff; border:1px solid #dae5e0; border-radius:15px; margin:9px 0; }
+html.ios-app .ios-sv .team-head { display:block; list-style:none; padding:12px 15px; position:relative; }
+html.ios-app .ios-sv .team-head::-webkit-details-marker { display:none; }
+html.ios-app .ios-sv details .team-head { padding-right:37px; cursor:pointer; }
+html.ios-app .ios-sv summary.team-head::after { content:"+"; position:absolute; top:10px; right:15px; font-size:20px; }
+html.ios-app .ios-sv details[open] summary.team-head::after { content:"−"; }
+html.ios-app .ios-sv .team-head b { font-size:16px; font-weight:650; }
+html.ios-app .ios-sv .team-head span { display:block; color:#25655d; margin-top:3px; }
+html.ios-app .ios-sv .team-head.team-count { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:9px; align-items:center; }
+html.ios-app .ios-sv .team-count b { font-size:15px; }
+html.ios-app .ios-sv .team-count span { margin:0; font-size:13px; font-variant-numeric:tabular-nums; }
+html.ios-app .ios-sv .team-count .team-scale { grid-column:1/-1; height:4px; border-radius:8px; overflow:hidden; background:#e5ede9; }
+html.ios-app .ios-sv .team-scale::before { display:block; height:100%; width:var(--amount); background:#078673; border-radius:inherit; content:""; }
+html.ios-app .ios-sv .team-items { padding:0 15px; list-style:none; margin:0; }
+html.ios-app .ios-sv .team-items li { border-top:1px solid #dae5e0; padding:12px 0; }
+html.ios-app .ios-sv .team-note { color:#874600; font-size:14px; display:block; margin:10px 0; }
+html.ios-app .ios-sv[data-k=pulse-team] .sv-card .sv-k { text-align:left; }
+html.ios-app .ios-sv .team-line[hidden] { display:none !important; }
+html.ios-app .ios-sv .team-search {
+  width:100%; min-width:0; padding:12px 15px; border-radius:14px; background:#fff;
+  color:var(--type); color-scheme:light; border:1px solid #b9c9c3; font:450 16px/1.3 var(--sans);
+  user-select:text; -webkit-user-select:text; box-sizing:border-box;
+}
+html.ios-app .ios-sv .team-search::placeholder { color:#51655c; }
+html.ios-app .ios-sv .team-found:not(:empty) { padding:8px 4px 0; font-size:14px; }
+
+html.ios-app .ios-sv .sv-player[hidden],
+html.ios-app .ios-sv .sv-mute[hidden],
+html.ios-app .ios-sv .sv-subs[hidden],
+html.ios-app .ios-sv .sv-player audio { display:none !important; }
+html.ios-app .ios-sv .sv-mute,
+html.ios-app .ios-sv .sv-play {
+  -webkit-appearance:none; display:flex; align-items:center; justify-content:center;
+  min-height:44px; flex:none; padding:0; border:0; color:#fff; background:none;
+  font:600 13px/1.1 var(--sans); position:relative; isolation:isolate; cursor:pointer;
+  border-radius:28px; touch-action:manipulation;
+}
+html.ios-app .ios-sv .sv-head { padding:9px 12px 0 20px; gap:4px; }
+html.ios-app .ios-sv .sv-channel { display:flex; align-items:center; min-width:0; gap:10px; margin-right:auto; }
+html.ios-app .ios-sv .sv-mute { width:44px; height:44px; }
+html.ios-app .ios-sv .sv-mute svg { height:21px; width:21px; }
+html.ios-app .ios-sv .sv-x svg { width:21px; height:21px; }
+html.ios-app .ios-sv .sv-mute:active, html.ios-app .ios-sv .sv-x:active { opacity:.6; }
+html.ios-app .ios-sv .sv-copy { display:contents; }
+html.ios-app .ios-sv .sv-copy > * { flex-shrink:0; }
+html.ios-app .ios-sv.sv-cover { --paper:#fff; --story-accent:#a3dfff; --spot:#155c88; --type:#111820; }
+html.ios-app .ios-sv.sv-cover[data-k=learn] { --tint:#ddd3ff; --spot:#6042b4; }
+html.ios-app .ios-sv.sv-cover .sv-card .sv-k, html.ios-app .ios-sv[data-k=pulse-team] .sv-card .sv-k {
+  text-align:left; color:var(--spot); overflow-wrap:anywhere; opacity:1; font:600 12px/1.3 var(--sans); letter-spacing:1.3px; margin:0 0 10px;
+}
+html.ios-app .ios-sv.sv-cover .sv-card .sv-t { font:650 clamp(27px,8.1vw,40px)/1.1 var(--sans);
+  letter-spacing:-.037em; text-align:left; text-wrap:balance; }
+html.ios-app .ios-sv.sv-cover .sv-card .sv-t[data-size=medium] { font-size:clamp(24px,7vw,34px); }
+html.ios-app .ios-sv.sv-cover .sv-card .sv-t[data-size=long] { font-size:clamp(20px,6.1vw,30px); }
+html.ios-app .ios-sv.sv-cover .sv-credit { display:block; margin:12px 0 0; font:500 14px/1.35 var(--sans); color:#56616b; opacity:1; overflow-wrap:anywhere; }
+html.ios-app .ios-sv .sv-credit:empty, html.ios-app .ios-sv.sv-news .sv-k { display:none; }
+html.ios-app .ios-sv .sv-summary { margin:16px 0 0; font:400 17px/1.45 var(--sans); white-space:pre-line; overflow-wrap:anywhere; }
+html.ios-app .ios-sv.sv-voiced:not(.sv-expanded) .sv-summary { display:none; }
+html.ios-app .ios-sv .sv-art { position:relative; overflow:hidden; flex:1 1 0; min-height:76px; }
+html.ios-app .ios-sv .sv-art > svg { position:absolute; inset:5%; width:90%; height:90%; }
+html.ios-app .ios-sv .sv-hero { position:absolute; inset:0; overflow:hidden; visibility:hidden; }
+html.ios-app .ios-sv .sv-hero.loaded { visibility:visible; cursor:zoom-in; }
+html.ios-app .ios-sv.sv-expanded .sv-hero.loaded { cursor:zoom-out; }
+html.ios-app .ios-sv .sv-hero .sv-photo { display:block; height:100%; width:100%; max-height:none; object-fit:cover;
+  margin:0; border-radius:0; object-position:50% 38%; transform-origin:50% 40%; }
+html.ios-app .ios-sv.sv-news .sv-art > svg { display:none; }
+
+html.ios-app .ios-sv.sv-news:not(.sv-expanded) .sv-card { padding:14px; border-radius:25px; justify-content:flex-start; }
+html.ios-app .ios-sv.sv-news:not(.sv-expanded) .sv-card:has(.sv-hero.loaded) { cursor:zoom-in; }
+html.ios-app .ios-sv.sv-news:not(.sv-expanded) .sv-art { order:1; border-radius:16px; margin-top:18px; }
+html.ios-app .ios-sv.sv-news:not(.sv-expanded) .sv-t { margin:0 4px; }
+html.ios-app .ios-sv.sv-news:has(.sv-expand[hidden]) .sv-credit { visibility:hidden; }
+html.ios-app .ios-sv.sv-news:not(.sv-expanded) .sv-credit { order:2; font-size:12px; margin:9px 4px 0; }
+html.ios-app .ios-sv.sv-news:not(.sv-expanded,.sv-voiced) .sv-summary {
+  margin:10px 4px 0; font-size:15px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+html.ios-app .ios-sv .sv-byline { display:flex; align-items:center; gap:10px; margin:0 0 15px 3px; min-width:0; }
+html.ios-app .ios-sv .sv-mark { display:grid; place-items:center; border-radius:50%; width:36px; height:36px; flex:none;
+  background:#18273a; color:#fff; font:600 21px/1 Georgia,serif; }
+html.ios-app .ios-sv .sv-publisher { display:grid; gap:2px; min-width:0; flex:1; }
+html.ios-app .ios-sv .sv-publisher b { font:600 15px/1.2 var(--sans); }
+html.ios-app .ios-sv .sv-publisher small { color:#56616b; font:450 13px/1.25 var(--sans); }
+html.ios-app .ios-sv .sv-publisher > * { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+html.ios-app .ios-sv .sv-expand { display:grid; place-items:center; position:relative; background:none; border:0; padding:0;
+  color:var(--type); width:44px; height:44px; flex:none; border-radius:50%; cursor:pointer; }
+html.ios-app .ios-sv .sv-expand[hidden] { display:none; }
+html.ios-app .ios-sv .sv-expand::before { position:absolute; inset:4px; border-radius:50%; background:#f0f2f4; content:""; }
+html.ios-app .ios-sv .sv-expand svg { position:relative; width:18px; height:18px; }
+
+html.ios-app .ios-sv.sv-page {
+  --story-accent:var(--spot); --surface:var(--paper); --inset:max(20px,calc((100% - 510px)/2));
+  --top-space:calc(max(env(safe-area-inset-top,0px),var(--ios-sat,0px)) + 8px);
+}
+html.ios-app .ios-sv.sv-page.sv-cover { --surface:var(--tint); }
+html.ios-app .ios-sv.sv-page .sv-stage { background:var(--paper); color:var(--type); }
+html.ios-app .ios-sv.sv-page .sv-stage::before { content:""; position:absolute; inset:0 0 auto; height:calc(var(--top-space) + 62px); background:var(--surface); }
+html.ios-app .ios-sv.sv-page .sv-head, html.ios-app .ios-sv.sv-page .sv-bars { z-index:1; }
+html.ios-app .ios-sv.sv-page .sv-bars > i { background:#1224352b; }
+html.ios-app .ios-sv.sv-page .sv-bars > i > b { background:var(--type); }
+html.ios-app .ios-sv.sv-page .sv-av { background:#ffffffa6; box-shadow:none; }
+html.ios-app .ios-sv.sv-page :is(.sv-mute,.sv-x,.sv-play,.sv-player) { color:var(--type); }
+html.ios-app .ios-sv.sv-page .sv-deck { padding:0; margin:0; }
+html.ios-app .ios-sv.sv-page .sv-card { width:100%; height:100%; border-radius:0; padding-inline:var(--inset); }
+html.ios-app .ios-sv.sv-page.sv-cover .sv-card { padding:0; background:var(--surface); justify-content:flex-start; scroll-padding-top:calc(var(--top-space) + 56px); }
+html.ios-app .ios-sv.sv-page .sv-art { padding-bottom:26px; box-sizing:content-box; }
+html.ios-app .ios-sv.sv-page .sv-art > svg { inset:3% 5% auto; height:calc(94% - 26px); }
+html.ios-app .ios-sv.sv-page.sv-cover .sv-copy { display:block; position:relative; margin-top:-26px;
+  background:var(--paper); border-radius:28px 28px 0 0; padding:24px var(--inset) 18px; }
+html.ios-app .ios-sv.sv-page .sv-player .sv-subs { color:#31404c; }
+html.ios-app .ios-sv.sv-page .sv-seek::-webkit-slider-runnable-track { background:#15263926; }
+html.ios-app .ios-sv.sv-page .sv-seek::-webkit-slider-thumb { background:var(--type); }
+html.ios-app .ios-sv.sv-page .sv-go { background:var(--type); color:white; padding-inline:19px; box-shadow:none; }
+html.ios-app .ios-sv.sv-page .team-nav { color:var(--type); background:#13263d0d; border:0; }
+
+html.ios-app .ios-sv.sv-expanded .sv-stage { padding-top:0; }
+html.ios-app .ios-sv.sv-expanded :is(.sv-head,.sv-bars) { position:absolute; inset-inline:0; top:var(--top-space); }
+html.ios-app .ios-sv.sv-expanded .sv-head { top:calc(var(--top-space) + 3px); color:white; }
+html.ios-app .ios-sv.sv-expanded .sv-card { --surface:#1b2532; }
+html.ios-app .ios-sv.sv-page.sv-expanded .sv-art { min-height:clamp(180px,37vh,480px); }
+html.ios-app .ios-sv.sv-expanded .sv-copy { padding-top:16px; }
+html.ios-app .ios-sv.sv-expanded .sv-byline { margin:0 0 14px; }
+html.ios-app .ios-sv.sv-expanded .sv-credit { font-size:12px; }
+html.ios-app .ios-sv.sv-expanded .sv-summary { padding-top:15px; border-top:1px solid #1723331a; }
+html.ios-app .ios-sv.sv-expanded:has(.sv-summary) .sv-subs { display:none; }
+html.ios-app .ios-sv.sv-expanded .sv-channel::before, html.ios-app .ios-sv.sv-expanded .sv-head button::before {
+  content:""; position:absolute; border-radius:30px; background:#101722a8; -webkit-backdrop-filter:blur(15px); backdrop-filter:blur(15px);
+}
+html.ios-app .ios-sv.sv-expanded .sv-channel { position:relative; isolation:isolate; padding:0 14px 0 3px; }
+html.ios-app .ios-sv.sv-expanded .sv-channel::before { inset:-4px 0 -4px -2px; z-index:-1; }
+html.ios-app .ios-sv.sv-expanded .sv-head button { position:relative; color:white; isolation:isolate; }
+html.ios-app .ios-sv.sv-expanded .sv-head button::before { z-index:-1; inset:3px; }
+html.ios-app .ios-sv.sv-expanded .sv-av { background:none; }
+html.ios-app .ios-sv.sv-expanded .sv-bars > i { background:#0005; box-shadow:0 0 0 1px #fff4; }
+html.ios-app .ios-sv.sv-expanded .sv-bars > i > b { background:white; }
+@media(prefers-reduced-motion:no-preference) {
+  html.ios-app .ios-sv.sv-expanded .sv-copy { animation:svRead .24s ease-out; }
+  @keyframes svRead { from { transform:translateY(18px); opacity:.65; } }
+}
+html.ios-app .ios-sv .sv-player {
+  padding:0 20px; color:#fff; flex:none; width:100%; box-sizing:border-box; cursor:default;
+}
+html.ios-app .ios-sv .sv-subs {
+  position:relative; display:flex; align-items:center; min-height:3.95em;
+  font:500 clamp(17px,4.8vw,23px)/1.32 var(--sans); letter-spacing:-.01em; text-align:left;
+  text-wrap:pretty; overflow-wrap:anywhere; padding:0 0 0 16px;
+}
+html.ios-app .ios-sv .sv-subs::before { content:""; width:3px; position:absolute; left:0; inset-block:4px; background:var(--story-accent); border-radius:4px; }
+html.ios-app .ios-sv .sv-transcript { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+html.ios-app .ios-sv .sv-track { display:flex; align-items:center; margin:8px 0 4px -8px; gap:9px; }
+html.ios-app .ios-sv .sv-play { width:44px; }
+html.ios-app .ios-sv .sv-play svg { width:23px; height:23px; }
+html.ios-app .ios-sv .sv-scrub { position:relative; flex:1; min-width:0; height:44px; }
+html.ios-app .ios-sv .sv-scrub::before { content:""; position:absolute; top:20px; height:4px; width:var(--played,0%); border-radius:4px; background:var(--story-accent); }
+html.ios-app .ios-sv input.sv-seek {
+  position:relative; appearance:none; -webkit-appearance:none; display:block; width:100%; min-width:0; height:44px;
+  padding:0; margin:0; border:0; box-shadow:none; background:transparent; cursor:pointer; touch-action:none;
+}
+html.ios-app .ios-sv input.sv-seek::-webkit-slider-runnable-track {
+  height:4px; border-radius:4px; background:#ffffff47;
+}
+html.ios-app .ios-sv input.sv-seek::-webkit-slider-thumb {
+  -webkit-appearance:none; width:14px; height:14px; border-radius:50%; margin-top:-5px; background:white;
+}
+html.ios-app .ios-sv .sv-time { font:500 12px/1 var(--sans); font-variant-numeric:tabular-nums; white-space:nowrap; }
+html.ios-app .ios-sv .sv-state:not(:empty) { text-align:center; padding:0 0 9px; font:500 14px/1.3 var(--sans); }
+html.ios-app .ios-sv.sv-voiced .sv-foot { padding-top:0; }
+
+html.ios-app .ios-sv :is(.sv-seek,.sv-play,.sv-mute,.sv-expand):focus-visible { outline:2px solid var(--story-accent); outline-offset:2px; }
+html.ios-app .ios-sv .sv-subs.sv-full { display:block; max-height:23vh; overflow:auto; touch-action:pan-y; }
+
+html.ios-app .ios-sv .sv-card::-webkit-scrollbar { width:0; }
+html.ios-app .ios-sv .team-nav { flex:none; }
+html.ios-app .ios-sv .sv-go { padding-inline:14px; min-width:0; }
+@media(max-width:360px) {
+  html.ios-app .ios-sv .sv-go { padding-inline:9px; font-size:13px; }
+  html.ios-app .ios-sv .sv-head { padding-left:12px; gap:3px; }
+  html.ios-app .ios-sv .sv-who b { font-size:14px; }
+}
+@media(max-height:685px) {
+  html.ios-app .ios-sv .sv-deck { margin-block:10px; }
+  html.ios-app .ios-sv .sv-subs { font-size:16px; }
+  html.ios-app .ios-sv.sv-page.sv-cover .sv-copy { padding-block:14px 12px; }
+  html.ios-app .ios-sv.sv-page .sv-art { min-height:56px; }
+  html.ios-app .ios-sv.sv-news:not(.sv-expanded) .sv-art { margin-top:10px; min-height:58px; }
+  html.ios-app .ios-sv .sv-byline, html.ios-app .ios-sv.sv-expanded .sv-byline { margin-bottom:8px; }
+  html.ios-app .ios-sv.sv-cover .sv-card .sv-t[data-size] { font-size:21px; }
+  html.ios-app .ios-sv.sv-cover .sv-credit { margin-top:8px; font-size:12px; }
+  html.ios-app .ios-sv .sv-track { margin-block:2px; }
+
+}
+@media(max-height:470px) {
+  html.ios-app .ios-sv.sv-cover .sv-art { min-height:125px; }
+  html.ios-app .ios-sv .sv-subs { min-height:0; max-height:20vh; overflow:auto; }
+}

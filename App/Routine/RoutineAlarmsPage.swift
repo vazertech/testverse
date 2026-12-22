@@ -310,7 +310,7 @@ struct RtAlarmEdit: View {
                 RtRows { RtProject(day: day, block: block, project: $project) { project = $0 }.padding(.horizontal, 16).frame(minHeight: 50) }
             }
             if all && block.kind == "meal" {
-                RtPlate(parts: parts) { new, all in withAnimation { parts = new }; fed = true; if all { always = true } }
+                RtPlate(parts: parts, todayOnly: store.changedByRule(day, block), rules: store.rules(day)) { new, all in withAnimation { parts = new }; fed = true; if all { always = true } }
             }
             RtRows { Toggle("Rings", isOn: $ring).tint(.green).padding(.horizontal, 16).frame(minHeight: 50) }
             RtMoves(before: store.blocks(day), after: p.blocks(), except: block.id)

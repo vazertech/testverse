@@ -40,7 +40,7 @@ struct RtCancel: View {
                         RtWhyNot(day: day, block: block, reason: Binding(get: { picking ? "" : reason }, set: { reason = $0; picking = false }),
                                  picking: Binding(get: { picking }, set: { on in withAnimation { picking = on }; if on { reason = "" } }))
                     }
-                    if picking { RtInstead(block: block, over: store.phase(day, block) == .over, other: $other, titled: false) } else {
+                    if picking { RtInstead(block: block, over: store.phase(day, block) == .over, other: $other, day: day, titled: false) } else {
                         TextField("Add a note", text: $note, axis: .vertical).lineLimit(1...5).rtCard(18)
                         RtRows {
                             NavigationLink { RtEventForm(day: day, block: block, done: done) } label: { line("Put an event in its place", "With its own time and length") }

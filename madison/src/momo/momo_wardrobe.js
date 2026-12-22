@@ -71,7 +71,11 @@ export class MomoWardrobe {
   }
 
   load(tag) {
-    return (this.pending[tag] ||= this.loader.loadAsync(this.base + this.W.items[tag].glb).then(g => (this.got[tag] = this.#attach(tag, g))).catch(e => { delete this.pending[tag]; throw e; }));
+    return (this.pending[tag] ||= this.loader.loadAsync(this.base + this.W.items[tag].glb).then(async g => {
+      const r = this.#attach(tag, g);
+      try { await this.relit?.(tag, g.scene); } catch (e) { console.warn("Momo: the room's light on", tag, e); }   // 12-21: the room she is in (momo.js)
+      return (this.got[tag] = r);
+    }).catch(e => { delete this.pending[tag]; throw e; }));
   }
 
   #attach(tag, g) {

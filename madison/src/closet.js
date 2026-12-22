@@ -1,4 +1,6 @@
-const CLOSE = { tops: { V: .92, top: -.42, W: .78 }, bottoms: { V: 1.24, floor: .05, W: .84 }, feet: { V: .62, floor: .07, W: .74, t: .35 }, necklace: { V: .5, top: -.38, W: .38 }, earrings: { V: .34, top: -.19, W: .32, t: .75 }, head: { V: .36, top: -.15, W: .34 },
+import { Makeup } from "./makeup.js";
+
+const CLOSE = { makeup: { V: .34, top: -.16, W: .30 }, tops: { V: .92, top: -.42, W: .78 }, bottoms: { V: 1.24, floor: .05, W: .84 }, feet: { V: .62, floor: .07, W: .74, t: .35 }, necklace: { V: .5, top: -.38, W: .38 }, earrings: { V: .34, top: -.19, W: .32, t: .75 }, head: { V: .36, top: -.15, W: .34 },
   bracelet: { V: .58, top: -.66, W: .56 }, nails: { V: .50, top: -.66, W: .5 } };
 const HANDS = { bracelet: 1, nails: 1 };
 const BODY = ["top", "over", "low", "belt"];
@@ -7,7 +9,7 @@ const LIKES = { sets: ["down", "peace", "hair"], tops: ["down", "peace"], bottom
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
 export class Closet {
-  constructor(momo, K) { Object.assign(this, { m: momo, K, shelves: [], P: null, on: new Set(), nails: momo.wr.choice.nails || "none", tab: "sets", busy: null, old: [], seq: 0, acts: 0, acting: null, open: false, why: "", top: "redtop", low: "jeans" }); }
+  constructor(momo, K) { Object.assign(this, { m: momo, K, makeup: Makeup.forBody(momo, K), shelves: [], P: null, on: new Set(), nails: momo.wr.choice.nails || "none", tab: "sets", busy: null, old: [], seq: 0, acts: 0, acting: null, open: false, why: "", top: "redtop", low: "jeans" }); }
   static last(K, W) {
     let c = {}; try { c = JSON.parse(K.get("kosmos.momo.wear") || "{}") || {}; } catch (_) {}
     const nails = W.nails?.[c.nails] ? c.nails : "none";
@@ -23,7 +25,7 @@ export class Closet {
   }
   async learn() {
     if (this.P) return; const d = JSON.parse(new TextDecoder().decode(await this.m.file("momo-pieces.json"))), W = this.m.cfg.wardrobe; if (this.P) return;
-    this.shelves = d.shelves.map(s => ({ ...s, options: s.options.filter(o => !o.items || o.items.every(t => W.items[t])) })); this.P = new Map(this.shelves.filter(s => s.key !== "sets" && s.key !== "nails").flatMap(s => s.options.map(o => [o.key, o])));
+    this.shelves = d.shelves.filter(s => s.key !== "makeup").map(s => ({ ...s, options: s.options.filter(o => !o.items || o.items.every(t => W.items[t])) })); this.P = new Map(this.shelves.filter(s => s.key !== "sets" && s.key !== "nails").flatMap(s => s.options.map(o => [o.key, o])));
     this.K.post?.({ thumbs: d.thumbs }); const c = this.m.wr.choice, items = this.m.wr.worn(), hide = c.items && c.hide || [];
     this.on = new Set([...this.P.values()].filter(p => p.items.every(t => items.includes(t)) && !hide.includes(p.mesh)).map(p => p.key)); this.keep();
   }
@@ -32,8 +34,11 @@ export class Closet {
   worn(s) { if (s.key === "nails") return [this.nails]; if (s.key !== "sets") return s.options.filter(o => this.on.has(o.key)).map(o => o.key); const b = this.body(this.on).sort().join(); return s.options.filter(o => [...o.on].sort().join() === b).map(o => o.key); }
   state() {
     const slots = this.shelves.map(s => ({ key: s.key, name: s.name, need: false, on: this.worn(s), options: s.options.map(o => ({ key: o.key, name: o.name, color: o.color })) })), E = this.emotes();
+    if (this.makeup) slots.push(this.makeup.shelf());
     if (E.length) slots.push({ key: "emotes", name: "Emotes", need: false, on: this.acting ? [this.acting] : [], options: E });
-    return { open: this.open, bare: !!this.bare, tab: this.tab, busy: this.busy, why: this.why, slots };
+    const face = this.tab === "makeup" && this.makeup;
+    const busy = face ? (face.busy ? "makeup." + face.busy : null) : this.busy;
+    return { open: this.open, bare: !!this.bare, tab: this.tab, busy, why: face ? face.why : this.why, slots };
   }
   emotes() { return Object.entries(this.m.moves?.D?.emotes || {}).filter(([k, e]) => !k.startsWith("_") && e?.label && e.keys?.length).map(([k, e]) => ({ key: k, name: e.label })); }
   act(key) {
@@ -61,6 +66,7 @@ export class Closet {
   whole(on, gone = []) { for (const w of ["top", "low"]) if (!this.has(on, w)) this.add(on, gone.includes(this[w]) ? PLAIN[w].find(k => !gone.includes(k)) : this[w]); if (!this.has(on, "legs")) on.add("inner"); return on; }
   no(why) { this.why = why; this.K.tell?.(); }
   async wear(part, key) {
+    if (part === "makeup") return this.makeup?.pick(key);
     const s = this.shelves.find(x => x.key === part), o = s?.options.find(x => x.key === key); if (!s || (!o && key !== "none")) return; let on = new Set(this.on), nails = this.nails;
     if (part === "nails") nails = key === nails ? "none" : key;
     else if (part === "sets") {

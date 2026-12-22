@@ -21,14 +21,15 @@ struct CallFace: Equatable {
         var open = false, bare = false
         var tab = "sets", busy = "", why = ""
         var slots: [Slot] = []
-        var slot: Slot? { slots.first { $0.key == tab } ?? slots.first }
+        var slot: Slot? { slots.first { $0.key == tab } ?? slots.first { $0.key != "makeup" && $0.key != "emotes" } }
     }
 
     var who = "momo3d", ready = false, why = ""
     var view = "waist", moved = false
-    var look = "studio", bright = 1.0
+    var look = "auto", bright = 1.0
+    var rooms: [[String]] = []
     var light = [1.0, 1.0, 1.0]
-    var captions = true, voice = "elevenlabs"
+    var captions = true
     var quiet = false, awake = false
     var taught = false, wake = false
     var room: Room?
@@ -42,8 +43,9 @@ struct CallFace: Equatable {
         who = s("who", who); ready = b("ready"); why = s("why", "")
         view = s("view", view); moved = b("moved")
         look = s("look", look); bright = (d["bright"] as? NSNumber)?.doubleValue ?? 1
+        rooms = (d["rooms"] as? [[String]] ?? []).filter { $0.count == 2 }
         if let l = d["light"] as? [NSNumber], l.count == 3 { light = l.map(\.doubleValue) }
-        captions = b("captions"); voice = s("voice", voice)
+        captions = b("captions")
         quiet = b("quiet"); awake = b("awake"); taught = b("taught"); wake = b("wake")
         guard let r = d["room"] as? [String: Any] else { return }
         var x = Room()
@@ -102,13 +104,13 @@ struct CallDrawer: View {
 
             Section("Light") {
                 if desk.face.momo {
-                    Picker("Light", selection: bind(\.look, "look")) {
-                        Text("Studio").tag("studio")
-                        Text("Warm").tag("warm")
-                        Text("Day").tag("daylight")
-                        Text("Evening").tag("night")
+                    if desk.face.rooms.count > 1 {
+                        Picker("Light", selection: bind(\.look, "look")) {
+                            Text("Auto").tag("auto")
+                            ForEach(desk.face.rooms, id: \.self) { r in Text(r[1]).tag(r[0]) }
+                        }
+                        .pickerStyle(.segmented).bare()
                     }
-                    .pickerStyle(.segmented).bare()
                     CallSlider(label: "Brightness", value: desk.face.bright, range: 0.6...1.5) { desk.face.bright = $0; desk.set("bright", $0, tick: false) }
                 } else {
                     CallSlider(label: "Brightness", value: desk.face.light[0], range: 0.5...1.8) { photo(0, $0) }
@@ -121,10 +123,6 @@ struct CallDrawer: View {
 
             Section("Talk") {
                 Toggle("Captions", isOn: bind(\.captions, "captions"))
-                Picker("Her voice", selection: bind(\.voice, "voice")) {
-                    Text("ElevenLabs").tag("elevenlabs")
-                    Text("From the PC").tag("local")
-                }
                 if desk.face.taught { Toggle("Listens for “Momo”", isOn: bind(\.wake, "wake")) }
                 Button(desk.face.taught ? "Teach “Momo” again" : "Teach her to hear “Momo”", action: teach)
                 if desk.face.taught {
@@ -200,7 +198,7 @@ struct Wardrobe: View {
     let done: () -> Void
 
     private var room: CallFace.Room { desk.face.room ?? CallFace.Room() }
-    private var clothes: [CallFace.Slot] { room.slots.filter { $0.key != "emotes" } }
+    private var clothes: [CallFace.Slot] { room.slots.filter { $0.key != "emotes" && $0.key != "makeup" } }
 
     @MainActor static func covers(_ desk: DeskPage) -> Double {
         let h = desk.web?.bounds.height ?? 0, b = desk.web?.window?.safeAreaInsets.bottom ?? 34
@@ -209,14 +207,17 @@ struct Wardrobe: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 Button(action: done) {
                     Text("Done").font(.body.weight(.semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 20).frame(height: 44)
+                        .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 12).frame(height: 44)
                         .glass(Capsule(), fallback: Color.white.opacity(0.18)).contentShape(Capsule())
                 }
                 .buttonStyle(PressStyle())
-                Spacer()
+                Spacer(minLength: 0)
+                if let makeup = room.slots.first(where: { $0.key == "makeup" }) {
+                    makeupButton(makeup)
+                }
                 if room.slots.contains(where: { $0.key == "emotes" }) {
                     tool("figure.wave", "Emotes", on: room.tab == "emotes") { desk.set("tab", "emotes") }
                 }
@@ -243,6 +244,25 @@ struct Wardrobe: View {
         .opacity(room.bare ? 0 : 1)
         .allowsHitTesting(!room.bare)
         .animation(.easeOut(duration: 0.2), value: room.bare)
+    }
+
+    private func makeupButton(_ slot: CallFace.Slot) -> some View {
+        let on = room.tab == slot.key
+        return Button { desk.set("tab", slot.key) } label: {
+            ViewThatFits(in: .horizontal) {
+                Label(slot.name, systemImage: "paintbrush.fill")
+                    .font(.subheadline.weight(.semibold)).fixedSize().padding(.horizontal, 12)
+                Image(systemName: "paintbrush.fill").font(.system(size: 18, weight: .semibold))
+            }
+            .foregroundStyle(on ? .black : .white)
+            .frame(minWidth: 44, minHeight: 44)
+            .glass(Capsule(), tint: on ? Color.white.opacity(0.85) : nil, fallback: Color.white.opacity(on ? 0.85 : 0.18))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(slot.name)
+        .accessibilityValue(slot.names)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func tool(_ symbol: String, _ label: String, on: Bool = false, _ act: @escaping () -> Void) -> some View {
@@ -278,26 +298,29 @@ struct Wardrobe: View {
     }
 
     private func shelf(_ s: CallFace.Slot) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let optional = !s.need && s.key != "emotes"
+        let failed = s.key == "makeup" && !room.why.isEmpty
+        return VStack(alignment: .leading, spacing: failed ? 4 : 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(s.name).font(.headline).foregroundStyle(.white)
-                Spacer()
+                Text(s.name).font(.headline).foregroundStyle(.white).fixedSize()
+                Spacer(minLength: 0)
                 Text(room.why.isEmpty ? s.short : room.why)
-                    .font(.subheadline).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+                    .font(failed ? .footnote : .subheadline).foregroundStyle(.white.opacity(failed ? 1 : 0.72))
+                    .lineLimit(failed ? 2 : 1).multilineTextAlignment(.trailing).minimumScaleFactor(0.85)
             }
             .padding(.horizontal, 20)
             HStack(spacing: 0) {
-                if s.key != "emotes" { card(s, nil).padding(.leading, 16) }
+                if optional { card(s, nil).padding(.leading, 16) }
                 ScrollViewReader { to in
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) { ForEach(s.items) { card(s, $0) } }
-                            .padding(.leading, s.key == "emotes" ? 16 : 10).padding(.trailing, 16)
+                            .padding(.leading, optional ? 10 : 16).padding(.trailing, 16)
                     }
                     .onChange(of: s.key, initial: true) { _, _ in if let on = s.worn.first { to.scrollTo(s.key + "." + on.key, anchor: .center) } }
                 }
             }
         }
-        .padding(.vertical, 16)
+        .padding(.vertical, failed ? 10 : 16)
         .frame(maxWidth: .infinity).frame(height: Self.shelf)
         .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
         .glass(RoundedRectangle(cornerRadius: 34, style: .continuous))
@@ -322,11 +345,18 @@ struct Wardrobe: View {
             }
             .padding(.top, 6).frame(width: 92, height: 120, alignment: .top)
             .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(on ? 0.92 : 0.12)))
+            .overlay(alignment: .topTrailing) {
+                if s.key == "makeup" && on {
+                    Image(systemName: "checkmark.circle.fill").font(.subheadline).foregroundStyle(.black)
+                        .padding(8).accessibilityHidden(true)
+                }
+            }
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(PressStyle())
         .id(s.key + "." + key)
         .accessibilityLabel(item?.name ?? "None")
+        .accessibilityValue(busy ? "Loading" : "")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -335,6 +365,10 @@ struct Wardrobe: View {
             Circle().fill(c).frame(width: size * 0.62, height: size * 0.62)
         } else if let item, let img = desk.pictures[s.key + "." + item.key] {
             Image(uiImage: img).resizable().scaledToFit().frame(width: size, height: size)
+        } else if s.key == "makeup", let item {
+            let icon = item.key == "smooth" ? "sparkles" : item.key == "raw" ? "face.smiling" : "paintbrush.fill"
+            Image(systemName: icon).font(.system(size: size * 0.46, weight: .medium))
+                .foregroundStyle(s.on.contains(item.key) ? Color.black.opacity(0.8) : .white.opacity(0.9))
         } else {
             Image(systemName: s.key == "emotes" ? "figure.wave" : "tshirt").font(.system(size: size * 0.42))
                 .foregroundStyle(s.key == "emotes" && s.on.contains(item?.key ?? "") ? Color.black.opacity(0.55) : .white.opacity(0.4))

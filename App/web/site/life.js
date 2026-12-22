@@ -37,7 +37,250 @@
   const kindOf = k => KIND[k] || KIND.note;
 
   const J = { box: null, d: null, open: "", edit: "", busy: false };
+  const DAY_MS = 86400000;
+  const iso = n => new Date(n * DAY_MS).toISOString().slice(0,10);
+  const ordinal = d => Date.parse(d + "T00:00:00Z") / DAY_MS;
+  const stamp = (y,m,d) => Date.UTC(y,m,d) / DAY_MS;
+  const months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  const shortDate = d => `${+d.slice(8)} ${months[+d.slice(5,7)-1].slice(0,3)} ${d.slice(0,4)}`;
+  const dayAt = (d,t) => !d ? t : !t ? d : iso(ordinal(d) + (t < "06:00" ? 1 : 0)) + " " + t;
+  const localDay = () => {
+    const d = new Date();
+    if (d.getHours() < 6) d.setDate(d.getDate()-1);
+    return iso(stamp(d.getFullYear(),d.getMonth(),d.getDate()));
+  };
+  const birthdayAt = (birth,age) => {
+    const y=Number(birth.slice(0,4))+age, m=+birth.slice(5,7)-1;
+    return Math.min(stamp(y,m,+birth.slice(8)),stamp(y,m+1,0));
+  };
+  const spanOf = (mode,focus,birth) => {
+    const y=+focus.slice(0,4), m=+focus.slice(5,7)-1;
+    if(mode==="life") return birth ? [ordinal(birth),birthdayAt(birth,70)] : null;
+    return mode==="month" ? [stamp(y,m,1),stamp(y,m+1,1)] : [stamp(y,0,1),stamp(y+1,0,1)];
+  };
+  const totals = (cal,from,end) => {
+    let events=0, days=0;
+    for(const [d,n] of cal.counts) if(d>=from && d<end){events+=n;days++;}
+    return {events,days};
+  };
+  const eventN = n => fmt(n)+(n===1?" event":" events");
+  const dotAt = (cal,n) => (n===cal.today ? "now " : n<cal.today ? "past " : "") + (cal.counts.has(n)?"logged":"");
+  function yearDots(cal, y) {
+    return '<div class="jd-year">'+months.map((name,i)=>{
+      const start=stamp(y,i,1), end=stamp(y,i+1,1), count=totals(cal,start,end).events;
+      let dots="";
+      for(let n=start;n<end;n++) dots+=`<i class="${dotAt(cal,n)}" aria-hidden="true"></i>`;
+      return `<button type="button" data-jd="month" data-date="${iso(start)}" aria-label="${name} ${y}, ${eventN(count)}" ${start>cal.today?"disabled":""}><span>${name.slice(0,3)}</span>${dots}</button>`;
+    }).join("")+'</div>';
+  }
+  function monthDots(cal,start,end) {
+    let h='<div class="jd-month">'+["M","T","W","T","F","S","S"].map(d=>`<span>${d}</span>`).join("");
+    h+='<span></span>'.repeat((new Date(start*DAY_MS).getUTCDay()+6)%7);
+    for(let n=start;n<end;n++){
+      const d=iso(n);
+      h+=`<button type="button" data-jd="day" data-date="${d}" aria-label="${shortDate(d)}, ${eventN(cal.counts.get(n)||0)}" aria-pressed="${d===cal.selected}" ${n>cal.today?"disabled":""}><i class="${dotAt(cal,n)}"></i>${n-start+1}</button>`;
+    }
+    return h+"</div>";
+  }
+  function lifeDots(cal) {
+    let h='<div class="jd-life">';
+    for(let a=0;a<70;a+=10){
+      const start=birthdayAt(cal.birth,a), end=birthdayAt(cal.birth,a+10);
+      const count=totals(cal,start,end);
+      const label=`Age ${a}–${a+9}`;
+      h+=`<button type="button" data-jd="decade" data-age="${a}" aria-label="${label}, ${eventN(count.events)}, ${fmt(end-start)} days" ${start>cal.today?"disabled":""}>
+        <span>${label}<small>${count.events?eventN(count.events):iso(start).slice(0,4)}</small></span>
+        <canvas aria-hidden="true" width="976" height="240" data-age="${a}"></canvas></button>`;
+    }
+    return h+"</div>";
+  }
+  function paintLife(cal,box) {
+    const css=getComputedStyle(box);
+    const ink=["--ink","--jd-future","--jd-event","--jd-now"].map(k=>css.getPropertyValue(k).trim());
+    for(const canvas of box.querySelectorAll(".jd-life canvas")){
+      const ctx=canvas.getContext("2d"), age=+canvas.dataset.age;
+      if(!ctx)continue;
+      ctx.clearRect(0,0,976,240);
+      const markers=[];
+      for(let a=age;a<age+10;a++){
+        const start=birthdayAt(cal.birth,a), end=birthdayAt(cal.birth,a+1);
+        for(let n=start;n<end;n++){
+          const x=4+(n-start)%122*8, y=4+((a-age)*3+Math.floor((n-start)/122))*8;
+          const c=n===cal.today?3:cal.counts.has(n)?2:n<cal.today?0:1;
+          if(c>1){markers.push([x,y,c]);continue;}
+          ctx.fillStyle=ink[c];
+          ctx.beginPath();ctx.arc(x,y,2.6,0,2*Math.PI);ctx.fill();
+        }
+      }
+      for(const [x,y,c] of markers){
+        ctx.beginPath();ctx.fillStyle=ink[c];ctx.arc(x,y,c===3?6:4,0,Math.PI*2);ctx.fill();
+      }
+    }
+  }
+  const addHistory = (day,title="Add a past event") =>
+    `<button type="button" class="jd-add" data-jd="add" data-date="${day}">${I("plus-b",16)}${title}</button>`;
+  const birthForm = cal => `<form class="jd-birth"><label>When were you born?<input type="date" name="birth" aria-label="Birthday" min="1900-01-01" max="${iso(cal.today)}" value="${esc(cal.birth)}" required></label>
+    <p>Start the 70-year view on your birthday. This saves the date in your Journal on your PC.</p>
+    <div>${cal.birth?'<button type="button" data-jd="cancelBirth">Cancel</button>':""}<button type="submit">Save birthday</button></div></form>`;
+  function calendarHtml(cal) {
+    const selected=cal.mode, life=selected==="life", month=selected==="month", d=cal.focus;
+    const y=+d.slice(0,4), m=+d.slice(5,7)-1, span=spanOf(selected,d,cal.birth);
+    let h=`<div class="jd-head"><h2>Your days</h2>${I("calendar-blank",20)}</div><div class="jd-seg" role="group" aria-label="Journal period">`+
+      ["month","year","life"].map((k,i)=>`<button type="button" data-jd="mode" data-mode="${k}" aria-pressed="${k===selected}">${["Month","Year","Life"][i]}</button>`).join("")+"</div>";
+    if(!cal.loaded) return h+`<p role="status">${cal.error?"Connect to your PC to load your days.":"Loading your days…"}</p>`+(cal.error?'<button type="button" class="jd-add" data-jd="retry">Retry</button>':"");
+    if(cal.error || cal.kept) h+='<p class="jd-help" role="status">Showing saved events from the previous sync. <button type="button" data-jd="retry">Retry</button></p>';
+    if(life && (!span || cal.setting)) return h+birthForm(cal);
+    const [start,end]=span, total=end-start, passed=clamp(cal.today-start,0,total), left=total-passed;
+    const {events,days}=totals(cal,start,end);
+    const title=life?"70 years":(month?months[m]+" ":"")+y;
+    const sub=life?shortDate(iso(start))+" – "+shortDate(iso(end-1)):"";
+    const nav=(act,caption,symbol,disable)=>`<button type="button" data-jd="${act}" aria-label="${caption} ${selected}" ${disable?"disabled":""}>${symbol}</button>`;
+    h+=`<div class="jd-nav"><b>${title}</b>${life?(cal.locked?"":'<button type="button" data-jd="setBirth">Edit birthday</button>'):
+      (end<=cal.today?'<button type="button" data-jd="current">Today</button>':"")+nav("prev","Previous","‹",start<=stamp(1900,0,1))+nav("next","Next","›",end>cal.today)}</div>`;
+    if(sub)h+=`<p class="jd-range">${sub}</p>`;
+    h+=`<div class="jd-fig"><strong>${fmt(passed)}</strong><span>of ${fmt(total)} days passed</span><b>${(Math.floor(passed*1000/total)/10).toLocaleString("en-US")}%</b></div>
+      <p class="jd-left">${left?fmt(left)+(left===1?" day":" days")+" left, including today":"Completed"}</p>`;
+    h+=life?lifeDots(cal):month?monthDots(cal,start,end):yearDots(cal,y);
+    h+=`<div class="jd-legend"><span><i class="past"></i>Passed</span><span><i class="logged"></i>Event</span><span><i class="now"></i>Today</span><span><i></i>Ahead</span></div>
+      <div class="jd-total"><b>${eventN(events)}</b> on ${fmt(days)} ${days===1?"day":"days"}</div>
+      <p class="jd-help">${life?"One dot per day. Tap a decade to explore its years.":month?"Tap a day to read or add an event.":"One dot per day. Tap a month to explore it."}</p>`;
+    if(life && cal.decade!=null){
+      let choices="";
+      const a=cal.decade, first=+iso(birthdayAt(cal.birth,a)).slice(0,4), last=+iso(birthdayAt(cal.birth,a+10)-1).slice(0,4);
+      for(let j=first;j<=last && stamp(j,0,1)<=cal.today;j++){
+        const n=totals(cal,Math.max(stamp(j,0,1),birthdayAt(cal.birth,a)),Math.min(stamp(j+1,0,1),birthdayAt(cal.birth,a+10))).events;
+        choices+=`<button type="button" data-jd="year" data-date="${j}-01-01">${j}<small>${eventN(n)}</small></button>`;
+      }
+      h+=`<div class="jd-years"><b>Age ${a}–${a+9}</b>${choices}</div>`;
+    }
+    const hint=cal.selected || iso(Math.min(end-1,cal.today));
+    if(!cal.selected) h+=addHistory(hint);
+    return h+'<div class="jd-detail"></div>';
+  }
+  function calendarDraw(cal) {
+    if(J.cal!==cal || !live(J.box))return;
+    const el=J.box.querySelector(".jd-map");
+    if(!el)return;
+    el.innerHTML=calendarHtml(cal);
+    if(cal.mode==="life")paintLife(cal,el);
+    detailDraw(cal);
+  }
+  const journalRead = path => window.MooMX?.journalRead ? window.MooMX.journalRead(path) : api(path);
+  function detailDraw(cal) {
+    const el=J.box?.querySelector(".jd-detail");
+    if(!el || J.cal!==cal || !cal.selected)return;
+    const records=cal.entries;
+    el.innerHTML=`<div class="jd-detailhead"><b>${shortDate(cal.selected)}</b>${addHistory(cal.selected,"Add event")}</div>`+
+      (cal.dayKept?'<p role="status">Saved on this phone. <button type="button" data-jd="retryDay">Refresh</button></p>':"")+
+      (cal.detailError?'<button type="button" class="jd-add" data-jd="retryDay">Reconnect to load events</button>':
+       !records?'<p role="status">Loading events…</p>':
+       records.length?'<ul class="v2-lst">'+records.map(x=>entryHtml(x,cal)).join("")+'</ul>':'<p>No events on this day yet.</p>');
+  }
+  async function detailLoad(cal) {
+    const date=cal.selected, seq=++cal.detailSeq;
+    if(!date)return;
+    cal.entries=null;cal.dayKept=cal.detailError=false;cal.edit=cal.open="";detailDraw(cal);
+    try{
+      const r=await journalRead("/api/journal?day="+encodeURIComponent(date));
+      if(seq!==cal.detailSeq || date!==cal.selected || J.cal!==cal)return;
+      cal.dayKept=!!r.kept;
+      cal.entries=r.days?.find(x=>x.day===date)?.entries || [];
+    }catch(_){if(seq!==cal.detailSeq || date!==cal.selected)return;cal.detailError=true;}
+    detailDraw(cal);
+  }
+  function calendarData(cal,r) {
+    if(!r || !Array.isArray(r.counts) || !Number.isFinite(ordinal(r.today))) throw Error("Missing days");
+    cal.kept=!!r.kept;
+    const current=cal.kept?localDay():r.today;
+    cal.today=ordinal(current); cal.birth=r.birthday || ""; cal.locked=!!r.locked;
+    if(!cal.focus)cal.focus=current;
+    cal.counts=new Map(r.counts.map(([d,n])=>[ordinal(d),+n]));
+    cal.loaded=true;cal.error=false;
+    if(!cal.kept) window.dispatchEvent(new CustomEvent("moo:journalCounts",{detail:r.counts}));
+  }
+  async function calendarLoad(cal) {
+    if(!cal || !live(J.box))return;
+    const seq=++cal.seq;
+    try{
+      const r=await journalRead("/api/journal/timeline");
+      if(J.cal!==cal || seq!==cal.seq)return;
+      calendarData(cal,r);
+    }catch(_){if(J.cal!==cal || seq!==cal.seq)return;cal.error=true;}
+    calendarDraw(cal);
+    if(cal.selected)await detailLoad(cal);
+  }
+  function jump(el){
+    if(el)el.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+  }
+  function historySheet(day) {
+    sheet('<form class="jd-past" autocomplete="off"><fieldset><h3>Add a Journal event</h3>'+dayField(day)
+      + '<div class="jd-fields"><label class="field">Entry<select name="kind"><option value="did">Did</option><option value="note">Note</option></select></label>'
+      + '<label class="field">Time, optional<input type="time" name="at"></label></div>'
+      + '<label class="field">What happened?<textarea name="text" required rows="5" maxlength="600" placeholder="Something you did or want to remember"></textarea></label>'
+      + '<p role="status" aria-live="polite">Leave the time blank if you only remember the date.</p>'
+      + '<div class="row-actions"><label class="jd-also"><input name="again" type="checkbox">Add another</label>'
+      + '<button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn">Save</button></div>'
+      + '</fieldset></form>',root=>{
+      const f=root.querySelector(".jd-past"), fields=f.elements, msg=f.querySelector("[role=status]"), group=f.querySelector("fieldset");
+      fields.entryDay.required=true;
+      f.onsubmit=safe(async e=>{
+        e.preventDefault();
+        if(group.disabled)return;
+        const text=fields.text.value.trim(), date=fields.entryDay.value, kind=fields.kind.value;
+        if(!text){msg.textContent="Write a few words about this day.";fields.text.focus();return;}
+        const body={kind,text,at:dayAt(date,fields.at.value)};
+        group.disabled=true;msg.textContent="Saving…";
+        try{
+          const r=await post("/api/journal",body);
+          const message=r?.queued?"Waiting for your PC. It will appear after sync.":"Saved for "+shortDate(date)+".";
+          const shown=live(f) && !f.closest(".sheet")?.hidden;
+          if(shown && fields.again.checked){
+            group.disabled=false;fields.text.value="";fields.at.value="";msg.textContent=message;fields.text.focus();
+          }else if(shown){closeSheet();say(message);}
+          changed({kind,from:"add",day:shown?date:"",queued:!!r?.queued});
+        }catch(err){msg.textContent=why(err,"Couldn’t save. Your words are still here. Try again.");}
+        finally {group.disabled=false;}
+      });
+    });
+  }
+  function calendarAct(b) {
+    const cal=J.cal, act=b.dataset.jd, d=b.dataset.date;
+    if(!cal)return;
+    if(act==="jump")return jump(J.box.querySelector(".jd-map"));
+    if(act==="retry")return calendarLoad(cal);
+    if(act==="retryDay")return detailLoad(cal);
+    if(act==="add")return historySheet(d);
+    const span=spanOf(cal.mode,cal.focus || localDay(),cal.birth);
+    cal.setting=false;
+    if(act==="mode"){
+      if(cal.mode===b.dataset.mode)return;
+      const reset=cal.mode==="life" || !cal.focus;
+      cal.mode=b.dataset.mode;
+      if(reset)cal.focus=iso(cal.today);
+    }else if(act==="setBirth")cal.setting=true;
+    else if(act==="month" || act==="year"){cal.focus=d;cal.mode=act;}
+    else if(act==="current")cal.focus=iso(cal.today);
+    else if(act==="next" || act==="prev"){
+      const y=+cal.focus.slice(0,4), m=+cal.focus.slice(5,7)-1;
+      cal.focus=iso(act==="next"?span[1]:cal.mode==="year"?stamp(y-1,0,1):stamp(y,m-1,1));
+    }
+    cal.decade=act==="decade"?Number(b.dataset.age):null;
+    cal.selected=act==="day"?d:"";
+    cal.entries=null;cal.dayKept=cal.detailError=false;cal.detailSeq++;
+    calendarDraw(cal);
+    if(cal.selected){
+      jump(J.box.querySelector(".jd-detail"));
+      return detailLoad(cal);
+    }
+    if(cal.decade!=null)jump(J.box.querySelector(".jd-years"));
+    else if(act==="year" || act==="month")jump(J.box.querySelector(".jd-map"));
+  }
   const SRC = { chat: "You told Moo in chat", page: "From the tracker", iphone: "From your iPhone", pc: "From this PC", gym: "From the Gym tab", usage: "Counted on your PC" };
+  const dayField = (day="") => `<label class="jd-when">Date<input type="date" name="entryDay" aria-label="Event date" min="1900-01-01" max="${localDay()}" value="${esc(day)}"></label>`;
+  function entryDay(e) {
+    const day=e.at.slice(0,10);
+    return e.time && e.time<"06:00" ? iso(ordinal(day)-1) : day;
+  }
   function entryHtml(e, o) {
     o = o || {};
     const k = kindOf(e.kind), id = esc(e.id), open = o.open === e.id;
@@ -46,7 +289,9 @@
       + `<span class="v2-et">${esc(e.text)}</span>${e.meta ? `<small>${esc(e.meta)}</small>` : ""}</span><time>${esc(e.time)}</time></button>`;
     if (open && e.edit && o.edit === e.id) {
       h += `<form class="v2-edit" data-j="save" data-id="${id}" autocomplete="off">`
-        + `<input name="text" value="${esc(e.text)}" maxlength="600" aria-label="What happened" enterkeyhint="done">`
+        + (["did","note"].includes(e.kind)
+          ? `<textarea name="text" rows="4" maxlength="600" aria-label="What happened">${esc(e.text)}</textarea>` + dayField(entryDay(e))
+          : `<input name="text" value="${esc(e.text)}" maxlength="600" aria-label="What happened" enterkeyhint="done">`)
         + `<input name="at" type="time" value="${esc(e.time)}" aria-label="At"><button type="submit">Save</button></form>`;
     } else if (open) {
       h += '<div class="v2-acts">'
@@ -74,26 +319,38 @@
     if (d && d.more) h += '<button type="button" class="v2-ghost" data-j="more">Earlier days</button>';
     return h;
   }
-  function drawJournal() { if (live(J.box) && J.d) J.box.innerHTML = daysHtml(J.d, J); }
+  function drawJournal() {
+    if (live(J.box) && J.d) J.box.querySelector(".jd-list").innerHTML = daysHtml(J.d, J);
+  }
+  function refreshJournal() {
+    return Promise.all([loadJournal(), calendarLoad(J.cal)]);
+  }
   function loadJournal() {
     const n = clamp(J.d ? J.d.days.length : 14, 14, 60);
-    return api("/api/journal?n=" + n).then(d => { J.d = d; drawJournal(); })
-      .catch(() => { if (live(J.box) && !J.d) J.box.innerHTML = failHtml("Couldn't load your journal.", 'data-j="reload"'); });
+    const seq=++J.cal.listSeq, cal=J.cal;
+    return api("/api/journal?n=" + n).then(d => { if(J.cal===cal && seq===cal.listSeq){ J.d=d;drawJournal(); } })
+      .catch(() => { if (live(J.box) && J.cal===cal && !J.d) J.box.querySelector(".jd-list").innerHTML = failHtml("Couldn't load your journal.", 'data-j="reload"'); });
   }
   const entryOf = id => { let hit = null; ((J.d && J.d.days) || []).forEach(x => x.entries.forEach(e => { if (e.id === id) hit = e; })); return hit; };
   const onJournal = safe(e => {
+    const map=e.target.closest("[data-jd]");
+    if(map)return calendarAct(map);
     const b = e.target.closest("[data-j]");
     if (!b || b.tagName === "FORM") return;
     const act = b.dataset.j, id = b.dataset.id || "";
-    if (act === "open") { J.open = J.open === id ? "" : id; J.edit = ""; drawJournal(); }
+    const detail=b.closest(".jd-detail"), state=detail?J.cal:J;
+    const redraw=()=>detail?detailDraw(state):drawJournal();
+    if (act === "open") { state.open = state.open === id ? "" : id; state.edit = ""; redraw(); }
     else if (act === "edit") {
-      J.edit = id; drawJournal();
-      const f = J.box.querySelector(".v2-edit input"); if (f) f.focus();
+      state.edit = id; redraw();
+      const f = (detail||J.box.querySelector(".jd-list")).querySelector(".v2-edit [name=text]"); if (f) f.focus();
     } else if (act === "add") add("event");
-    else if (act === "reload") { J.box.innerHTML = WAIT; return loadJournal(); }
+    else if (act === "reload") { J.box.querySelector(".jd-list").innerHTML = WAIT; return refreshJournal(); }
     else if (act === "more" && J.d && !J.busy) {
       J.busy = true;
+      const cal=J.cal, seq=++cal.listSeq;
       return api("/api/journal?n=14&before=" + encodeURIComponent(J.d.next)).then(d => {
+        if(J.cal!==cal || seq!==cal.listSeq)return;
         J.d = { today: J.d.today, days: J.d.days.concat(d.days || []), more: !!d.more, next: d.next || J.d.next };
         drawJournal();
       }).catch(() => say("Couldn't load the earlier days. Try again.")).then(() => { J.busy = false; });
@@ -101,27 +358,47 @@
       J.busy = true;
       return post("/api/journal/" + encodeURIComponent(id) + "/undo").then(() => {
         J.open = J.edit = "";
-        say(id[0] === "p" ? "Taken off your journal. The session is planned again." : "Taken off your journal. Today's numbers are updated.");
+        say(id[0] === "p" ? "Taken off your journal. The session is planned again." : "Taken off your journal.");
         changed({ kind: "undo", from: "journal" });
-        return loadJournal();
+        return refreshJournal();
       }).catch(err => say(why(err, "Couldn't undo that. Try again."))).then(() => { J.busy = false; });
     }
   });
-  const onJournalSave = safe(e => {
+  const onJournalSave = safe(async e => {
     const f = e.target;
     if (!f || f.tagName !== "FORM") return;
     e.preventDefault();
-    const id = f.dataset.id || "", was = entryOf(id);
+    const cal=J.cal;
+    if(f.classList.contains("jd-birth")){
+      if(f.querySelector("[type=submit]").disabled)return;
+      f.querySelector("[type=submit]").disabled=true;
+      const seq=++cal.seq;
+      try {
+        const r=await api("/api/journal/timeline",{method:"PUT",body:{birthday:f.elements.birth.value}});
+        if(J.cal!==cal || seq!==cal.seq)return;
+        calendarData(cal,r);cal.setting=false;calendarDraw(cal);
+      } catch(err){say(why(err,"Reconnect to your PC to save your birthday."));}
+      finally{f.querySelector("[type=submit]").disabled=false;}
+      return;
+    }
+    const detail=f.closest(".jd-detail"), id=f.dataset.id||"";
+    const was=detail?cal.entries?.find(x=>x.id===id):entryOf(id);
     if (!was || J.busy) return;
     const text = f.elements.text.value.trim(), at = f.elements.at.value, body = {};
     if (!text) { f.elements.text.focus(); return; }
     if (text !== was.text) body.text = text;
-    if (at && at !== was.time) body.at = at;
-    if (!Object.keys(body).length) { J.edit = ""; drawJournal(); return; }
+    const date = f.elements.entryDay?.value;
+    if(date && (date!==entryDay(was) || at!==was.time)) body.at=dayAt(date,at);
+    else if (at && at !== was.time) body.at = at;
+    if (!Object.keys(body).length) {
+      if(detail){cal.edit="";detailDraw(cal);}else{J.edit="";drawJournal();}
+      return;
+    }
     J.busy = true;
     return post("/api/journal/" + encodeURIComponent(id), body).then(() => {
       J.open = J.edit = ""; say("Saved."); changed({ kind: "edit", from: "journal" });
-      return loadJournal();
+      if(detail && date && J.cal===cal && cal.selected===entryDay(was)){cal.focus=cal.selected=date;}
+      return refreshJournal();
     }).catch(err => say(why(err, "Couldn't save that. Try again."))).then(() => { J.busy = false; });
   });
 
@@ -698,7 +975,7 @@
       if (k === "felt") h += '<div class="v2-moods" role="group" aria-label="How you feel, from 1 low to 5 great">' + [1, 2, 3, 4, 5].map(n =>
         `<button type="button" data-a="mood" data-v="${n}" aria-pressed="${a.mood === n}">${n}</button>`).join("") + "</div>";
       h += `<div class="v2-line"><input name="text" value="${esc(a.draft)}" maxlength="600" placeholder="${HINT[k]}" aria-label="${KIND[k][0]}" enterkeyhint="done"><button type="submit">Log</button></div>`
-        + now + `<p class="v2-hint">${k === "sleep" ? "Sleep on Today follows it." : k === "felt" ? "1 is low, 5 is great. Words alone are fine too." : "Saved in your journal with the time."}</p>`;
+        + (["did","note"].includes(k)?dayField(a.eventDate)+at("optional for past days"):now) + `<p class="v2-hint">${k === "sleep" ? "Sleep on Today follows it." : k === "felt" ? "1 is low, 5 is great. Words alone are fine too." : "Leave the date blank for today or choose a past event."}</p>`;
     }
     return h + "</form>";
   }
@@ -734,14 +1011,16 @@
   }
   function send(promise, okText, detail, plain) {
     A.busy = true;
-    return promise.then(() => {
-      if (typeof closeSheet === "function") closeSheet();
-      say(okText);
+    const origin=A.root;
+    return promise.then(r => {
+      if (origin===A.root && live(origin) && typeof closeSheet === "function") closeSheet();
+      if(r?.queued) detail.queued=true;
+      say(r?.queued?"Waiting for your PC. It will appear after sync.":okText);
       if (detail.kind === "ate") A.stale = true;
       changed(detail);
     }).catch(err => say(why(err, plain))).then(() => { A.busy = false; });
   }
-  const logEvent = (body, okText) => send(post("/api/journal", body), okText, { kind: body.kind, from: "add" }, "Couldn't save that. Try again.");
+  const logEvent = (body, okText, day="") => send(post("/api/journal", body), okText, { kind: body.kind, from: "add", day }, "Couldn't save that. Try again.");
   const press = (b, sel, on) => b.parentNode.querySelectorAll(sel).forEach(x => x.setAttribute("aria-pressed", String(x === b && on)));
   const onAdd = safe(e => {
     const b = e.target.closest("[data-a]");
@@ -767,6 +1046,7 @@
     const t = e.target;
     if (t.name === "q") { A.q = t.value; refreshFood(false); }
     else if (t.name === "title" || t.name === "text") A.draft = t.value;
+    else if (t.name === "entryDay") A.eventDate=t.value;
   });
   const onAddSubmit = safe(e => {
     const f = e.target;
@@ -794,7 +1074,8 @@
       return logEvent({ kind: "felt", text, data: A.mood ? { mood: A.mood } : {}, at }, "Saved in your journal.");
     }
     if (!text) { need("text"); return; }
-    return logEvent({ kind: k, text, at }, "Saved in your journal.");
+    const day=val("entryDay");
+    return logEvent({ kind:k, text, at:dayAt(day,at) }, "Saved in your journal.",day);
   });
   const onAddDown = safe(e => { if (e.target.closest && e.target.closest(".v2-fq button, .v2-fn")) e.preventDefault(); });
 
@@ -802,6 +1083,7 @@
     try {
       if (typeof sheet !== "function") return true;
       A.mode = mode === "task" ? "task" : "event";
+      A.eventDate="";
       A.rep = "once"; A.q = ""; A.draft = ""; A.pick = {}; A.hours = 7; A.mood = 0; A.busy = false;
       sheet('<div class="v2-add" id="lifeAdd"></div>', b => {
         A.root = b.querySelector("#lifeAdd");
@@ -817,9 +1099,13 @@
       if (!box || (tab !== "journal" && tab !== "gym")) return true;
       if (tab === "journal") {
         J.box = box; J.open = J.edit = ""; J.busy = false;
+        const cal=J.cal={mode:"year",today:ordinal(localDay()),focus:"",birth:"",selected:"",counts:new Map(),seq:0,listSeq:0,detailSeq:0};
         wire(box, { click: onJournal, submit: onJournalSave });
-        if (J.d) drawJournal(); else box.innerHTML = WAIT;
-        loadJournal();
+        box.innerHTML='<button type="button" class="jd-jump" data-jd="jump"><span aria-hidden="true"></span>Your days <b aria-hidden="true">↓</b></button>'
+          +'<div class="v2-stack jd-list">'+WAIT+'</div><section class="v2-card jd-map" aria-label="Your days"></section>';
+        if(J.d)drawJournal();
+        calendarDraw(cal);
+        refreshJournal();
       } else {
         G.box = box; G.ex = null; G.v = {}; G.ask = ""; G.list = false; G.busy = false;
         wire(box, { click: onGym, input: onGymInput });
@@ -832,7 +1118,14 @@
   }
   if (typeof window.addEventListener === "function") window.addEventListener("moo:life", safe(e => {
     const from = e.detail && e.detail.from;
-    if (from !== "journal" && live(J.box)) return loadJournal();
+    if (from !== "journal" && live(J.box)){
+      const d=e.detail?.day, cal=J.cal;
+      if(d && !e.detail.queued && cal){
+        cal.mode="month";cal.selected=cal.focus=d;cal.decade=null;
+        return refreshJournal().then(()=>{if(J.cal===cal && live(J.box) && cal.selected===d)jump(J.box.querySelector(".jd-map"));});
+      }
+      return refreshJournal();
+    }
   }));
 
   window.MooLife = { page, add, checkIn, KIND, entryHtml, daysHtml, gymHtml, gymKick, foodRows, totHtml, addHtml };

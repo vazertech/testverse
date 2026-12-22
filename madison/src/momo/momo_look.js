@@ -140,3 +140,53 @@ export async function momoPores(root, P, opts = {}) {
   });
   return t;
 }
+
+export const WRINKLE = { gain: 1.0, lit: 0.9, fold: 0.35 };
+const WR = {
+  browinnerup: ["browInnerUp", "browInnerUp"], browouterup: ["browOuterUpLeft", "browOuterUpRight"], browdown: ["browDownLeft", "browDownRight"],
+  browsqueeze: ["browDownLeft", "browDownRight", .7], cheeksquint: ["cheekSquintLeft", "cheekSquintRight"], eyesquint: ["eyeSquintLeft", "eyeSquintRight"],
+  chincompress: ["mouthShrugLower", "mouthShrugLower"], mouthfrown: ["mouthFrownLeft", "mouthFrownRight"], purselower: ["mouthPucker", "mouthPucker"],
+  purseupper: ["mouthPucker", "mouthPucker"], shruglower: ["mouthShrugLower", "mouthShrugLower"], nosesneer: ["noseSneerLeft", "noseSneerRight"],
+  nosesneerupper: ["noseSneerLeft", "noseSneerRight"], browraise: [["browInnerUp", "browOuterUpLeft"], ["browInnerUp", "browOuterUpRight"]],
+};
+export function momoWrinkles(root, tex, info, opts = {}) {
+  const o = { ...WRINKLE, ...opts }, chunk = THREE.ShaderChunk.normal_fragment_maps, at = "mapN.xy *= normalScale;";
+  let head = null; root.traverse(x => { if (x.isMesh && x.material?.name === "phone_Head" && x.morphTargetDictionary) head = x; });
+  if (!head || !head.material.normalMap || !chunk.includes(at) || !info?.maps?.length) return null;
+  Object.assign(tex, { flipY: false, colorSpace: THREE.NoColorSpace, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
+  const names = info.maps.flat(), n = names.length, [gx, gy] = info.grid || [4, 2], D = head.morphTargetDictionary;
+  const W = names.map(() => new THREE.Vector2()), g = (info.gain || 1) * o.gain;
+  const read = (x, f) => Array.isArray(x) ? x.reduce((p, y) => p * read(y, f), 1) : (D[x] === undefined ? 0 : f[D[x]] || 0);
+  const pick = names.map(nm => WR[nm] || null);
+  const U = { momoWrTex: { value: tex }, momoWrRect: { value: new THREE.Vector4(...info.rect) }, momoWrW: { value: W }, momoWrLit: { value: o.lit }, momoWrFold: { value: o.fold } };
+  addHook(head.material, "momo-wrinkles", sh => {
+    Object.assign(sh.uniforms, U);
+    let f = sh.fragmentShader.replace("void main() {", `uniform sampler2D momoWrTex;\nuniform vec4 momoWrRect;\nuniform vec2 momoWrW[ ${n} ];\nuniform float momoWrLit, momoWrFold;\nvec3 momoWr0, momoWr1;\nfloat momoWrD;\nvoid main() {`);
+    if (f.includes("#include <normal_fragment_maps>")) f = f.replace("#include <normal_fragment_maps>", chunk);
+    sh.fragmentShader = f.replace(at, `${at}
+      momoWr0 = normalize( tbn * mapN ); momoWrD = 0.0;
+      { vec2 wu = ( vNormalMapUv - momoWrRect.xy ) / momoWrRect.zw;
+        if ( wu.x > 0.0 && wu.x < 1.0 && wu.y > 0.0 && wu.y < 1.0 ) {
+          float side = smoothstep( 0.49, 0.51, vNormalMapUv.x );
+          vec2 dw = vec2( 0.0 );
+          for ( int i = 0; i < ${n / 2}; i ++ ) {
+            vec4 t = texture2D( momoWrTex, ( vec2( float( i % ${gx} ), float( i / ${gx} ) ) + wu ) / vec2( ${gx}.0, ${gy}.0 ) ) * 2.0 - 1.0;
+            vec2 a = momoWrW[ 2 * i ], b = momoWrW[ 2 * i + 1 ];
+            dw += mix( a.y, a.x, side ) * t.rg + mix( b.y, b.x, side ) * t.ba;
+          }
+          mapN.xy += dw; momoWrD = length( dw );
+        } }
+      momoWr1 = normalize( tbn * mapN );`)
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+        #if NUM_DIR_LIGHTS > 0
+          totalEmissiveRadiance *= clamp( 1.0 + momoWrLit * ( dot( momoWr1, directionalLights[ 0 ].direction ) - dot( momoWr0, directionalLights[ 0 ].direction ) ) - momoWrFold * momoWrD, 0.55, 1.3 );
+        #endif`);
+  });
+  const before = head.onBeforeRender;
+  head.onBeforeRender = function (...a) {
+    const f = this.morphTargetInfluences || [];
+    for (let i = 0; i < n; i++) { const p = pick[i]; if (!p) continue; const s = (p[2] ?? 1) * g; W[i].set(Math.min(1, read(p[0], f)) * s, Math.min(1, read(p[1], f)) * s); }
+    before?.apply(this, a);
+  };
+  return { head, weights: W };
+}

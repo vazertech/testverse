@@ -1243,6 +1243,7 @@
   }
 
   let sheetEl = null;
+  addEventListener("kosmos:tabchange", () => sheetClose());
   function sheetClose() { if (sheetEl) { sheetEl.remove(); sheetEl = null; } }
   function sheet(html, onPick) {
     sheetClose();

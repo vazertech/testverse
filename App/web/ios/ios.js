@@ -789,7 +789,91 @@
     ];
     return {slides,from:0};
   }
+  const TEAM = "pulse-team";
+  async function teamReport() {
+    const data=await call("/api/highlights?channel=pulse").catch(()=>null);
+    const slides=(data?.slides || []).filter(x=>x.section==="team");
+    if (!slides.length) return {slides:[{section:"team", kicker:"Pulse · Team overview",
+      text:"No report saved yet. Your PC prepares one when idle. Open Pulse for live work.", rows:[]}],from:0};
+    const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Kolkata"}).format(new Date());
+    return {slides:slides.map(x=>({...x, edition:data.day, stale:data.day!==today, missing:data.missing,
+      source:(data.day===today ? "Snapshot · " : "Earlier report · ")+data.asOf})),from:0};
+  }
+  function teamRows(card,s) {
+    const el=(tag,css,txt)=>{
+      const node=document.createElement(tag); node.className=css;
+      if(txt)node.textContent=txt;
+      return node;
+    };
+    const panel=el("div","sv-extra team-list");
+    if(s.stale)panel.append(el("p","team-note","Saved report. Dates and counts refer to this snapshot."));
+    if(s.missing?.length)panel.append(el("p","team-note","Partial coverage · "+s.missing.join(", ")));
+    if(s.edition && !s.audio)panel.append(el("p","team-note","Audio is not available yet."));
+    const rows=s.rows || [], entries=[];
+    if(rows.length && (s.rows.length>5 || rows.some(row=>row.items?.length))) {
+      const search=el("input","team-search");
+      search.type="search"; search.autocomplete="off"; search.spellcheck=false;
+      search.placeholder="Search this card";
+      search.setAttribute("aria-label","Search this card");
+      const result=el("div","team-found");
+      result.setAttribute("role","status");
+      search.onfocus=()=>{ SV.reading=true; };
+      search.onkeydown=e=>{ e.stopPropagation(); if(e.key==="Enter")search.blur(); };
+      search.oninput=()=>{
+        const q=search.value.trim().toLowerCase();
+        let matches=0;
+        for(const {row,box} of entries) {
+          const nameMatch=(row.label+" "+row.detail).toLowerCase().includes(q);
+          const keep=row.items?.filter(x=>x.toLowerCase().includes(q)) || [];
+          box.hidden=!nameMatch && !keep.length;
+          if(!box.hidden) matches++;
+          if(box.tagName==="DETAILS") {
+            box.querySelector("ul")?.remove();
+            box.open=false;
+            if(q && keep.length) {
+              populateTeamItems(box,keep);
+              box.open=true;
+            }
+          }
+        }
+        result.textContent=!q?"":matches?matches+(matches===1?" matching group":" matching groups"):"No matches on this card.";
+      };
+      panel.append(search,result);
+    }
+    function populateTeamItems(box,items) {
+      const ul=el("ul","team-items");
+      for(const item of items) ul.append(el("li","",item));
+      box.append(ul);
+    }
+    const countOf=row=>Number(/^(\d+) (?:open |work )?items?$/.exec(row.detail)?.[1]);
+    const overview=rows.length && /^Team overview/.test(s.kicker) && rows.every(r=>Number.isFinite(countOf(r)));
+    const highest=overview ? Math.max(1,...rows.map(countOf)) : 1;
+    for(const row of rows) {
+      const more=!!row.items?.length;
+      const box=el(more?"details":"div","team-line");
+      const head=el(more?"summary":"div","team-head");
+      head.append(el("b","",row.label),el("span","",row.detail));
+      if(overview){
+        head.classList.add("team-count");
+        const mark=el("i","team-scale");
+        mark.setAttribute("aria-hidden","true");
+        mark.style.setProperty("--amount",(100*countOf(row)/highest)+"%");
+        head.append(mark);
+      }
+      box.append(head);
+      if(more)box.addEventListener("toggle",()=>{
+        if(!box.open || box.childElementCount>1)return;
+        populateTeamItems(box,row.items);
+      });
+      entries.push({row,box});
+      panel.append(box);
+    }
+    panel.addEventListener("touchmove",()=>{ SV.reading=true; },{passive:true});
+    panel.addEventListener("click",e=>{ e.stopPropagation(); SV.reading=true; });
+    card.append(panel);
+  }
   async function storyData(h) {
+    if(h.id===TEAM) return teamReport();
     if(reportKinds[h.id]) return weekly(h.id);
     if(h.kind==="brief" || h.id==="daily" || h.id==="learn") {
       try {
@@ -804,6 +888,15 @@
     const st = document.getElementById("uiStatus");
     if (!st) return;
     briefCheck();
+    let team=st.querySelector('[data-id="pulse-team"]');
+    if(!team) {
+      team=document.createElement("button");
+      team.type="button"; team.className="v2-st"; team.dataset.id=TEAM;
+      team.setAttribute("aria-label","Pulse team briefing");
+      team.innerHTML='<span class="v2-ring"><span class="sv-emblem team-pulse">'+PF.pulse+'</span></span><small>Team</small>';
+      const first=st.querySelector(":scope > .v2-st");
+      if(first)first.after(team); else st.prepend(team);
+    }
     if(window.__mooRoutine?.week) for(const [id,label] of Object.entries(reportKinds)) {
       if(st.querySelector('[data-id="'+id+'"]')) continue;
       const el=document.createElement("button");
@@ -892,16 +985,15 @@
     }
     v.dataset.k = h.kind === "brief" ? "today" : /remind/i.test(h.label) ? "reminders" : h.id;
     v.querySelector(".sv-av").innerHTML = h.pic;
-    v.querySelector(".sv-who b").textContent = h.label;
-    if (dir) { const s = v.querySelector(".sv-stage"); s.classList.remove("next", "prev"); void s.offsetWidth; s.classList.add(dir); }
-    draw();
+    v.querySelector(".sv-who b").textContent = h.id===TEAM ? "Pulse team" : h.label;
+    draw(dir);
     storyData(h)
       .catch(() => ({ slides: [{ text: "Couldn't load this. Open Updates again to try again.", small: true }], from: 0 }))
       .then(r => {
         if (tok !== SV.tok) return;
         SV.slides = r.slides.length ? r.slides : [{ text: "Nothing new here.", small: true }];
         SV.i = start < 0 ? SV.slides.length - 1 : Math.min(r.from || 0, SV.slides.length - 1);
-        draw();
+        draw(dir);
       });
   }
 
@@ -936,6 +1028,266 @@
     return { slides: out, from: 0 };
   }
 
+  const reelIcons = {
+    sound: SVG('<path d="M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7M18.8 5.5a9 9 0 0 1 0 13"/>'),
+    silent: SVG('<path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/>'),
+    play: FILL('<path d="M6 4.7a1.3 1.3 0 0 1 2-1.1l12 7.3a1.3 1.3 0 0 1 0 2.2L8 20.4a1.3 1.3 0 0 1-2-1.1z"/>'),
+    pause: FILL('<rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/>'),
+    retry: SVG('<path d="M4 10a8 8 0 1 1 2.3 7.6M4 4v6h6"/>')
+  };
+  const muteKey="ios.stories.muted";
+  SV.muted=keep.get(muteKey)==="1";
+  function paintMute(v) {
+    const btn=v.querySelector(".sv-mute"), muted=SV.muted;
+    const label=muted ? "Unmute" : "Mute";
+    btn.innerHTML=muted ? reelIcons.silent : reelIcons.sound;
+    btn.setAttribute("aria-label",label+" story audio");
+    btn.title=label+" story audio";
+  }
+  function toggleMute(v) {
+    const a=SV.sound;
+    if(!a)return;
+    SV.muted=!SV.muted;
+    a.muted=SV.muted;
+    a.defaultMuted=SV.muted;
+    keep.set(muteKey,SV.muted?"1":"0");
+    paintMute(v);
+    if(SV.player?.blocked && a.paused && !SV.player.failed)playClip(SV.player);
+  }
+  function playerUI(v) {
+    const mute=document.createElement("button");
+    mute.type="button";mute.hidden=true;mute.className="sv-mute";
+    v.querySelector(".sv-x").before(mute);
+    paintMute(v);
+    mute.onclick=e=>{e.stopPropagation();toggleMute(v);};
+    const panel=document.createElement("div");
+    panel.hidden=true;panel.className="sv-player";
+    panel.innerHTML='<div class="sv-subs"><span aria-hidden="true"></span><span class="sv-transcript"></span></div>'
+      +'<div class="sv-track"><button class="sv-play" type="button" aria-label="Play"></button>'
+      +'<div class="sv-scrub"><input class="sv-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Story playback position"></div>'
+      +'<span class="sv-time"></span></div><div class="sv-state" role="status"></div>';
+    v.querySelector(".sv-foot").before(panel);
+    panel.onclick=e=>e.stopPropagation();
+    panel.querySelector(".sv-play").onclick=()=>{
+      const r=SV.player;
+      if(!r)return;
+      if(r.audio.paused || r.audio.ended || r.failed)playClip(r);
+      else r.audio.pause();
+    };
+    const seek=panel.querySelector(".sv-seek");
+    seek.oninput=()=>{
+      const r=SV.player;
+      if(!r || !Number.isFinite(r.audio.duration))return;
+      r.audio.currentTime=(Number(seek.value)/1000)*r.audio.duration;
+      syncClip(r);
+    };
+    document.addEventListener("visibilitychange",()=>{
+      if(document.hidden && SV.sound && !SV.sound.paused)SV.sound.pause();
+    });
+  }
+  function clock(seconds) {
+    const v=Math.max(0,Math.floor(seconds || 0));
+    return Math.floor(v/60)+":"+String(v%60).padStart(2,"0");
+  }
+  function playIcon(r,icon,label) {
+    if(SV.player!==r)return;
+    r.button.innerHTML=reelIcons[icon];
+    r.button.setAttribute("aria-label",label);
+    r.button.title=label;
+  }
+  function playClip(r) {
+    if(SV.player!==r)return;
+    const a=r.audio;
+    if(r.failed) {
+      r.failed=false;r.cue=-1;r.sub.parentElement.classList.remove("sv-full");
+      a.load();
+    }
+    if(a.ended)a.currentTime=0;
+    a.muted=SV.muted;
+    r.blocked=false;
+    const attempt=++r.attempt;
+    a.play().catch(err=>{
+      if(SV.player!==r || r.failed || attempt!==r.attempt || err?.name==="AbortError")return;
+      r.blocked=true;
+      r.status.textContent="Tap play to start the narration.";
+      playIcon(r,"play","Play narration");
+    });
+  }
+  function syncClip(r) {
+    if(SV.player!==r || r.failed)return;
+    const a=r.audio, dur=a.duration, t=a.currentTime||0;
+    const known=Number.isFinite(dur) && dur>0;
+    const fraction=known ? Math.max(0,Math.min(1,t/dur)) : 0;
+    if(known)SV.dur=dur*1000+800;
+    if(!a.ended)SV.ms=fraction*(SV.dur-800);
+    const value=Math.round(fraction*1000);
+    if(r.pos!==value) {
+      r.pos=value;r.seek.value=String(value);
+      r.seek.parentElement.style.setProperty("--played",value/10+"%");
+      if(r.pic?.isConnected && !r.reduce)r.pic.style.transform="scale("+(1+fraction*.07)+")";
+    }
+    const time=clock(t)+" / "+(known ? clock(dur) : "–:––");
+    if(time!==r.time.textContent){
+      r.time.textContent=time;
+      r.seek.setAttribute("aria-valuetext",time);
+      r.seek.disabled=!known;
+    }
+    let i=r.cues.length-1;
+    while(i>0 && r.cues[i][0]>fraction)i--;
+    if(i>=0 && i!==r.cue) {
+      r.cue=i;r.sub.textContent=r.cues[i][1];
+      if(!r.reduce && r.sub.animate) r.sub.animate([{opacity:.55,transform:"translateY(3px)"},{opacity:1,transform:"translateY(0)"}],{duration:140,easing:"ease-out"});
+    }
+  }
+  function resetClip(v,closing=false) {
+    const old=SV.sound;
+    clearTimeout(SV.photoTimer);
+    SV.player=null;SV.sound=null;
+    if(old){ old.pause();old.remove(); }
+    SV.expanded=false;
+    if(closing)return;
+    v.classList.remove("sv-voiced","sv-cover","sv-page","sv-news","sv-expanded");
+    v.querySelector(".sv-mute").hidden=true;
+    v.querySelector(".sv-player").hidden=true;
+  }
+  function storyArt(card,lesson) {
+    const art=document.createElement("div");
+    art.className="sv-extra sv-art";
+    art.setAttribute("aria-hidden","true");
+    const shapes=lesson ?
+      '<ellipse cx="161" cy="180" rx="107" ry="12" fill="#ac97e7"/>'
+      +'<g stroke="#332950" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">'
+      +'<path d="M46 67q54-16 114 13 58-29 114-13v106q-57-10-114 13-57-23-114-13Z" fill="#634cbb"/>'
+      +'<path d="M57 60q51-12 103 20 49-32 103-20v104q-53-10-103 16-50-26-103-16Z" fill="#e5deff"/>'
+      +'<path d="M68 47q51-6 92 33 44-39 92-33v106q-50-4-92 25-45-29-92-25Z" fill="#fffaf0"/>'
+      +'<path d="M160 80v98M86 76q30 1 52 21M86 93q30 3 52 21M86 111q17 2 35 12M184 97q20-17 50-21M184 114q20-17 50-21M184 131q10-11 29-15"/>'
+      +'<path d="M213 53v48l11-14 10 6V47Z" fill="#ff7144"/>'
+      +'<path d="M151 10l5 16 16 5-16 6-5 17-6-17-16-6 16-5Z" fill="#ffca4b"/>'
+      +'<path d="M103 14l8 14M199 15l-9 14M286 110h16m-8-8v16M18 106h15m-7-7v14"/></g>'
+      : '<ellipse cx="160" cy="207" rx="85" ry="6" fill="#8cc8dc"/>'
+      +'<g stroke="#122f4a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" transform="rotate(-18 160 112)">'
+      +'<circle cx="160" cy="109" r="83" fill="#2b8cfa"/><path d="M84 77q74-16 152 0M84 141q78 16 152 0M78 109h164M160 27v164" stroke="#93cdff" stroke-width="1.5"/>'
+      +'<ellipse cx="160" cy="109" rx="51" ry="82" stroke="#93cdff" stroke-width="1.5"/>'
+      +'<path d="M108 45l21 3 14-4 13 9-7 12-15 5-2 13-16 8-6 11-12-6-6-14-8-7q7-18 24-30ZM107 119l8-14 23 8 5 12 15 6-5 12-18 10-4 19-12-11-2-19Z" fill="#83e5a5"/>'
+      +'<path d="M189 33l-1 12 18 8-6 10-15 1-14 14 7 10 19-1 7 15 21-3 12-14q-13-38-48-52ZM174 107l24-4 17 22-9 10-3 22-13 8-7-17-11-7-9-17Z" fill="#83e5a5"/>'
+      +'<path d="M76 97c-68 28-36 71 79 58s172-60 89-69" stroke-width="4"/>'
+      +'<circle cx="236" cy="135" r="11" fill="#ff7144"/><circle cx="51" cy="113" r="5" fill="#fff"/>'
+      +'<path d="M260 34l4 14 14 5-14 4-4 14-5-14-13-4 13-5Z" fill="#ffd34d"/></g>'
+      +'<path d="M40 57h16m-8-8v16M266 167h13m-6-6v12" stroke="#122f4a" stroke-width="3" stroke-linecap="round"/>';
+    art.innerHTML='<svg viewBox="0 0 320 224" fill="none">'+shapes+'</svg>';
+    card.prepend(art);
+  }
+  function expandNews(v,open) {
+    if(!v.querySelector(".sv-hero.loaded"))return;
+    const btn=v.querySelector(".sv-expand");
+    SV.expanded=open;
+    v.classList.toggle("sv-expanded",open);
+    v.classList.toggle("sv-page",open);
+    v.querySelector(".sv-card").scrollTop=0;
+    btn.setAttribute("aria-expanded",String(open));
+    btn.setAttribute("aria-label",open?"Collapse story":"Expand story");
+    btn.innerHTML=SVG(open
+      ? '<path d="M9 3v6H3m6 0L3 3m12 18v-6h6m-6 0 6 6"/>'
+      : '<path d="M4 10V4h6M4 4l6 6m10 4v6h-6m6 0-6-6"/>');
+  }
+
+  function newsPhoto(v,card,s) {
+    const art=card.querySelector(".sv-art"), pic=new Image();
+    const layer=document.createElement("div");
+    layer.className="sv-hero";
+    pic.className="sv-photo"; pic.alt=""; pic.referrerPolicy="no-referrer";
+    layer.append(pic); art.append(layer);
+    const byline=document.createElement("div");
+    byline.className="sv-extra sv-byline";
+    byline.innerHTML='<span class="sv-mark" aria-hidden="true"></span><span class="sv-publisher"><b></b><small></small></span><button type="button" class="sv-expand" hidden></button>';
+    const name=String(s.source || s.topic || "Daily update");
+    byline.querySelector(".sv-mark").textContent=Array.from(name.trim())[0]?.toUpperCase() || "";
+    byline.querySelector("b").textContent=name;
+    const day=SV.briefDay ? new Date(SV.briefDay+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"}) : "";
+    byline.querySelector("small").textContent=[s.topic!==name?s.topic:"",day].filter(Boolean).join(" · ");
+    const btn=byline.querySelector("button");
+    btn.onclick=e=>{ e.stopPropagation(); expandNews(v,!SV.expanded); };
+    card.querySelector(".sv-copy").prepend(byline);
+    const credit=card.querySelector(".sv-credit");
+    if(credit)credit.textContent=s.credit && s.credit!==s.source ? "Photo by "+s.credit : "";
+    const dots=card.querySelector(".sv-pixels").cloneNode(true);
+    art.append(dots);
+    v.classList.add("sv-news");
+    v.classList.remove("sv-page");
+
+    function finish(ok) {
+      if(!layer.isConnected || !SV.on)return;
+      clearTimeout(SV.photoTimer);
+      dots.remove();
+      if(!ok || pic.naturalWidth<2 || pic.naturalHeight<2) {
+        layer.remove(); byline.remove();
+        if(credit)credit.textContent=s.source || "";
+        v.classList.remove("sv-news");
+        v.classList.add("sv-page");
+        card.scrollTop=0;
+        return;
+      }
+      btn.hidden=false;
+      layer.classList.add("loaded");
+      expandNews(v,false);
+    }
+    pic.onerror=()=>finish(false);
+    pic.onload=()=>finish(true);
+    SV.photoTimer=setTimeout(()=>finish(false),4000);
+    pic.src=s.photo;
+    return pic;
+  }
+
+  function loadClip(v,s,pic) {
+    const panel=v.querySelector(".sv-player"), el=q=>panel.querySelector(q);
+    const a=new Audio(s.audio);
+    a.muted=SV.muted;a.defaultMuted=SV.muted;a.controls=false;a.hidden=true;
+    a.preload="auto";panel.append(a);
+    let cues=Array.isArray(s.cues)?s.cues.filter(x=>Array.isArray(x)&&Number.isFinite(x[0])&&typeof x[1]==="string"):[];
+    if(!cues.length && s.section!=="team" && s.text) {
+      const words=s.text.trim().split(/\s+/);
+      for(let i=0;i<words.length;i+=8)cues.push([i/words.length, words.slice(i,i+8).join(" ")]);
+    }
+    const r=SV.player={audio:a,cues,pic,attempt:0,sub:el(".sv-subs span"),time:el(".sv-time"),
+      button:el(".sv-play"),seek:el(".sv-seek"),status:el(".sv-state"),reduce:matchMedia("(prefers-reduced-motion: reduce)").matches};
+    SV.sound=a;
+    panel.hidden=false;
+    v.querySelector(".sv-mute").hidden=false;
+    paintMute(v);
+    el(".sv-subs").classList.remove("sv-full");
+    el(".sv-subs").scrollTop=0;
+    el(".sv-subs").hidden=!cues.length;
+    el(".sv-transcript").textContent=cues.map(x=>x[1]).join(" ");
+    r.status.textContent="";
+    playIcon(r,"play","Play narration");
+    a.onloadedmetadata=a.ondurationchange=a.onseeked=()=>syncClip(r);
+    a.onwaiting=()=>{ if(SV.player===r && !r.failed)r.status.textContent="Loading audio…"; };
+    a.onplaying=()=>{
+      if(SV.player!==r)return;
+      SV.reading=!!v.querySelector("details[open]"); r.blocked=false;
+      r.status.textContent="";playIcon(r,"pause","Pause narration");syncClip(r);
+    };
+    a.onpause=()=>{
+      if(SV.player!==r || a.ended || r.failed)return;
+      SV.reading=true;
+      playIcon(r,"play","Play narration");
+    };
+    a.onended=()=>{
+      if(SV.player!==r)return;
+      SV.ms=SV.dur-800;playIcon(r,"retry","Replay narration");
+    };
+    a.onerror=()=>{
+      if(SV.player!==r)return;
+      r.failed=true;
+      r.sub.parentElement.classList.add("sv-full");
+      r.sub.textContent=r.cues.map(x=>x[1]).join(" ");
+      r.status.textContent="Audio unavailable. Tap retry to reconnect.";
+      playIcon(r,"retry","Retry narration");
+    };
+    syncClip(r);
+    playClip(r);
+  }
+
   function viewer() {
     let v = document.getElementById("iosSV");
     if (v) return v;
@@ -946,32 +1298,54 @@
     v.setAttribute("role", "dialog");
     v.setAttribute("aria-modal", "true");
     v.innerHTML = '<div class="sv-stage"><div class="sv-bars"></div>'
-      + `<div class="sv-head"><span class="sv-av" aria-hidden="true"></span><span class="sv-who"><b></b><small></small></span><button type="button" class="sv-x" aria-label="Close">${I.x}</button></div>`
-      + '<div class="sv-card" aria-live="polite"><div class="sv-k"></div><div class="sv-t"></div></div>'
+      + `<div class="sv-head"><span class="sv-channel"><span class="sv-av" aria-hidden="true"></span><span class="sv-who"><b></b><small></small></span></span><button type="button" class="sv-x" aria-label="Close">${I.x}</button></div>`
+      + '<div class="sv-deck"><div class="sv-card" aria-live="polite"><div class="sv-copy"><div class="sv-k"></div><div class="sv-t"></div></div><span class="sv-pixels" role="status" aria-label="Loading highlight"><i></i><i></i><i></i><i></i><i></i></span></div></div>'
       + `<div class="sv-foot"><button type="button" class="sv-go"><span></span>${I.up}</button></div></div>`;
     document.body.appendChild(v);
-    const stage = v.querySelector(".sv-stage");
+    playerUI(v);
+    const stage = v.querySelector(".sv-deck");
+    for(const [label,glyph,fn] of [["Previous","‹",prev],["Next","›",next]]) {
+      const btn=document.createElement("button");
+      btn.type="button"; btn.className="team-nav"; btn.textContent=glyph;
+      btn.setAttribute("aria-label",label+" highlight");
+      btn.addEventListener("click",e=>{e.stopPropagation();fn();});
+      const foot=v.querySelector(".sv-foot");
+      if(fn===prev)foot.prepend(btn);else foot.append(btn);
+    }
     v.querySelector(".sv-x").addEventListener("click", e => { e.stopPropagation(); close(); });
     v.querySelector(".sv-go").addEventListener("click", e => { e.stopPropagation(); go(); });
     let g = null;
+    const controls=".sv-x, .sv-go, .sv-mute, .sv-player, .team-nav, .team-list, .sv-expand, .sv-expanded .sv-summary";
+    const photoTarget=".sv-news:not(.sv-expanded) .sv-card:has(.sv-hero.loaded), .sv-hero.loaded";
     v.addEventListener("touchstart", e => {
-      if (e.target.closest(".sv-x, .sv-go, audio") || e.touches.length !== 1) return;
+      if (e.target.closest(controls) || e.touches.length !== 1) return;
       const t = e.touches[0];
-      g = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0 };
+      g = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0, photo:e.target.closest(photoTarget) };
       SV.held = true;
       v.classList.add("held");
+      g.hold=setTimeout(()=>{
+        if(!g || !SV.sound || SV.sound.paused || Math.abs(g.dx)+Math.abs(g.dy)>10)return;
+        g.resume=SV.player;SV.sound.pause();
+      },220);
     }, { passive: true });
     v.addEventListener("touchmove", e => {
       if (!g) return;
       const t = e.touches[0];
       g.dx = t.clientX - g.x; g.dy = t.clientY - g.y;
+      const scroll=v.querySelector(".sv-card");
+      if ((v.dataset.k===TEAM || scroll.scrollHeight>scroll.clientHeight+1) && Math.abs(g.dy)>Math.abs(g.dx)) {
+        g.scrolling=true;
+        if(Math.abs(g.dy)>8)SV.reading=true;
+        return;
+      }
       if (g.dy > 0 && g.dy > Math.abs(g.dx)) stage.style.transform = `translateY(${g.dy * 0.7}px) scale(${1 - Math.min(g.dy, 400) / 2400})`;
       else if (Math.abs(g.dx) > 6) stage.style.transform = `translateX(${g.dx * 0.55}px)`;
       e.preventDefault();
     }, { passive: false });
-    const end = () => {
+    const end = event => {
       if (!g) return;
       const d = g;
+      clearTimeout(d.hold);
       g = null;
       SV.held = false;
       SV.touched = Date.now();
@@ -979,46 +1353,73 @@
       stage.style.transition = "transform .22s cubic-bezier(.2,.8,.2,1)";
       stage.style.transform = "";
       setTimeout(() => { stage.style.transition = ""; }, 240);
-      if (d.dy > 110 && d.dy > Math.abs(d.dx)) return close();
+      if(d.resume && !document.hidden)playClip(d.resume);
+      if(event.type==="touchcancel" || d.resume || (d.scrolling && Math.abs(d.dy)>8))return;
+      if (v.dataset.k!==TEAM && d.dy > 110 && d.dy > Math.abs(d.dx)) return SV.expanded ? expandNews(v,false) : close();
       if (Math.abs(d.dx) > 60 && Math.abs(d.dx) > Math.abs(d.dy)) return d.dx < 0 ? jump(1) : jump(-1);
-      if (Date.now() - d.t < 350 && Math.abs(d.dx) < 12 && Math.abs(d.dy) < 12) (d.x < innerWidth / 3 ? prev() : next());
+      if (Date.now() - d.t < 350 && Math.abs(d.dx) < 12 && Math.abs(d.dy) < 12) {
+        if(d.photo?.isConnected)return expandNews(v,!SV.expanded);
+        d.x < innerWidth / 3 ? prev() : next();
+      }
     };
     v.addEventListener("touchend", end);
     v.addEventListener("touchcancel", end);
     v.addEventListener("click", e => {
-      if (Date.now() - SV.touched < 700 || e.target.closest(".sv-x, .sv-go")) return;
+      if (Date.now() - SV.touched < 700 || e.target.closest(controls)) return;
+      if(e.target.closest(photoTarget))return expandNews(v,!SV.expanded);
       (e.clientX < innerWidth / 3 ? prev : next)();
     });
     document.addEventListener("keydown", e => {
-      if (!SV.on) return;
-      if (e.key === "Escape") close();
+      if (!SV.on || e.target.closest?.("input, textarea")) return;
+      if(e.key==="m" && !e.ctrlKey && !e.metaKey)toggleMute(v);
+      else if (e.key === "Escape") SV.expanded ? expandNews(v,false) : close();
       else if (e.key === "ArrowRight") next();
       else if (e.key === "ArrowLeft") prev();
     });
     return v;
   }
 
-  function draw() {
+  function draw(direction = "next") {
     const v = viewer(), h = SV.seq[SV.at], s = SV.slides[SV.i] || {};
     const bars = v.querySelector(".sv-bars"), n = SV.slides.length;
     if (bars.children.length !== n) bars.innerHTML = "<i><b></b></i>".repeat(n);
     [...bars.children].forEach((x, k) => { x.firstChild.style.width = k < SV.i ? "100%" : "0%"; });
     const card = v.querySelector(".sv-card");
+    card.dataset.direction = direction;
+    card.setAttribute("aria-busy", s.wait ? "true" : "false");
+    SV.reading=false;
+    card.scrollTop=0;
     card.classList.toggle("wait", !!s.wait);
-    v.querySelector(".sv-k").textContent = s.kicker || (s.voice ? "Voice note" : "");
+    v.querySelector(".sv-k").textContent = (s.topic ? s.topic + " · " : "") + (s.kicker || (s.voice ? "Voice note" : ""));
     const t = v.querySelector(".sv-t"), txt = s.wait ? "" : s.text || "";
     t.textContent = txt;
     card.querySelectorAll(".sv-extra").forEach(x=>x.remove());
-    if(SV.sound){ SV.sound.pause(); SV.sound=null; }
-    if(s.photo && /^https:\/\//.test(s.photo)) {
-      const pic=new Image(); pic.className="sv-extra sv-photo"; pic.referrerPolicy="no-referrer";
-      pic.alt=s.kicker || ""; pic.onerror=()=>pic.remove(); pic.src=s.photo; card.prepend(pic);
+    resetClip(v);
+    const voiced=!!s.audio && /^\/api\/highlights\/[0-9-]+\/[a-z0-9]+$/.test(s.audio);
+    const photo=typeof s.photo==="string" && /^https:\/\/[^/\s]/i.test(s.photo);
+    const cover=!s.wait && s.section!=="team" && (voiced || photo || s.section==="learn" || !!(s.section && s.kicker));
+    v.classList.toggle("sv-voiced",voiced);
+    v.classList.toggle("sv-cover",cover);
+    v.classList.toggle("sv-page",cover || h.id===TEAM || !!reportKinds[h.id]);
+    const copy=card.querySelector(".sv-copy");
+    if(cover) {
+      v.querySelector(".sv-k").textContent=s.topic || (s.section==="learn"?"Daily lesson":"Briefing");
+      storyArt(card,s.section==="learn");
+      t.textContent=s.kicker || txt;
+      t.dataset.size=t.textContent.length>90?"long":t.textContent.length>55?"medium":"short";
     }
-    if(s.source) {
+    if((s.source || (photo && s.credit)) && !(cover && s.section==="learn" && s.source==="Daily learning")) {
       const credit=document.createElement("small"); credit.className="sv-extra sv-credit";
-      credit.textContent=s.source+(s.photo&&s.credit&&s.credit!==s.source?" · Photo by "+s.credit:"");
-      card.append(credit);
+      credit.textContent=s.source || "";
+      copy.append(credit);
     }
+    if(cover && txt && txt!==t.textContent) {
+      const summary=document.createElement("div");
+      summary.className="sv-extra sv-summary";
+      summary.textContent=txt;
+      copy.append(summary);
+    }
+    const hero=cover && photo ? newsPhoto(v,card,s) : null;
     if(s.values) {
       const bars=document.createElement("div"); bars.className="sv-extra sv-chart";
       const high=Math.max(1,...s.values.map(x=>Math.abs(x||0)));
@@ -1030,30 +1431,30 @@
       });
       card.append(bars);
     }
-    if(s.audio && /^\/api\/highlights\/[0-9-]+\/[a-z0-9]+$/.test(s.audio)) {
-      const audio=SV.sound=new Audio(s.audio); audio.className="sv-extra"; audio.controls=true;
-      audio.onloadedmetadata=()=>{ if(SV.sound===audio && isFinite(audio.duration)) SV.dur=Math.max(SV.dur,audio.duration*1000+1000); };
-      audio.onclick=e=>e.stopPropagation(); card.append(audio); audio.play().catch(()=>{});
-    }
+    if(s.section==="team") teamRows(card,s);
     t.dataset.len = s.small ? "l" : txt.length < 70 ? "s" : txt.length < 160 ? "m" : txt.length < 320 ? "l" : "xl";
     const tm = /^\d{4}-\d{2}-\d{2}[ T](\d{2}:\d{2})/.exec(s.time || ""), d = String(s.time || "");
     v.querySelector(".sv-who small").textContent = tm ? (d.slice(0, 10) === ymd(new Date()) ? "Today " : d.slice(8, 10) + "/" + d.slice(5, 7) + " ") + tm[1]
       : h.kind === "brief" ? "Today" : "";
     v.querySelector(".sv-go span").textContent = h.kind === "brief" ? (s.make ? "Make today's briefing" : "Open the briefing") : "Open chat";
     if(s.link) v.querySelector(".sv-go span").textContent="Read source";
+    if(h.id===TEAM)v.querySelector(".sv-go span").textContent="Open Pulse";
+    if(cover || voiced)v.querySelector(".sv-who small").textContent=n>1 ? (SV.i+1)+" of "+n : s.section==="learn" ? "Listen & learn" : "Today";
     v.querySelector(".sv-go").hidden = !!s.wait || !!reportKinds[h.id];
     v.setAttribute("aria-label", `${h.label}, ${SV.i + 1} of ${n}`);
     card.classList.remove("in");
     void card.offsetWidth;
-    card.classList.add("in");
+    if (!s.wait) card.classList.add("in");
     SV.ms = 0;
     SV.dur = s.wait ? Infinity : Math.min(15000, Math.max(5000, 3500 + txt.length * 38));
+    if (voiced)loadClip(v,s,hero);
     if (!s.wait && SV.i === n - 1) seen(h);
   }
 
   function seen(h) {
     SV.seen.add(h.kind + ":" + h.id);
     if (h.kind === "brief") { if (SV.briefDay) keep.set("ios.seen.brief", SV.briefDay); return; }
+    if(h.id===TEAM) return;
     const c = SV.chat, meta = chatList().find(x => x.id === h.id);
     if (!c || !c.meta || typeof shows !== "function") return;
     const s = shows(c);
@@ -1067,11 +1468,12 @@
     SV.last = performance.now();
     const tick = now => {
       if (!SV.on) return;
-      if (!SV.held) SV.ms += Math.min(now - SV.last, 100);
+      if(SV.player && !SV.sound.ended)syncClip(SV.player);
+      else if(!SV.held && !SV.reading && !SV.expanded && !document.hidden)SV.ms+=Math.min(now-SV.last,100);
       SV.last = now;
       const p = Math.min(1, SV.ms / SV.dur), b = document.querySelector("#iosSV .sv-bars > i:nth-child(" + (SV.i + 1) + ") > b");
       if (b) b.style.width = (p * 100).toFixed(2) + "%";
-      if (p >= 1) next();
+      if (p >= 1 && !SV.expanded) next();
       SV.raf = requestAnimationFrame(tick);
     };
     SV.raf = requestAnimationFrame(tick);
@@ -1080,7 +1482,7 @@
     if (SV.slides[SV.i] && SV.slides[SV.i].wait) return;
     if (SV.i + 1 < SV.slides.length) { SV.i++; draw(); } else jump(1);
   }
-  function prev() { if (SV.i > 0) { SV.i--; draw(); } else jump(-1); }
+  function prev() { if (SV.i > 0) { SV.i--; draw("prev"); } else jump(-1); }
   function jump(d) {
     const to = SV.at + d;
     if (to >= 0 && to < SV.seq.length) return show(to, d < 0 ? -1 : 0);
@@ -1090,6 +1492,7 @@
     const h = SV.seq[SV.at];
     const link=(SV.slides[SV.i]||{}).link;
     close();
+    if(h.id===TEAM) {post({open:"pulse"});return;}
     if(link && /^https:\/\//.test(link)){ const a=document.createElement("a"); a.href=link; a.rel="noreferrer"; a.click(); return; }
     const b = button(h);
     if (!b) return;
@@ -1099,7 +1502,7 @@
   }
   function close(handoff) {
     if (!SV.on) return;
-    if(SV.sound){ SV.sound.pause(); SV.sound=null; }
+    resetClip(document.getElementById("iosSV"),true);
     SV.on = false;
     SV.tok++;
     cancelAnimationFrame(SV.raf);
@@ -1288,6 +1691,24 @@
     mooCard(); herPics(); pulseRow(); who();
   }
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(all); } };
+
+  let drawerTab = document.documentElement.dataset.tab;
+  addEventListener("moo:tabs", () => {
+    const tab = document.documentElement.dataset.tab;
+    if (drawerTab === tab) return;
+    drawerTab = tab;
+    dispatchEvent(new Event("kosmos:tabchange"));
+  });
+  addEventListener("kosmos:tabchange", () => {
+    const active = document.activeElement;
+    if (active && active.closest("#drawer,#sheet,#side,.mx-how,#iosSV")) active.blur();
+    PAST.day = "";
+    window.MooHold?.close(false);
+    if (typeof closeDrawer === "function" && document.getElementById("drawer")) closeDrawer();
+    if (typeof closeSheet === "function" && document.getElementById("sheet")) closeSheet();
+    if (typeof closeSide === "function" && document.getElementById("side")) closeSide();
+    if (SV.on) close();
+  });
 
   function start() {
     all();

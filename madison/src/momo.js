@@ -9,7 +9,7 @@ import { Stage } from "./stage.js";
 import { Closet } from "./closet.js";
 import { Lips } from "./lips.js";
 import { MomoFace } from "./momo/momo_face.js";
-import { applyMomoLook, addHook, momoPores } from "./momo/momo_look.js";
+import { applyMomoLook, addHook, momoPores, momoWrinkles } from "./momo/momo_look.js";
 import { momoTone } from "./momo/momo_tone.js";
 import { MomoWardrobe } from "./momo/momo_wardrobe.js";
 import { MomoSprings } from "./momo/momo_physics.js";
@@ -80,12 +80,9 @@ const MOUTH = /^mouth(Frown|Shrug|Press|Stretch|Pucker|Roll|Upper|Funnel)/;
 const TIP = [-.10, -.22, -.30, -.30];
 const MAX = { jawOpen: .42, eyeSquint: .6, noseSneer: .4, mouthUpperUp: .58, eyeWide: .75, browInnerUp: 1.25, browOuterUp: 1.3, browDown: 1.35, mouthSmile: 1.12, momoSmileWide: 1.1 };
 
-const LOOKS = {
-  studio: { name: "Soft studio", bg: ["#7d766f", "#4d4742"], tint: [1, 1, 1], exp: 1 },
-  warm: { name: "Warm lamp", bg: ["#3b2d24", "#1c1613"], tint: [1.10, .90, .70], exp: .92 },
-  daylight: { name: "Daylight", bg: ["#e9eff4", "#c9d4dd"], tint: [.97, 1.0, 1.06], exp: 1.08 },
-  night: { name: "Evening", bg: ["#1b2233", "#0c1019"], tint: [.80, .88, 1.10], exp: .74 },
-};
+const ROOMS = ["morning", "day", "evening", "night"];
+const ROOM_NAME = { morning: "Morning", day: "Day", evening: "Evening", night: "Night" };
+const ROOM_BG = { morning: ["#9c8a70", "#4b3f31"], day: ["#a99d90", "#544c44"], evening: ["#6e4b31", "#2b1d13"], night: ["#211d1d", "#0b0a0a"] };
 
 let reads = true;
 const WRAP = { 33071: THREE.ClampToEdgeWrapping, 33648: THREE.MirroredRepeatWrapping, 10497: THREE.RepeatWrapping };
@@ -112,7 +109,7 @@ class Momo {
   constructor() {
     this.hidden = true; this.ready = false; this.stage = new Stage(K); this.talk = new Talk(); this.lips = new Lips(K);
     this.voice = { v: 0, round: 0, hum: false, at: 0 }; this.lip = { j: 0, r: 0, h: 0, w: 0, peak: 0, want: 0 };
-    this.feel = new Feel(); this.look = K.get("kosmos.momo.look") || "studio"; this.bright = parseFloat(K.get("kosmos.momo.bright") || "1") || 1;
+    this.feel = new Feel(); this.look = K.get("kosmos.momo.room") || "auto"; this.bright = parseFloat(K.get("kosmos.momo.bright") || "1") || 1;
     this.touchKick = null; this.last = 0; this.raf = 0; this.step = 0; this.q = { level: 0, sum: 0, n: 0, was: 0, done: false };
     this.tq = new THREE.Quaternion(); this.tx = new V3(1, 0, 0); this.loop = this.loop.bind(this);
     K.on(ev => { if (ev.type === "heard") this.talk.note = ev.text; else if (ev.type === "line") this.lips.event({ ...ev, type: "audio" }); else { this.lips.event(ev); this.feel.event(ev); } });
@@ -188,6 +185,7 @@ class Momo {
   free() {
     if (!this.hidden || !this.canvas) return;
     this.run = (this.run || 0) + 1; this.ready = false; this.watch?.disconnect(); this.tone?.dispose();
+    this.closet?.makeup?.dispose();
     this.scene?.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const v of Object.values(o.material)) if (v?.isTexture) v.dispose(); o.material.dispose(); } });
     this.renderer?.dispose(); this.renderer?.forceContextLoss(); this.canvas.remove(); this.note.remove();
     for (const k of ["renderer", "canvas", "scene", "tone", "root", "moves", "nodes", "contact", "springs", "face", "wr", "spots", "note", "key", "eyes", "closet"]) this[k] = null;
@@ -213,7 +211,7 @@ class Momo {
       css.textContent = `[data-style="${ME}"] #art,[data-style="${ME}"] #photo{visibility:hidden!important} #momo3d~[hidden]{display:none!important}`;
       document.head.appendChild(css);
     }
-    const L = LOOKS[this.look] || LOOKS.studio; face.style.background = `linear-gradient(${L.bg[0]},${L.bg[1]})`;
+    this.faceEl = face; const bg = ROOM_BG[this.roomNow()] || ROOM_BG.day; face.style.background = `linear-gradient(${bg[0]},${bg[1]})`;
     try { this.renderer = new THREE.WebGLRenderer({ canvas: c, antialias: false, powerPreference: "high-performance" }); }
     catch (e) { this.fail("The phone gives no 3D graphics here (" + (e && e.message || e) + ")."); return; }
     const r = this.renderer;
@@ -272,29 +270,29 @@ class Momo {
   async model(n) { const b = await this.file(n); return new GLTFLoader().register(astc).parseAsync(b.buffer.byteLength === b.length ? b.buffer : b.slice().buffer, ""); }
   async her() {
     const g = await this.model("momo.glb"), ex = g.parser.json.extras, part = i => g.parser.getDependency("bufferView", i);
-    return [g.scene, await part(ex.lut), await part(ex.hdr)];
+    return [g.scene, await part(ex.lut), await part(ex.hdr), ex.plate === undefined ? null : await part(ex.plate)];
   }
 
   async load(run) {
     const r = this.renderer, gone = () => run !== this.run;
     const cfg = this.cfg = JSON.parse(new TextDecoder().decode(await this.file("momo.json"))); if (gone()) return;
     const pores = this.fetched("momo-pores.json").then(b => JSON.parse(new TextDecoder().decode(b))).catch(() => null);
-    const [root, lut, hdr] = await this.her(); if (gone()) return;
+    const [root, lut, hdr, plate] = await this.her(); if (gone()) return;
     this.root = root; this.tone = await momoTone(r, lut);
-    const h = new HDRLoader().parse(hdr), sky = new THREE.DataTexture(h.data, h.width, h.height, THREE.RGBAFormat, h.type);
-    Object.assign(sky, { colorSpace: THREE.LinearSRGBColorSpace, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, flipY: true, mapping: THREE.EquirectangularReflectionMapping, needsUpdate: true });
-    const pm = new THREE.PMREMGenerator(r), S = this.scene; S.environment = pm.fromEquirectangular(sky).texture; pm.dispose(); sky.dispose();
-    const L = cfg.light, B = v => new V3(v[0], v[2], -v[1]), at = B(L.key.at), kp = B(L.key.loc), d = kp.distanceTo(at), R = L.key.size / 2, dyn = .85;
-    S.environmentIntensity = L.hdri_strength * .3 * dyn; S.environmentRotation.set(0, Math.PI + (L.hdri_turn || 0) * Math.PI / 180, 0);
-    const key = this.key = new THREE.DirectionalLight(new THREE.Color().setRGB(...L.key.color, THREE.LinearSRGBColorSpace), L.key.power / (Math.PI * (d * d + R * R)) * dyn);
-    key.position.copy(kp); key.target.position.copy(at); S.add(key, key.target); key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
-    Object.assign(key.shadow.camera, { left: -1.2, right: 1.2, top: 1.2, bottom: -1.2, near: d - 1.5, far: d + 1.5 }); key.shadow.camera.updateProjectionMatrix();
+    const L = cfg.light, S = this.scene; this.roomOn = cfg.rooms?.built || null;
+    const key = this.key = new THREE.DirectionalLight(); S.add(key, key.target); key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
+    Object.assign(key.shadow.camera, { left: -1.2, right: 1.2, top: 1.2, bottom: -1.2 });
     Object.assign(key.shadow, { radius: 6.25, blurSamples: 10, bias: -.0004, normalBias: .003 });
+    this.sky(hdr, L); this.keyAt(L.key);
+    if (plate) this.tone.plate(await this.plateTex(plate)); if (gone()) return;
     const holder = new THREE.Group(); holder.add(root); S.add(holder); this.holder = holder;
     applyMomoLook(root, cfg.cfg, S, { aniso: 4 });
     try { await momoPores(root, await pores, { aniso: 4 }); } catch (e) { console.warn("Momo: no pores", e); } if (gone()) return;
+    if (cfg.wrinkles) try { const wg = await this.model(cfg.wrinkles.file); this.wrinkles = momoWrinkles(root, await wg.parser.getDependency("texture", 0), cfg.wrinkles); } catch (e) { console.warn("Momo: no wrinkles", e); }
+    if (gone()) return;
     const face = this.face = new MomoFace(root, cfg.cfg); this.names = face.names; face.update(); this.blushOn(root);
     const wr = this.wr = new MomoWardrobe({ root, wardrobe: cfg.wardrobe, base: "", loader: { loadAsync: n => this.model(n) }, scene: S, look: { aniso: 4 } });
+    wr.relit = (tag, scene) => { const to = this.relighting || this.roomOn; return to && to !== cfg.rooms?.built ? this.litLoad(to, tag, scene).then(x => this.litApply(x)) : null; };
     wr.coverLight(key, { size: 1024 });
     root.traverse(m => { if (m.isMesh && /Legs/.test(m.material.name)) m.receiveShadow = false; });
     await wr.wear(Closet.last(K, cfg.wardrobe)).catch(() => wr.wear(cfg.wardrobe.default)); if (gone()) return;
@@ -308,8 +306,10 @@ class Momo {
     root.updateMatrixWorld(true);
     this.tongue = ["tongue02", "tongue03", "tongue04", "tongue05"].map(n => root.getObjectByName(n)).filter(Boolean).map(b => [b, b.quaternion.clone()]);
     const head = root.getObjectByName("head"); this.headBone = head; this.box.top = head.getWorldPosition(new V3()).y + .2;
+    if (cfg.rooms && this.roomNow() !== this.roomOn) { await this.relight(this.roomNow()); if (gone()) return; }
     this.feet(); heels(); this.applyLook(); this.size(); this.frameNow(1, true);
     this.closet = new Closet(this, K);
+    this.closet.makeup?.restore();
     this.watch = new ResizeObserver(() => this.size()); this.watch.observe(this.canvas);
     for (let i = 0; i < 3; i++) this.pose(1 / 60, performance.now());
     r.shadowMap.needsUpdate = true;
@@ -357,8 +357,75 @@ class Momo {
   }
 
   applyLook() {
-    const L = LOOKS[this.look] || LOOKS.studio;
-    this.tone?.exposure(Math.pow(2, this.cfg?.light?.exposure || 0) * L.exp * this.bright).tint(...L.tint).background(new THREE.Color(L.bg[0]), new THREE.Color(L.bg[1]));
+    const R = this.cfg?.rooms?.list?.[this.roomOn], bg = R?.bg || ROOM_BG[this.roomOn] || ROOM_BG.day, c = v => new THREE.Color(v);
+    this.tone?.exposure(Math.pow(2, R ? R.exposure : this.cfg?.light?.exposure || 0) * this.bright).tint(1, 1, 1).background(c(bg[0]), c(bg[1]));
+    if (this.faceEl) this.faceEl.style.background = `linear-gradient(${bg[0]},${bg[1]})`;
+  }
+  roomList() { const L = this.cfg?.rooms?.list || {}; return ROOMS.filter(r => L[r]).map(r => [r, ROOM_NAME[r]]); }
+  lookShown() { return ROOMS.includes(this.look) && this.cfg?.rooms?.list?.[this.look] ? this.look : "auto"; }
+  roomNow() {
+    const RS = this.cfg?.rooms; if (ROOMS.includes(this.look) && (!RS || RS.list[this.look])) return this.look;
+    const h = new Date().getHours(), H = RS?.hours || { morning: [6, 10], day: [10, 17], evening: [17, 20], night: [20, 6] };
+    for (const [k, [a, b]] of Object.entries(H)) if (a < b ? h >= a && h < b : h >= a || h < b) if (!RS || RS.list[k]) return k;
+    return RS?.built || "day";
+  }
+  sky(hdr, L) {
+    const h = new HDRLoader().parse(hdr), t = new THREE.DataTexture(h.data, h.width, h.height, THREE.RGBAFormat, h.type);
+    Object.assign(t, { colorSpace: THREE.LinearSRGBColorSpace, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, flipY: true, mapping: THREE.EquirectangularReflectionMapping, needsUpdate: true });
+    const pm = new THREE.PMREMGenerator(this.renderer), S = this.scene, old = S.environment, oldI = S.environmentIntensity, env = pm.fromEquirectangular(t).texture; pm.dispose(); t.dispose();
+    S.environment = env; S.environmentIntensity = (L.hdri_strength ?? 1) * .3 * .85; S.environmentRotation.set(0, Math.PI + (L.hdri_turn || 0) * Math.PI / 180, 0);
+    if (old) {
+      this.root?.traverse(o => { const m = o.isMesh && o.material; if (!m || m.envMap !== old) return; m.envMap = env; m.envMapRotation.copy(S.environmentRotation); m.envMapIntensity *= S.environmentIntensity / (oldI || 1); });
+      old.dispose();
+    }
+  }
+  keyAt(K) {
+    const B = v => new V3(v[0], v[2], -v[1]), at = B(K.at), kp = B(K.loc), d = kp.distanceTo(at), R = K.size / 2, key = this.key;
+    key.color.setRGB(...K.color, THREE.LinearSRGBColorSpace); key.intensity = K.power / (Math.PI * (d * d + R * R)) * .85;
+    key.position.copy(kp); key.target.position.copy(at); key.target.updateMatrixWorld();
+    Object.assign(key.shadow.camera, { near: Math.max(.05, d - 1.5), far: d + 1.5 }); key.shadow.camera.updateProjectionMatrix();
+  }
+  async plateTex(bytes) {
+    const url = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+    try { const t = await new THREE.TextureLoader().loadAsync(url); return Object.assign(t, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: false, minFilter: THREE.LinearFilter, needsUpdate: true }); }
+    finally { URL.revokeObjectURL(url); }
+  }
+  async litLoad(room, tag, scene) {
+    const R = this.cfg.rooms.list[room], n = tag === "momo" ? R.file : R.items?.[tag]; if (!n) return { out: [] };
+    const g = await this.model(n), lit = g.parser.json.extras?.lit || {}, mats = {}, out = [];
+    scene.traverse(o => { if (o.isMesh && o.material?.emissiveMap) (mats[o.material.name] ||= new Set()).add(o.material); });
+    for (const [mn, [i, k]] of Object.entries(lit)) {
+      if (!mats[mn]) continue;
+      const t = await g.parser.getDependency("texture", i); Object.assign(t, { colorSpace: THREE.SRGBColorSpace, anisotropy: 4 });
+      for (const m of mats[mn]) out.push([m, t, k]);
+    }
+    return { out, g };
+  }
+  litApply({ out }, room = this.roomOn) {
+    const gone = new Set(), makeup = this.closet?.makeup;
+    for (const [m, t, k] of out) {
+      const styled = makeup?.head === m;
+      const old = styled ? makeup.relight(t, room) : m.emissiveMap;
+      if (old && old !== t) gone.add(old);
+      if (!styled) m.emissiveMap = t;
+      m.emissiveIntensity = k;
+    }
+    for (const t of gone) if (!out.some(([m]) => m.emissiveMap === t)) t.dispose();
+  }
+  async relight(room) {
+    const RS = this.cfg?.rooms, R = RS?.list?.[room]; if (!R || room === this.roomOn || this.relighting) return;
+    this.relighting = room;
+    try {
+      const base = await this.litLoad(room, "momo", this.root), ex = base.g.parser.json.extras, part = i => base.g.parser.getDependency("bufferView", i);
+      const all = [base]; for (const [tag, p] of Object.entries(this.wr?.got || {})) all.push(await this.litLoad(room, tag, p.scene));
+      const plate = ex.plate === undefined ? null : await this.plateTex(await part(ex.plate)), hdr = await part(ex.hdr);
+      if (!this.root) return;
+      for (const x of all) this.litApply(x, room);
+      this.sky(hdr, R); this.keyAt(R.key); this.tone.plate(plate); this.roomOn = room; this.applyLook();
+      if (this.renderer) this.renderer.shadowMap.needsUpdate = true;
+    } catch (e) { console.warn("Momo: the room's light", room, e); }
+    finally { this.relighting = null; }
+    if (this.ready && this.roomNow() !== room && this.roomNow() !== this.roomOn) this.relight(this.roomNow());
   }
 
   phone(gx, gy, gz, ax, ay, az) { this.motion = gx == null ? null : { g: new V3(gx, gy, gz), a: new V3(ax, ay, az), t: performance.now() }; }
@@ -378,9 +445,10 @@ class Momo {
   }
   frameNow(dt = 1 / 60, now = false) { this.stage.frame(this.cam, this.headBone.getWorldPosition(this.hp || (this.hp = new V3())), this.box.top + this.wr.lift, dt, now); }
   light(look, bright) {
-    if (LOOKS[look]) { this.look = look; K.set("kosmos.momo.look", look); }
+    if (look === "auto" || ROOMS.includes(look)) { this.look = look; K.set("kosmos.momo.room", look); }
     if (bright) { this.bright = clamp(+bright || 1, .6, 1.5); K.set("kosmos.momo.bright", this.bright); }
     this.applyLook();
+    if (this.ready && this.cfg?.rooms && this.roomNow() !== this.roomOn) this.relight(this.roomNow());
   }
 
   loop(t) {
@@ -390,6 +458,7 @@ class Momo {
     const real = this.last ? (t - this.last) / 1000 : 1 / 60; this.last = t;
     const dt = Math.min(.05, real);
     try { this.pose(dt, t); this.draw(dt); } catch (e) { this.fail("drawing stopped (" + (e && e.message || e) + ")"); return; }
+    if (this.cfg?.rooms && t - (this.roomAt || 0) > 30000) { this.roomAt = t; if (!this.relighting && this.roomNow() !== this.roomOn) this.relight(this.roomNow()); }
     this.pace(real);
   }
   draw(dt) {

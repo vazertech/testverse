@@ -16,6 +16,8 @@ jobs:
         run: |
           swiftc -o parity App/Routine/RoutineModel.swift App/Routine/RoutinePlan.swift tools/parity/main.swift
           ./parity tools/parity/cases.json
+          swiftc -o weekdays App/Routine/RoutineModel.swift App/Routine/RoutinePlan.swift App/Routine/RoutineWeekRule.swift tools/parity/week/main.swift
+          ./weekdays
           swiftc -o gymparity App/Gym/GymLoad.swift tools/parity/gym/main.swift
           ./gymparity tools/parity/gym_cases.json
       - name: The alarm sounds, and what AlarmKit says about its buttons

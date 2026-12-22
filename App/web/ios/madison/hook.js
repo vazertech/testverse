@@ -37,12 +37,12 @@
     state() {
       const m = K.momo3d, v = m?.stage?.v, L = window.MooDeskLight?.get?.() || {}, w = document.body?.dataset.wake || "", who = $("face")?.dataset.style === "photo" ? "photo" : ME;
       return {
-        who, ready: who === ME && !!m?.ready, why,
+        who, ready: who === ME && !!m?.ready, why: why || (who === ME && m?.closet?.makeup?.why) || "",
         view: who === ME ? m?.stage?.room?.back.m || v?.m || "waist" : K.rig?.framing === "full" ? "full" : "face",
         moved: !!v && who === ME && (Math.abs(v.z - 1) > .02 || Math.hypot(v.x, v.y) > .01 || Math.abs(Math.sin(v.t / 2)) > .02),
-        look: m?.look || K.get("kosmos.momo.look") || "studio", bright: m?.bright || +K.get("kosmos.momo.bright") || 1,
+        look: m?.lookShown?.() || "auto", rooms: who === ME ? m?.roomList?.() || [] : [], bright: m?.bright || +K.get("kosmos.momo.bright") || 1,
         light: [+L.bright || 1, Number.isFinite(+L.edge) ? +L.edge : 1, Number.isFinite(+L.colour) ? +L.colour : 1],
-        captions: K.get("kosmos.video.cc") !== "0", voice: $("voice-provider")?.value || "elevenlabs",
+        captions: K.get("kosmos.video.cc") !== "0",
         quiet: !!$("motion-toggle")?.checked, awake: !!$("always-active")?.checked,
         taught: !!w && w !== "untrained", wake: $("wake-toggle")?.textContent === "Mute Momo",
         room: who === ME && m?.closet ? m.closet.state() : null,
@@ -57,7 +57,6 @@
       else if (key === "light") window.MooDeskLight?.set?.({ bright: val[0], edge: val[1], colour: val[2] });
       else if (key === "lightReset") window.MooDeskLight?.reset?.();
       else if (key === "captions") { K.set("kosmos.video.cc", val ? "1" : "0"); document.documentElement.classList.toggle("kosmos-nocc", !val); }
-      else if (key === "voice") { const s = $("voice-provider"); if (s) { s.value = val; s.dispatchEvent(new Event("change")); } }
       else if (key === "quiet") flip("motion-toggle", !!val); else if (key === "awake") flip("always-active", !!val);
       else if (key === "wake") { if (($("wake-toggle")?.textContent === "Mute Momo") !== !!val) $("wake-toggle")?.click(); }
       else if (key === "teach") $("retrain")?.click(); else if (key === "forget") $("forget-voice")?.click();
