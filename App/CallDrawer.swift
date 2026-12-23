@@ -194,6 +194,8 @@ private struct CallSlider: View {
 
 struct Wardrobe: View {
     static let shelf: CGFloat = 188
+    @StateObject private var emoteShelf = EmoteShelf()
+    @State private var browseEmotes = false
     @ObservedObject private var desk = DeskPage.shared
     let done: () -> Void
 
@@ -219,7 +221,10 @@ struct Wardrobe: View {
                     makeupButton(makeup)
                 }
                 if room.slots.contains(where: { $0.key == "emotes" }) {
-                    tool("figure.wave", "Emotes", on: room.tab == "emotes") { desk.set("tab", "emotes") }
+                    tool("figure.wave", "Emotes", on: room.tab == "emotes") {
+                        if room.tab != "emotes" { desk.set("tab", "emotes") }
+                        browseEmotes = true
+                    }
                 }
                 tool("arrow.counterclockwise", "Her first clothes") { desk.set("first", true) }
                 tool("shuffle", "Surprise me") { desk.set("shuffle", true) }
@@ -240,6 +245,9 @@ struct Wardrobe: View {
                     .padding(.horizontal, 10).padding(.bottom, 4)
             }
         }
+        .sheet(isPresented: $browseEmotes) { EmotePicker(shelf: emoteShelf) }
+        .onChange(of: room.open) { _, open in if !open { browseEmotes = false } }
+        .onChange(of: room.tab) { _, tab in if tab != "emotes" { browseEmotes = false } }
         .animation(.snappy(duration: 0.22), value: room.tab)
         .opacity(room.bare ? 0 : 1)
         .allowsHitTesting(!room.bare)
@@ -302,7 +310,15 @@ struct Wardrobe: View {
         let failed = s.key == "makeup" && !room.why.isEmpty
         return VStack(alignment: .leading, spacing: failed ? 4 : 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(s.name).font(.headline).foregroundStyle(.white).fixedSize()
+                if s.key == "emotes" {
+                    Button { browseEmotes = true } label: {
+                        Label("Libraries", systemImage: "books.vertical").font(.headline)
+                            .foregroundStyle(.white).fixedSize().contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Search emote libraries")
+                } else {
+                    Text(s.name).font(.headline).foregroundStyle(.white).fixedSize()
+                }
                 Spacer(minLength: 0)
                 Text(room.why.isEmpty ? s.short : room.why)
                     .font(failed ? .footnote : .subheadline).foregroundStyle(.white.opacity(failed ? 1 : 0.72))

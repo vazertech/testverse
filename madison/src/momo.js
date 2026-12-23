@@ -11,7 +11,7 @@ import { Lips } from "./lips.js";
 import { MomoFace } from "./momo/momo_face.js";
 import { applyMomoLook, addHook, momoPores, momoWrinkles } from "./momo/momo_look.js";
 import { momoTone } from "./momo/momo_tone.js";
-import { MomoWardrobe } from "./momo/momo_wardrobe.js";
+import { MomoWardrobe, bindClothedFit } from "./momo/momo_wardrobe.js";
 import { MomoSprings } from "./momo/momo_physics.js";
 import { MomoMoves } from "./momo/momo_moves.js";
 import { MomoContact } from "./momo/momo_contact.js";
@@ -276,6 +276,7 @@ class Momo {
   async load(run) {
     const r = this.renderer, gone = () => run !== this.run;
     const cfg = this.cfg = JSON.parse(new TextDecoder().decode(await this.file("momo.json"))); if (gone()) return;
+    const fitted = this.fetched("momo-fit.json").then(b => JSON.parse(new TextDecoder().decode(b))).catch(() => null);
     const pores = this.fetched("momo-pores.json").then(b => JSON.parse(new TextDecoder().decode(b))).catch(() => null);
     const [root, lut, hdr, plate] = await this.her(); if (gone()) return;
     this.root = root; this.tone = await momoTone(r, lut);
@@ -296,6 +297,7 @@ class Momo {
     wr.coverLight(key, { size: 1024 });
     root.traverse(m => { if (m.isMesh && /Legs/.test(m.material.name)) m.receiveShadow = false; });
     await wr.wear(Closet.last(K, cfg.wardrobe)).catch(() => wr.wear(cfg.wardrobe.default)); if (gone()) return;
+    fitted.then(data => { if (data && !gone() && !bindClothedFit(wr, data)) console.warn("Momo: incompatible fit"); }).catch(() => {});
     const heels = wr.barefoot();
     const contact = this.contact = new MomoContact(root), nodes = this.nodes = new MomoNodes(root, contact, cfg.wardrobe.items);
     contact.dress(); nodes.dress();

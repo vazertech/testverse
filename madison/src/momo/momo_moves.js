@@ -287,6 +287,34 @@ export class MomoMoves {
 
   _drop(a, h, c, s) { const l = (p, q) => p.clone().slerp(q, s), x = l(a, h), y = l(h, c); return l(l(x, h), l(h, y)); }
 
+  installLibraryClip(clip) {
+    const { id, q, label, duration, enter, parts, strength, contactMM } = clip || {};
+    if (!/^[a-f0-9]{16}$/.test(id) || !q || typeof label !== "string" || !label.trim() ||
+        !Number.isFinite(duration) || duration < 1 || duration > 15 || !Number.isFinite(enter) || enter <= 0 || enter * 2 >= duration ||
+        !Number.isFinite(strength) || strength < .1 || strength > 1 || !Array.isArray(parts) || !parts.length ||
+        parts.some(p => !["L", "R", "head", "torso"].includes(p))) return null;
+    const pose = {};
+    for (const n of Object.keys(this.D.rest)) {
+      const v = q[n];
+      if (!Array.isArray(v) || v.length !== 4 || !v.every(Number.isFinite) || Math.abs(Math.hypot(...v) - 1) > .002) return null;
+      pose[n] = new Q(...v).normalize();
+    }
+    const key = "library_" + id, p = "x_" + key;
+    const e = { label: label.slice(0, 150), use: Object.fromEntries(parts.map(part => [part, strength])),
+      keys: [{ p, t: enter, hold: duration - 2 * enter }, { p: null, t: duration }], face: [], look: [[0, 1, 0, 0]] };
+    if (Array.isArray(contactMM)) e.contactMM = contactMM;
+    const expired = this.libraryPrevious;
+    this.libraryPrevious = this.libraryKey;
+    this.poses[p] = pose;
+    this.D.emotes[key] = e;
+    this.libraryKey = key;
+    if (expired && expired !== key && expired !== this.libraryPrevious) {
+      delete this.poses["x_" + expired];
+      delete this.D.emotes[expired];
+    }
+    return key;
+  }
+
   _pose(P, n, mirror) { if (!mirror) return P[n]; const q = P[swapSide(n)]; return new Q(q.x, -q.y, -q.z, q.w); }
   _add(a, mirror) { const o = {}; for (const [n, v] of Object.entries(a || {})) o[mirror ? swapSide(n) : n] = mirror ? [v[0], -v[1], -v[2]] : v; return o; }
   _target(ref, x, mirror) {

@@ -63,6 +63,7 @@
       else if (key === "room") { if (val) c?.enter(+val); else c?.leave(); }
       else if (key === "tab") c?.go(val); else if (key === "wear") c?.wear(val[0], val[1]);
       else if (key === "emote") c?.act(val);
+      else if (key === "libraryEmote") c?.library(val);
       else if (key === "shuffle") c?.shuffle(); else if (key === "first") c?.reset();
       K.tell();
     },

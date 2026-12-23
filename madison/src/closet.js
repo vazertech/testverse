@@ -40,7 +40,14 @@ export class Closet {
     const busy = face ? (face.busy ? "makeup." + face.busy : null) : this.busy;
     return { open: this.open, bare: !!this.bare, tab: this.tab, busy, why: face ? face.why : this.why, slots };
   }
-  emotes() { return Object.entries(this.m.moves?.D?.emotes || {}).filter(([k, e]) => !k.startsWith("_") && e?.label && e.keys?.length).map(([k, e]) => ({ key: k, name: e.label })); }
+  emotes() { return Object.entries(this.m.moves?.D?.emotes || {}).filter(([k, e]) => !k.startsWith("_") && (!k.startsWith("library_") || k === this.m.moves.libraryKey) && e?.label && e.keys?.length).map(([k, e]) => ({ key: k, name: e.label })); }
+  library(clip) {
+    if (!this.open || this.tab !== "emotes" || !this.m.ready) return;
+    const key = this.m.moves?.installLibraryClip(clip);
+    if (!key) { this.why = "This clip needs a newer rig."; this.K.tell?.(); return; }
+    this.why = "";
+    this.act(key);
+  }
   act(key) {
     const m = this.m; if (!m.ready || !m.moves?.D?.emotes?.[key] || key.startsWith("_")) return;
     if (this.tab !== "emotes") this.go("emotes");

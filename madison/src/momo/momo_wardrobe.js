@@ -145,6 +145,7 @@ export class MomoWardrobe {
       else Object.assign(m, { map: n.map, roughnessMap: n.rmap, roughness: n.rough }), m.color.copy(n.color);
       m.needsUpdate = true;
     }
+    this.updateFit?.();
     return act;
   }
 
@@ -192,4 +193,39 @@ export class MomoWardrobe {
     });
     return cl;
   }
+}
+
+export function bindClothedFit(wr, data) {
+  if (data?.version !== 1 || !Array.isArray(data.rows) || !data.rows.length || wr.updateFit) return false;
+  let body;
+  wr.root.traverse(o => { if (o.isSkinnedMesh && o.material?.name === "phone_Body") body = o; });
+  const g = body?.geometry, p = g?.attributes.position, t = g?.attributes.uv;
+  if (!p || !t || data.count !== p.count || data.count !== t.count || data.rows.length > p.count) return false;
+  const changes = [], seen = new Set();
+  for (const row of data.rows) {
+    if (!Array.isArray(row) || row.length !== 11 || !row.every(Number.isFinite)) return false;
+    const [i, x, y, z, u, v, dx, dy, dz, du, dv] = row;
+    if (!Number.isInteger(i) || i < 0 || i >= p.count || seen.has(i) || Math.hypot(dx, dy, dz) > .006 ||
+        Math.max(Math.abs(du), Math.abs(dv)) > .03 || Math.min(u + du, v + dv) < 0 || Math.max(u + du, v + dv) > 1) return false;
+    const old = [p.getX(i), p.getY(i), p.getZ(i), t.getX(i), t.getY(i)];
+    if (old.some((a, k) => Math.abs(a - row[k + 1]) > .00001)) return false;
+    changes.push({ i, old, next: [x + dx, y + dy, z + dz, u + du, v + dv] });
+    seen.add(i);
+  }
+  let active = false;
+  wr.updateFit = () => {
+    const worn = wr.worn().filter(tag => wr.got[tag]?.scene.visible);
+    const apply = dressed(wr.W, worn, wr.choice.hide || []);
+    if (active === apply) return;
+    for (const r of changes) {
+      const [x, y, z, u, v] = apply ? r.next : r.old;
+      p.setXYZ(r.i, x, y, z);
+      t.setXY(r.i, u, v);
+    }
+    p.needsUpdate = t.needsUpdate = true;
+    g.computeBoundingSphere();
+    active = apply;
+  };
+  wr.updateFit();
+  return active;
 }
