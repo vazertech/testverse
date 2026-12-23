@@ -62,6 +62,10 @@ final class RoutineSync: ObservableObject {
                 RoutineStore.shared.tick()
                 await self?.pull()
                 await RoutinePlay.shared.look()
+                if RoutineAlarms.shared.stale {
+                    RoutineAlarms.shared.reschedule()
+                    self?.changed()
+                }
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
             }
         }
@@ -118,7 +122,7 @@ final class RoutineSync: ObservableObject {
                 } else if store.isOff(b, day) { state = "off" }
                 return ["id": b.id, "key": b.key, "kind": b.kind, "title": b.title, "sub": b.cut > 0 ? "\(b.cut) min less today" : "",
                         "tip": store.tip(b, day)?.line ?? "", "start": Int(start), "end": Int(start) + b.mins * 60000,
-                        "ring": b.ring && (b.of.isEmpty || !Routine.stays.contains(b.kind)) && !store.settled(day, b), "state": state,
+                        "ring": store.dayData(day).alarmEnabled(b) && (b.of.isEmpty || !Routine.stays.contains(b.kind)) && !store.settled(day, b), "state": state,
                         "ask": (Routine.choices[b.kind] ?? []).filter { choice in
                             choice.0 != "none" && (choice.0 != "planned" || !store.food(day, b).isEmpty)
                         }.map { [$0.0, $0.1] }]

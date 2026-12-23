@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { LimbContacts } from "./momo_limbs.js";
 
 const DEG = Math.PI / 180, Q = THREE.Quaternion, V = THREE.Vector3;
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -17,6 +18,7 @@ const swapSide = n => (/^[lr]_/.test(n) ? (n[0] === "l" ? "r" : "l") + n.slice(1
 
 export class MomoMoves {
   constructor(root, data, { face = null, skeleton = null, contact = null, seed = 7 } = {}) {
+    this.limbs = new LimbContacts();
     this.root = root; this.D = data; this.face = face; this.give = contact ? .006 : 0; this.bust = contact && contact.surface(); this.contact = contact; this.thick = contact && contact.caps.filter(c => c.side === "L");
     if (!skeleton) root.traverse(o => { if (!skeleton && o.isSkinnedMesh && /Body/.test(o.name)) skeleton = o.skeleton; });
     const by = {}; for (const b of skeleton.bones) by[b.name] = b;
@@ -434,10 +436,11 @@ export class MomoMoves {
     const kk = .008, hh = clamp(.5 + .5 * (top[1] - top[0]) / kk), low = top[1] + (top[0] - top[1]) * hh - kk * hh * (1 - hh);
     hip.t.y = low - .001 - E.dip; this._fk(hip, null); this._fk(B.pelvis, hip);
 
+    const kneeBias = this.clear === false ? 0 : this.limbs.knees(B, dt);
     const pf = new V(0, 0, 1).applyQuaternion(hip.w.clone().multiply(hip.R.clone().invert())), py = Math.atan2(pf.x, pf.z);
     for (const s of ["l", "r"]) {
       const th = B[s + "_thigh"], sn = B[s + "_shin"], ft = B[s + "_foot"], L = this.leg[s], f = feet[s], yw = py * .45 + f.yaw * .55;
-      const pole = new V(Math.sin(yw), 0, Math.cos(yw)), aim = f.a.clone(); th.p.copy(th.t).applyQuaternion(B.pelvis.w).add(B.pelvis.p);
+      const pole = new V(Math.sin(yw) + (s === "l" ? kneeBias : -kneeBias), 0, Math.cos(yw)), aim = f.a.clone(); th.p.copy(th.t).applyQuaternion(B.pelvis.w).add(B.pelvis.p);
       for (let i = 0; i < 3; i++) {
         const F = this._legFrames(th.p, aim, pole, L);
         th.w.copy(F.t).multiply(L.f0.t.clone().invert()).multiply(th.R); sn.p.copy(sn.t).applyQuaternion(th.w).add(th.p);
@@ -499,6 +502,7 @@ export class MomoMoves {
     if (E.palms && E.palms[0] > .002) this._palms(...E.palms);
     if (this.clear !== false && E.palms && E.palms[0] > .002 && E.palms[0] < .97) for (const k of ["L", "R"]) this._skirt(k);
     this._even(dt, "pose");
+    if (this.clear !== false) this.limbs.solve(this, dt, !!(E.palms && E.palms[0] > .002));
     if (this.solid) { this.solid.solve(dt, E); this._even(dt, "hand"); }
     for (const n of this.order) B[n].b.quaternion.copy(B[n].q);
     hip.b.position.copy(hip.t);

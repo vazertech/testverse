@@ -422,6 +422,7 @@ struct RoutineDay: Codable, Equatable {
     var details: [String: RoutineDetail]?
     var away: RoutineAway?
     var call: RoutineAway?
+    var alarmChanges: [String: RoutineAlarmChange]? // a single occurrence, keyed by piece id
     var held: [String: String]?
     var ahead: [String]?
     var lapsed: [String]?

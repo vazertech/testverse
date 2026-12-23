@@ -216,6 +216,10 @@ struct RoutinePage: View {
                 NavigationStack {
                     switch a.what {
                     case "gymDate": GymDestination(day:day,block:a.block) { act = nil }
+                    case "alarm":
+                        if let b = store.blocks(day).first(where: { $0.id == a.block.id }) {
+                            RtAlarmOptions(day: day, block: b) { act = nil }
+                        }
                     case "why": RtWhy(day: day, block: a.block) { act = nil }
                     case "edit": RtEdit(day: day, block: a.block) { act = nil }
                     default: RtCancel(day: day, block: a.block) { act = nil }
@@ -335,7 +339,7 @@ struct RoutinePage: View {
         Button { show(b) } label: { RtNowTop(word: sinceLine(b), tone: Color.orange, title: b.title, sub: about(b)) }.buttonStyle(.plain)
         RtDuo {
             RtButton(title: store.step(day, b, now).title) { go(b) }
-            RtButton(title: store.phase(day, b, now) == .over ? "Not yet" : "Not now", strong: false) { act = Act(what: "why", block: b) }
+            RtButton(title: "Alarm options", strong: false) { act = Act(what: "alarm", block: b) }
         }
     }
 

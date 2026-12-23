@@ -215,6 +215,7 @@ struct RoutinePlan {
     @discardableResult
     mutating func move(_ id: String, to at: String, every ask: Bool = false, push: Bool = true) -> Bool {
         guard RTime.mins(at) != nil, let (list, b) = find(id) else { return false }
+        data.alarmChanges?[id] = nil
         let to = RTime.rel(at), clock = RTime.clock(to), every = ask && b.kind != "event"
         if b.group == "sun" && !data.sunStart.isEmpty && !every {
             data.sunStart = RTime.clock(max(0, min(1439, RTime.rel(data.sunStart) + to - b.start)))
@@ -314,6 +315,7 @@ struct RoutinePlan {
     }
 
     mutating func reset(every: Bool) {
+        data.alarmChanges = nil
         data.moves = [:]; data.mins = nil; data.pauses = nil; data.shift = 0; data.sunStart = ""; data.late = nil
         if every { settings.times = [:]; settings.mins = nil }
     }
@@ -351,6 +353,51 @@ extension RoutineDay {
         guard let d = (delays ?? []).last(where: { $0.block == b.id }), d.to == b.at, d.reason.isEmpty, d.note.isEmpty,
               RTime.mins(d.at) != nil, RTime.rel(d.at) >= RTime.rel(d.to), d.from != d.to else { return nil }
         return RTime.rel(d.from)
+    }
+}
+
+struct RoutineAlarmChange: Codable, Equatable {
+    let planned: String
+    let fire: Date?
+
+    enum Action {
+        case delay(Int), reschedule(String), cancel
+    }
+
+    init?(_ action: Action, for block: RBlock, day: String, now: Date) {
+        guard block.ring, day == RTime.today(now) else { return nil }
+        planned = block.at
+        let target: Date
+        switch action {
+        case .cancel:
+            fire = nil
+            return
+        case .delay(let minutes):
+            guard (1...1439).contains(minutes) else { return nil }
+            target = Date(timeIntervalSince1970: ceil(now.timeIntervalSince1970) + Double(minutes * 60))
+        case .reschedule(let clock):
+            guard let at = RTime.moment(day, clock) else { return nil }
+            target = at
+        }
+        guard target > now.addingTimeInterval(5), RTime.today(target) == day else { return nil }
+        fire = target
+    }
+}
+
+extension RoutineDay {
+    func alarmChange(_ block: RBlock) -> RoutineAlarmChange? {
+        guard let edit = alarmChanges?[block.id], edit.planned == block.at else { return nil }
+        return edit
+    }
+
+    func alarmEnabled(_ block: RBlock) -> Bool {
+        block.ring && (alarmChange(block).map { $0.fire != nil } ?? true)
+    }
+
+    func alarmTime(_ day: String, _ block: RBlock, heldUntil: Int?) -> Date? {
+        guard alarmEnabled(block), let at = alarmChange(block)?.fire ?? RTime.moment(day, block.at) else { return nil }
+        if let heldUntil, let limit = RTime.moment(day, RTime.clock(heldUntil)) { return max(at, limit) }
+        return at
     }
 }
 
@@ -414,6 +461,63 @@ extension Routine {
         }
         return out
     }
+    struct ActiveWindow {
+        let id: String
+        let start: Date
+        let end: Date
+
+        init(_ on: RoutineOn, answered: Bool, openUntil: Date? = nil) {
+            id = on.block.id
+            start = on.start
+            let graceMinutes = answered ? 0 : Routine.grace(on.block)
+            end = max(on.end.addingTimeInterval(Double(graceMinutes) * 60), openUntil ?? .distantPast)
+        }
+    }
+
+    struct WaitingAlarm: Codable, Equatable {
+        var at: Date
+        var pausedUntil: Date?
+    }
+    typealias AlarmSlot = (day: String, b: RBlock, at: Date)
+
+    static func afterActive(_ list: [AlarmSlot], day: String, now: Date, active: [ActiveWindow],
+                            repeats: [Int], waiting: inout [String: WaitingAlarm]) -> [AlarmSlot] {
+        guard !active.isEmpty || !waiting.isEmpty else { return list }
+        var out = list, saved: [String: WaitingAlarm] = [:]
+        var moved: [(index: Int, earliest: Date, key: String, pausedUntil: Date?)] = []
+        let nextMinute = Date(timeIntervalSince1970: ceil((now.timeIntervalSince1970 + 6) / 60) * 60)
+        for (i, slot) in list.enumerated() where slot.day == day {
+            let key = day + "|" + slot.b.id + "|" + slot.b.at
+            let old = waiting[key]
+            let other = active.filter { $0.id != slot.b.id && $0.end > now }
+            let paused = (old?.pausedUntil ?? .distantPast) > now
+            var baseline = slot.at
+            if let old, !paused { baseline = max(baseline, old.at) }
+            let last = repeats.filter { asks(slot.b) || $0 < slot.b.mins }.max() ?? 0
+            let lastRing = baseline.addingTimeInterval(Double(last) * 60)
+            let limit = other.filter { lastRing >= $0.start || paused }.map(\.end).max()
+            if let limit, baseline < limit {
+                moved.append((i, limit, key, limit))
+            } else if paused, let old, slot.at < nextMinute {
+                moved.append((i, max(slot.at, min(old.at, nextMinute)), key, nil))
+            } else if baseline > slot.at {
+                out[i].at = baseline
+                saved[key] = WaitingAlarm(at: baseline, pausedUntil: nil)
+            }
+        }
+        let moving = Set(moved.map(\.index))
+        var occupied = out.indices.filter { !moving.contains($0) }.map { out[$0].at }
+        for item in moved.sorted(by: { (list[$0.index].at, $0.index) < (list[$1.index].at, $1.index) }) {
+            var t = item.earliest
+            while occupied.contains(where: { abs($0.timeIntervalSince(t)) < 90 }) { t = t.addingTimeInterval(300) }
+            out[item.index].at = t
+            saved[item.key] = WaitingAlarm(at: t, pausedUntil: item.pausedUntil)
+            occupied.append(t)
+        }
+        waiting = saved
+        return out
+    }
+
     static func held(_ list: [Ring], until hold: Date) -> [Ring] {
         var kept = list.filter { $0.at >= hold }, seen = Set<String>(), n = 0
         for r in list where r.at < hold && seen.insert(r.day + "|" + r.block.id).inserted {

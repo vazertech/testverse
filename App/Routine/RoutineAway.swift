@@ -42,11 +42,14 @@ extension RoutineStore {
               !GymBook.shared.doneToday, GymBook.shared.live == nil else { return [] }
         let walls: [Int] = blocks(day).filter { Routine.fixed.contains($0.kind) && $0.start > b.start && !isOff($0, day) }.map { $0.start }
         let last = (walls.min() ?? 1440) - 60
+        let edit = dayData(day).alarmChange(b)
+        if let edit, edit.fire == nil { return [] }
+        let earliest = edit?.fire ?? .distantPast
         let rings = b.ring && answers(day)[b.key] == nil
         var out: [(at: Date, title: String, body: String)] = []
         for m in Routine.nudges where m > 0 || !rings {
             let t = b.start + m
-            guard t <= last, let at = RTime.moment(day, RTime.clock(t)), at > now.addingTimeInterval(5) else { continue }
+            guard t <= last, let at = RTime.moment(day, RTime.clock(t)), at >= earliest, at > now.addingTimeInterval(5) else { continue }
             out.append((at, m == 0 ? "Time for the gym" : "Still home", gymLine + ". Leave now and you're back by " + RTime.clock(t + b.mins) + "."))
         }
         return out

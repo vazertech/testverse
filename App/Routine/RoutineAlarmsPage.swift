@@ -48,6 +48,7 @@ struct RtAlarms: View {
     @State private var all = false
     @State private var kept: Set<String> = []
     @State private var edit: RBlock?
+    @State private var options: RBlock?
     @State private var adding = false
     @State private var resetting = false
 
@@ -98,6 +99,10 @@ struct RtAlarms: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add an activity")
             }
+        }
+        .sheet(item: $options) { b in
+            NavigationStack { RtAlarmOptions(day: day, block: b) { options = nil } }
+                .presentationDragIndicator(.visible)
         }
         .sheet(item: $edit) { b in
             NavigationStack {
@@ -164,6 +169,10 @@ struct RtAlarms: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(b.at).font(.title2.weight(.medium).monospacedDigit())
                     Text(b.title + ", " + Routine.span(b.mins)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    if let edit = store.dayData(day).alarmChange(b), store.answers(day)[b.key] == nil && !store.settled(day, b) {
+                        Text(edit.fire.map { "Alarm set for " + RTime.hhmm(rtMinutes($0)) } ?? "Alarm off for today")
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .opacity(b.ring ? 1 : 0.5)
@@ -171,6 +180,14 @@ struct RtAlarms: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Changes its time and length")
+            if day == RTime.today(), b.ring, store.answers(day)[b.key] == nil, !store.isOff(b, day), !store.settled(day, b) {
+                Button { options = b } label: {
+                    Image(systemName: store.dayData(day).alarmEnabled(b) ? "alarm" : "bell.slash")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Alarm options for " + b.title)
+            }
             Toggle(b.title + " rings", isOn: Binding(get: { b.ring }, set: { on in ring(b, on) })).labelsHidden().tint(.green)
         }
         .padding(.vertical, 7)
@@ -217,7 +234,7 @@ struct RtRinging: View {
                 }
                 RtCallRow().rtCard(22)
                 RtPlayRow().rtCard(22)
-                Text("Each alarm has Stop and one button for what it is: Start, Going, Eating now or Going to bed. Stop only makes it quiet. It rings again until you start it, cancel it or its time is over.")
+                Text("Stop silences this ring. Choose Options to start, delay, reschedule or cancel the alarm for today. Other alarms wait while an activity is active.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text("The iPhone has no ring length of its own, so Kosmos plays a tone that goes silent after that long. \"Until I stop it\" uses the phone's own alarm sound.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

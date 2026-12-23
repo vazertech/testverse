@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreMotion
 import Network
+import SafariServices
 import SwiftUI
 import UserNotifications
 import WebKit
@@ -86,6 +87,40 @@ final class NoticeTaps: NSObject, UNUserNotificationCenterDelegate {
     }
 }
 
+struct HighlightArticle: Identifiable {
+    let id: Int
+    let url: URL
+
+    init?(id: Int, link: String) {
+        guard let url = URL(string: link), url.scheme?.lowercased() == "https",
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return nil }
+        self.id = id
+        self.url = url
+    }
+}
+
+private struct HighlightReader: UIViewControllerRepresentable {
+    let article: HighlightArticle
+    @Environment(\.dismiss) private var dismiss
+
+    final class Coordinator: NSObject, SFSafariViewControllerDelegate {
+        let close: DismissAction
+        init(close: DismissAction) { self.close = close }
+        func safariViewControllerDidFinish(_ controller: SFSafariViewController) { close() }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(close: dismiss) }
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let configuration = SFSafariViewController.Configuration()
+        configuration.entersReaderIfAvailable = true
+        let reader = SFSafariViewController(url: article.url, configuration: configuration)
+        reader.dismissButtonStyle = .close
+        reader.delegate = context.coordinator
+        return reader
+    }
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+}
+
 @MainActor
 final class TabState: ObservableObject {
     static let shared = TabState()
@@ -93,6 +128,25 @@ final class TabState: ObservableObject {
     @Published var pc = false
     @Published var bar = true
     @Published var inCall = false
+    @Published var article: HighlightArticle?
+    private var readingID: Int?
+
+    func readArticle(_ link: String, id: Int) {
+        guard story, readingID == nil, MooLink.shared.tab == "moo",
+              let item = HighlightArticle(id: id, link: link) else {
+            web?.evaluateJavaScript("window.MooIOS?.articleClosed?.(\(id), false)")
+            return
+        }
+        readingID = id
+        article = item
+    }
+
+    func articleClosed() {
+        guard let id = readingID else { return }
+        readingID = nil
+        web?.evaluateJavaScript("window.MooIOS?.articleClosed?.(\(id), true)")
+    }
+
     @Published var story = false
     @Published var gymFull = false
     @Published var tool: String?
@@ -324,6 +378,7 @@ struct Root: View {
             if !c { GymStart.cameToFront() }
         }
         .onChange(of: link.tab) { _, t in
+            if t != "moo" { bar.article = nil }
             if t == "moo" { GymStart.cameToFront() }
         }
         .onChange(of: link.on) { _, on in
@@ -349,6 +404,11 @@ struct Root: View {
         .onOpenURL { open($0) }
         .task { sharedItem = SharedItem.next(); checkRoutineControl() }
         .onReceive(NotificationCenter.default.publisher(for:Notification.Name("open.routine"))) { _ in checkRoutineControl() }
+        .sheet(item: $bar.article, onDismiss: bar.articleClosed) { article in
+            HighlightReader(article: article)
+                .ignoresSafeArea(edges: .bottom)
+                .presentationDragIndicator(.visible)
+        }
         .sheet(item:$sharedItem) { item in SharedReview(item:item) }
         .sheet(item: $pulse.editing) { TodoSheet(draft: $0) }
         .fullScreenCover(item: $pulse.story) { StoryView(open: $0) }
@@ -472,7 +532,7 @@ enum MooRoute {
             if parts.count > 2 {
                 RoutineStore.shared.askDay = parts[1]
                 RoutineStore.shared.askBlock = parts[2]
-                RoutineStore.shared.askWhat = parts.count > 3 && ["why", "cancel", "details"].contains(parts[3]) ? parts[3] : ""
+                RoutineStore.shared.askWhat = parts.count > 3 && ["why", "cancel", "details", "alarm"].contains(parts[3]) ? parts[3] : ""
                 link.tab = "routineask"
             } else { link.tab = "routine" }
         case "alarms":
@@ -1143,7 +1203,15 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         if let l = d["log"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" {
             HealthLog.handle(l)
         }
-        if let s = d["story"] as? Bool { withAnimation(.easeOut(duration: 0.2)) { TabState.shared.story = s } }
+        if let s = d["story"] as? Bool {
+            if !s { TabState.shared.article = nil }
+            withAnimation(.easeOut(duration: 0.2)) { TabState.shared.story = s }
+        }
+        if let link = d["article"] as? String, let id = d["readerID"] as? Int,
+           m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo", m.webView === TabState.shared.web {
+            TabState.shared.readArticle(link, id: id)
+            return
+        }
         if let g = d["gymfull"] as? Bool {
             withAnimation(.easeOut(duration: 0.2)) { TabState.shared.gymFull = g }
             UIApplication.shared.isIdleTimerDisabled = g

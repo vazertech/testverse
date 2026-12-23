@@ -928,7 +928,7 @@
   }
 
   const SV = { on: false, seq: [], at: 0, slides: [], i: 0, ms: 0, dur: 6000, last: 0, raf: 0, held: false, tok: 0, chat: null,
-               seen: new Set(), touched: 0, briefDay: "" };
+               seen: new Set(), touched: 0, briefDay: "", reader:null, readerID:0 };
 
   function sequence() {
     const st = document.getElementById("uiStatus");
@@ -1096,7 +1096,7 @@
     r.button.title=label;
   }
   function playClip(r) {
-    if(SV.player!==r)return;
+    if(SV.player!==r || SV.reader)return;
     const a=r.audio;
     if(r.failed) {
       r.failed=false;r.cue=-1;r.sub.parentElement.classList.remove("sv-full");
@@ -1264,6 +1264,7 @@
     a.onwaiting=()=>{ if(SV.player===r && !r.failed)r.status.textContent="Loading audio…"; };
     a.onplaying=()=>{
       if(SV.player!==r)return;
+      if(SV.reader){a.pause();return;}
       SV.reading=!!v.querySelector("details[open]"); r.blocked=false;
       r.status.textContent="";playIcon(r,"pause","Pause narration");syncClip(r);
     };
@@ -1318,10 +1319,15 @@
     const controls=".sv-x, .sv-go, .sv-mute, .sv-player, .team-nav, .team-list, .sv-expand, .sv-expanded .sv-summary";
     const photoTarget=".sv-news:not(.sv-expanded) .sv-card:has(.sv-hero.loaded), .sv-hero.loaded";
     v.addEventListener("touchstart", e => {
-      if (e.target.closest(controls) || e.touches.length !== 1) return;
+      const sourceButton=e.target.closest(".sv-go") && v.classList.contains("sv-linked");
+      if (SV.reader || (!sourceButton && e.target.closest(controls)) || e.touches.length !== 1) return;
       const t = e.touches[0];
       g = { x: t.clientX, y: t.clientY, t: Date.now(), dx: 0, dy: 0, photo:e.target.closest(photoTarget) };
+      const card=v.querySelector(".sv-card");
+      g.button=!!sourceButton;
+      g.canRead=v.classList.contains("sv-linked") && (g.button || card.scrollTop+card.clientHeight>=card.scrollHeight-2);
       SV.held = true;
+      if(g.button)return;
       v.classList.add("held");
       g.hold=setTimeout(()=>{
         if(!g || !SV.sound || SV.sound.paused || Math.abs(g.dx)+Math.abs(g.dy)>10)return;
@@ -1333,6 +1339,11 @@
       const t = e.touches[0];
       g.dx = t.clientX - g.x; g.dy = t.clientY - g.y;
       const scroll=v.querySelector(".sv-card");
+      if(g.canRead && g.dy<0 && Math.abs(g.dy)>Math.abs(g.dx)) {
+        if(e.cancelable)e.preventDefault();
+        return;
+      }
+      if(g.button)return;
       if ((v.dataset.k===TEAM || scroll.scrollHeight>scroll.clientHeight+1) && Math.abs(g.dy)>Math.abs(g.dx)) {
         g.scrolling=true;
         if(Math.abs(g.dy)>8)SV.reading=true;
@@ -1355,6 +1366,8 @@
       setTimeout(() => { stage.style.transition = ""; }, 240);
       if(d.resume && !document.hidden)playClip(d.resume);
       if(event.type==="touchcancel" || d.resume || (d.scrolling && Math.abs(d.dy)>8))return;
+      if(d.canRead && d.dy < -64 && -d.dy>Math.abs(d.dx)*1.25)return go();
+      if(d.button)return;
       if (v.dataset.k!==TEAM && d.dy > 110 && d.dy > Math.abs(d.dx)) return SV.expanded ? expandNews(v,false) : close();
       if (Math.abs(d.dx) > 60 && Math.abs(d.dx) > Math.abs(d.dy)) return d.dx < 0 ? jump(1) : jump(-1);
       if (Date.now() - d.t < 350 && Math.abs(d.dx) < 12 && Math.abs(d.dy) < 12) {
@@ -1370,7 +1383,7 @@
       (e.clientX < innerWidth / 3 ? prev : next)();
     });
     document.addEventListener("keydown", e => {
-      if (!SV.on || e.target.closest?.("input, textarea")) return;
+      if (!SV.on || SV.reader || e.target.closest?.("input, textarea")) return;
       if(e.key==="m" && !e.ctrlKey && !e.metaKey)toggleMute(v);
       else if (e.key === "Escape") SV.expanded ? expandNews(v,false) : close();
       else if (e.key === "ArrowRight") next();
@@ -1437,7 +1450,13 @@
     v.querySelector(".sv-who small").textContent = tm ? (d.slice(0, 10) === ymd(new Date()) ? "Today " : d.slice(8, 10) + "/" + d.slice(5, 7) + " ") + tm[1]
       : h.kind === "brief" ? "Today" : "";
     v.querySelector(".sv-go span").textContent = h.kind === "brief" ? (s.make ? "Make today's briefing" : "Open the briefing") : "Open chat";
-    if(s.link) v.querySelector(".sv-go span").textContent="Read source";
+    const article=h.id!==TEAM && !!sourceLink(s);
+    v.classList.toggle("sv-linked",article);
+    const action=v.querySelector(".sv-go");
+    if(article) {
+      action.querySelector("span").textContent="Read article";
+      action.setAttribute("aria-label","Read article in Kosmos. Tap or swipe up.");
+    } else action.removeAttribute("aria-label");
     if(h.id===TEAM)v.querySelector(".sv-go span").textContent="Open Pulse";
     if(cover || voiced)v.querySelector(".sv-who small").textContent=n>1 ? (SV.i+1)+" of "+n : s.section==="learn" ? "Listen & learn" : "Today";
     v.querySelector(".sv-go").hidden = !!s.wait || !!reportKinds[h.id];
@@ -1468,6 +1487,7 @@
     SV.last = performance.now();
     const tick = now => {
       if (!SV.on) return;
+      if(SV.reader)return;
       if(SV.player && !SV.sound.ended)syncClip(SV.player);
       else if(!SV.held && !SV.reading && !SV.expanded && !document.hidden)SV.ms+=Math.min(now-SV.last,100);
       SV.last = now;
@@ -1488,12 +1508,41 @@
     if (to >= 0 && to < SV.seq.length) return show(to, d < 0 ? -1 : 0);
     if (d > 0) close(); else SV.ms = 0;
   }
+  function sourceLink(slide) {
+    if(typeof slide?.link!=="string" || !/^https:\/\//i.test(slide.link))return "";
+    try {
+      const u=new URL(slide.link);
+      return u.protocol==="https:" && u.hostname && !u.username && !u.password ? u.href : "";
+    } catch (_) {return "";}
+  }
+  window.MooIOS.articleClosed=(id,opened)=>{
+    const r=SV.reader;
+    if(!r || r.id!==id)return;
+    SV.reader=null;
+    if(!SV.on || r.token!==SV.tok || r.index!==SV.i)return;
+    SV.reading=r.reading;
+    run();
+    const action=viewer().querySelector(".sv-go");
+    action.querySelector("span").textContent=opened?"Read article":"Try again";
+    action.focus({preventScroll:true});
+    if(r.resume && !document.hidden && !r.resume.audio.ended)playClip(r.resume);
+  };
   function go() {
+    if(!SV.on || SV.reader)return;
     const h = SV.seq[SV.at];
-    const link=(SV.slides[SV.i]||{}).link;
+    const link=sourceLink(SV.slides[SV.i]);
+    if(h.id!==TEAM && link) {
+      const id=++SV.readerID;
+      SV.reader={id,token:SV.tok,index:SV.i,reading:SV.reading,
+        resume:SV.sound && !SV.sound.paused && !SV.sound.ended ? SV.player : null};
+      cancelAnimationFrame(SV.raf);
+      SV.sound?.pause();
+      try { webkit.messageHandlers.shell.postMessage({article:link,readerID:id}); }
+      catch (_) { window.MooIOS.articleClosed(id,false); }
+      return;
+    }
     close();
     if(h.id===TEAM) {post({open:"pulse"});return;}
-    if(link && /^https:\/\//.test(link)){ const a=document.createElement("a"); a.href=link; a.rel="noreferrer"; a.click(); return; }
     const b = button(h);
     if (!b) return;
     b.dataset.iosPass = "1";
@@ -1502,6 +1551,7 @@
   }
   function close(handoff) {
     if (!SV.on) return;
+    SV.reader=null;
     resetClip(document.getElementById("iosSV"),true);
     SV.on = false;
     SV.tok++;

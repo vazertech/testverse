@@ -21,8 +21,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "1.07"
-        CFBundleVersion: "107"
+        CFBundleShortVersionString: "1.08"
+        CFBundleVersion: "108"
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleURLTypes:
@@ -67,8 +67,8 @@ targets:
       path: Widget/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "1.07"
-        CFBundleVersion: "107"
+        CFBundleShortVersionString: "1.08"
+        CFBundleVersion: "108"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
@@ -89,8 +89,8 @@ targets:
       path: Share/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "1.07"
-        CFBundleVersion: "107"
+        CFBundleShortVersionString: "1.08"
+        CFBundleVersion: "108"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareController

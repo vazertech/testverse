@@ -147,6 +147,7 @@ final class RoutineStore: ObservableObject {
         }
         return blocks(day).map { block -> RBlock in
             var b = block
+            b.ring = dayData(day).alarmEnabled(block)
             if let at = times[b.id] { b.at = at }
             return b
         }.sorted { $0.start < $1.start }
@@ -544,7 +545,11 @@ final class RoutineStore: ObservableObject {
     private func lapse(_ day: String, _ cur: Int, _ now: Date) {
         guard day != RTime.today(now) || RoutineCalls.shared.since == nil else { return }
         let said = answers(day)
+        var adjusted: [Routine.AlarmSlot]?
         for b in blocks(day) where said[b.key] == nil && Routine.lapsed(b, cur: cur, rang: dayData(day).held?[b.key].map { RTime.rel($0) }) {
+            if adjusted == nil { adjusted = RoutineAlarms.shared.schedule(now) }
+            if let due = adjusted?.first(where: { $0.day == day && $0.b.id == b.id }),
+               now < due.at.addingTimeInterval(Double(b.mins) * 60) { continue }
             guard startedAt(day, b) == nil, !ticked(day, b), !isOff(b, day), waitsHome(day, b, now).map({ cur >= $0 }) ?? true,
                   !(dayData(day).lapsed ?? []).contains(b.key) else { continue }
             change(day) { $0.lapsed = ($0.lapsed ?? []) + [b.key] }
@@ -663,6 +668,20 @@ final class RoutineStore: ObservableObject {
     func toBed(_ day: String, _ b: RBlock, at: String) {
         answer(day, b, "bed", at: at)
         if let l = lateWake(day, bed: at) { lateStart(RTime.add(day, 1), l) }
+    }
+
+    func setAlarm(_ day: String, _ block: RBlock, action: RoutineAlarmChange.Action, now: Date = Date()) -> Bool {
+        guard let b = blocks(day).first(where: { $0.id == block.id }), b.at == block.at,
+              answers(day)[b.key] == nil, !settled(day, b), !isOff(b, day),
+              let edit = RoutineAlarmChange(action, for: b, day: day, now: now) else { return false }
+        change(day) { d in
+            var changes = d.alarmChanges ?? [:]
+            changes[b.id] = edit
+            d.alarmChanges = changes
+        }
+        RoutineAlarms.shared.forgetDelay(day, b)
+        write()
+        return true
     }
 
     func stop(_ day: String, id: String, at t: Date = Date()) {
