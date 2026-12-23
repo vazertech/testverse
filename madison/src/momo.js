@@ -14,6 +14,7 @@ import { momoTone } from "./momo/momo_tone.js";
 import { MomoWardrobe, bindClothedFit } from "./momo/momo_wardrobe.js";
 import { MomoSprings } from "./momo/momo_physics.js";
 import { MomoMoves } from "./momo/momo_moves.js";
+import { updateSupport } from "./momo/pose_support.js";
 import { MomoContact } from "./momo/momo_contact.js";
 import { MomoSolid } from "./momo/momo_solid.js";
 import { MomoNodes } from "./momo/momo_nodes.js";
@@ -185,6 +186,7 @@ class Momo {
   free() {
     if (!this.hidden || !this.canvas) return;
     this.run = (this.run || 0) + 1; this.ready = false; this.watch?.disconnect(); this.tone?.dispose();
+    this.poseBlock = null;
     this.refreshFit = null;
     this.closet?.makeup?.dispose();
     this.scene?.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const v of Object.values(o.material)) if (v?.isTexture) v.dispose(); o.material.dispose(); } });
@@ -553,7 +555,11 @@ class Momo {
     M.extraFace = out; M.talk = rest ? 1 : Math.max(clamp(j / .08, 0, 1) * .8, say * .95); M.shoes = this.wr.shoePose || {}; M.eye = this.cam.getWorldPosition(e); M.look = [G ? G.x : 0, (G ? G.y : 0) - X.down + X.up];
     M.energy = (.85 + .4 * A.EMOTIONS[F.e][1]) * (quiet ? .6 : 1);
     M.extraTurn = { neck1: this.H.map(x => x * .25), neck2: this.H.map(x => x * .25), head: this.H.map(x => x * .5), spine4: [-.5 * chest + T.lean * .6 + 1.5 * this.P, this.H[1] * .12, this.H[2] * .14], spine3: [T.lean * .4 + .8 * this.P, this.H[1] * .08, 0] };
+    M.lift = this.wr.lift;
     M.update(dt);
+    const pose = room && this.closet?.tab === "emotes" ? M.poseSupport : null;
+    if (this.stage.room) this.stage.room.pose = pose;
+    this.poseBlock = updateSupport(this.scene, this.poseBlock, pose);
     const b = F.body; this.blush.value.set(clamp(b.blush * .75 + b.flush * .4 + (F.e === "shy" || F.e === "love" ? .12 * s : 0), 0, .8), clamp(b.redness * .5, 0, .5));
     this.holder.updateMatrixWorld(true); this.shook(dt); this.springs.update(dt); this.nodes.update(dt); this.face.update();
   }

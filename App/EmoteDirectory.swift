@@ -2,7 +2,7 @@ import Foundation
 
 struct EmoteDirectory {
     struct Clip: Decodable, Identifiable {
-        let id, name, revision, kind: String
+        let id, name, revision, kind, posture: String
         let seconds: Double
         var file: String { "em-" + id + "-" + revision + ".json" }
     }
@@ -46,7 +46,7 @@ struct EmoteDirectory {
 
     init?(_ data: Data) {
         guard data.count <= 3_000_000, let doc = try? JSONDecoder().decode(Document.self, from: data),
-              doc.format == 1, !doc.libraries.isEmpty else { return nil }
+              doc.format == 2, !doc.libraries.isEmpty else { return nil }
         var list = [Group](), parts = [Section](), keys = Set<String>(), unique = Set<String>()
         let hex = Set("0123456789abcdef".utf8)
         func valid(_ token: String) -> Bool { token.utf8.count == 16 && token.utf8.allSatisfy { hex.contains($0) } }
@@ -58,9 +58,10 @@ struct EmoteDirectory {
                 let prefix = Self.fold(name + " " + section.name)
                 var rows = [Move]()
                 for item in section.items {
-                    guard valid(item.id), valid(item.revision), keys.insert(item.id).inserted, !item.name.isEmpty,
+                    guard item.kind.hasPrefix("Full body"), ["standing", "sitting", "lying"].contains(item.posture),
+                          valid(item.id), valid(item.revision), keys.insert(item.id).inserted, !item.name.isEmpty,
                           (1...15).contains(item.seconds) else { return nil }
-                    let words = prefix + " " + Self.fold(item.name + " " + item.kind)
+                    let words = prefix + " " + Self.fold(item.name + " " + item.kind + " " + item.posture)
                     rows.append(Move(clip: item, words: words))
                 }
                 let part = Section(library: name, collection: section.name, rows: rows)
@@ -75,13 +76,13 @@ struct EmoteDirectory {
         count = keys.count
     }
 
-    func matches(_ query: String, library: String?, collection: String?) -> [Section] {
+    func matches(_ query: String, posture: String) -> [Section] {
         let words = Self.fold(query).split(separator: " ").map(String.init)
         return sections.compactMap { section in
-            if let library, section.library != library { return nil }
-            if let collection, section.collection != collection { return nil }
-            if words.isEmpty { return section }
-            let hits = section.rows.filter { move in words.allSatisfy { move.words.contains($0) } }
+            if words.isEmpty && posture.isEmpty { return section }
+            let hits = section.rows.filter { move in
+                (posture.isEmpty || move.clip.posture == posture) && words.allSatisfy { move.words.contains($0) }
+            }
             if hits.isEmpty { return nil }
             return Section(library: section.library, collection: section.collection, rows: hits)
         }

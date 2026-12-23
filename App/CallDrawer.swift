@@ -198,7 +198,7 @@ private struct CallSlider: View {
 struct Wardrobe: View {
     static let shelf: CGFloat = 188
     @StateObject private var emoteShelf = EmoteShelf()
-    @State private var browseEmotes = false
+    @State private var previousShelf = "sets"
     @ObservedObject private var desk = DeskPage.shared
     let done: () -> Void
 
@@ -224,16 +224,35 @@ struct Wardrobe: View {
                     makeupButton(makeup)
                 }
                 if room.slots.contains(where: { $0.key == "emotes" }) {
-                    tool("figure.wave", "Emotes", on: room.tab == "emotes") {
-                        if room.tab != "emotes" { desk.set("tab", "emotes") }
-                        browseEmotes = true
+                    if room.tab == "emotes" {
+                        Button { desk.set("tab", previousShelf) } label: {
+                            Label("Clothes", systemImage: "tshirt").font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 12).frame(height: 44)
+                                .glass(Capsule(), fallback: Color.white.opacity(0.18))
+                        }.buttonStyle(PressStyle()).foregroundStyle(.white)
+                    } else {
+                        Button {
+                            previousShelf = room.tab == "makeup" ? "sets" : room.tab
+                            desk.set("tab", "emotes")
+                        } label: {
+                            ViewThatFits(in: .horizontal) {
+                                Label("Poses", systemImage: "figure.stand").font(.subheadline.weight(.semibold))
+                                    .fixedSize().padding(.horizontal, 12)
+                                Image(systemName: "figure.stand").font(.system(size: 18, weight: .semibold))
+                            }
+                            .frame(minWidth: 44, minHeight: 44)
+                            .glass(Capsule(), fallback: Color.white.opacity(0.18))
+                            .contentShape(Capsule())
+                        }.buttonStyle(PressStyle()).foregroundStyle(.white).accessibilityLabel("Poses")
                     }
                 }
-                tool("arrow.counterclockwise", "Her first clothes") { desk.set("first", true) }
-                tool("shuffle", "Surprise me") { desk.set("shuffle", true) }
+                if room.tab != "emotes" {
+                    tool("arrow.counterclockwise", "Her first clothes") { desk.set("first", true) }
+                    tool("shuffle", "Surprise me") { desk.set("shuffle", true) }
+                }
             }
             .padding(.horizontal, 16).padding(.top, 6)
-            if !room.fit.isEmpty {
+            if !room.fit.isEmpty && room.tab != "emotes" {
                 let waiting = room.fit == "loading"
                 let active = room.fit == "active"
                 let covered = room.fit == "inactive"
@@ -246,23 +265,24 @@ struct Wardrobe: View {
                 .buttonStyle(.plain).disabled(active || waiting || covered)
             }
             Spacer(minLength: 6)
-            HStack {
-                rail(Array(clothes.prefix(5)))
-                Spacer()
-                rail(Array(clothes.dropFirst(5)))
+            if room.tab != "emotes" {
+                HStack {
+                    rail(Array(clothes.prefix(5)))
+                    Spacer()
+                    rail(Array(clothes.dropFirst(5)))
+                }
+                .padding(.horizontal, 12)
+                Spacer(minLength: 6)
             }
-            .padding(.horizontal, 12)
-            Spacer(minLength: 6)
-            if let s = room.slot { shelf(s) } else {
+            if room.tab == "emotes" {
+                EmotePicker(shelf: emoteShelf, activeKey: room.slot?.on.first)
+            } else if let s = room.slot { shelf(s) } else {
                 Group { if room.why.isEmpty { ProgressView().tint(.white) } else { Text(room.why).font(.subheadline).foregroundStyle(.white) } }
                     .frame(maxWidth: .infinity).frame(height: 88)
                     .glass(RoundedRectangle(cornerRadius: 34, style: .continuous))
                     .padding(.horizontal, 10).padding(.bottom, 4)
             }
         }
-        .sheet(isPresented: $browseEmotes) { EmotePicker(shelf: emoteShelf) }
-        .onChange(of: room.open) { _, open in if !open { browseEmotes = false } }
-        .onChange(of: room.tab) { _, tab in if tab != "emotes" { browseEmotes = false } }
         .animation(.snappy(duration: 0.22), value: room.tab)
         .opacity(room.bare ? 0 : 1)
         .allowsHitTesting(!room.bare)
@@ -321,25 +341,11 @@ struct Wardrobe: View {
     }
 
     private func shelf(_ s: CallFace.Slot) -> some View {
-        let optional = !s.need && s.key != "emotes"
+        let optional = !s.need
         let failed = s.key == "makeup" && !room.why.isEmpty
         return VStack(alignment: .leading, spacing: failed ? 4 : 10) {
             HStack(alignment: .firstTextBaseline) {
-                if s.key == "emotes" {
-                    Button { browseEmotes = true } label: {
-                        Label("Libraries", systemImage: "books.vertical").font(.headline)
-                            .foregroundStyle(.white).fixedSize().contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Search emote libraries")
-                    if room.held {
-                        Button { desk.set("releasePose", true) } label: {
-                            Label("Stop", systemImage: "stop.fill").font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white).padding(.horizontal, 6).contentShape(Rectangle())
-                        }
-                    }
-                } else {
-                    Text(s.name).font(.headline).foregroundStyle(.white).fixedSize()
-                }
+                Text(s.name).font(.headline).foregroundStyle(.white).fixedSize()
                 Spacer(minLength: 0)
                 Text(room.why.isEmpty ? s.short : room.why)
                     .font(failed ? .footnote : .subheadline).foregroundStyle(.white.opacity(failed ? 1 : 0.72))
@@ -366,7 +372,7 @@ struct Wardrobe: View {
 
     private func card(_ s: CallFace.Slot, _ item: CallFace.Item?) -> some View {
         let key = item?.key ?? "none", on: Bool = item == nil ? s.worn.isEmpty : s.on.contains(key), busy = room.busy == s.key + "." + key
-        return Button { if s.key == "emotes" { desk.set("emote", key) } else { desk.set("wear", [s.key, key]) } } label: {
+        return Button { desk.set("wear", [s.key, key]) } label: {
             VStack(spacing: 4) {
                 Group {
                     if item != nil { picture(s, item, 70) } else {
@@ -407,8 +413,8 @@ struct Wardrobe: View {
             Image(systemName: icon).font(.system(size: size * 0.46, weight: .medium))
                 .foregroundStyle(s.on.contains(item.key) ? Color.black.opacity(0.8) : .white.opacity(0.9))
         } else {
-            Image(systemName: s.key == "emotes" ? "figure.wave" : "tshirt").font(.system(size: size * 0.42))
-                .foregroundStyle(s.key == "emotes" && s.on.contains(item?.key ?? "") ? Color.black.opacity(0.55) : .white.opacity(0.4))
+            Image(systemName: "tshirt").font(.system(size: size * 0.42))
+                .foregroundStyle(Color.white.opacity(0.4))
         }
     }
 }

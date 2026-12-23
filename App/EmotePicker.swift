@@ -9,7 +9,9 @@ final class EmoteShelf: ObservableObject {
     @Published var library: String?
     @Published var collection: String?
     @Published var query = ""
-    private let index = "emote-index.json"
+    @Published var posture = ""
+    @Published var selected: [String: String] = [:]
+    private let index = "pose-index.json"
     private var serial = 0
     private var checked: Date?
 
@@ -67,7 +69,9 @@ final class EmoteShelf: ObservableObject {
             let revision = SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
             guard revision == move.revision,
                   let clip = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                  clip["id"] as? String == move.id, clip["q"] is [String: Any] else { return nil }
+                  clip["id"] as? String == move.id, clip["q"] is [String: Any],
+                  clip["posture"] as? String == move.posture,
+                  let lower = clip["lower"] as? [String: Any], lower.count == 8 else { return nil }
             return clip
         }
         if let bytes = AvatarStore.stored(move.file), let clip = unpack(bytes) { return clip }
@@ -80,160 +84,274 @@ final class EmoteShelf: ObservableObject {
 
 struct EmotePicker: View {
     @ObservedObject var shelf: EmoteShelf
-    @Environment(\.dismiss) private var dismiss
+    let activeKey: String?
     @State private var pending: EmoteDirectory.Clip?
     @State private var failure = ""
     @State private var refresh = 0
-    @AppStorage("kosmos.library.hold") private var hold = true
+    @State private var searching = false
+    @FocusState private var typing: Bool
+    @AppStorage("kosmos.library.mode") private var mode = "repeat"
 
-    private func select(_ item: EmoteDirectory.Clip) {
+    private typealias Group = EmoteDirectory.Section
+    private typealias Clip = EmoteDirectory.Clip
+
+    private func select(_ clip: Clip, in group: Group) {
+        typing = false
         failure = ""
-        pending = item
+        shelf.library = group.library
+        shelf.collection = group.collection
+        shelf.selected[group.id] = clip.id
+        pending = clip
     }
 
-    @MainActor private func play(_ item: EmoteDirectory.Clip) async {
+    @MainActor private func play(_ item: Clip) async {
         let desk = DeskPage.shared
-        let key = "library_" + item.id
-        defer { if pending?.id == item.id { pending = nil } }
+        defer { if !Task.isCancelled && pending?.id == item.id { pending = nil } }
         do {
             var data = try await shelf.clip(item)
-            guard !Task.isCancelled, pending?.id == item.id, let room = desk.face.room, room.open, room.tab == "emotes" else { return }
+            guard !Task.isCancelled, pending?.id == item.id,
+                  let room = desk.face.room, room.open, room.tab == "emotes" else { return }
             data["label"] = item.name
-            data["hold"] = hold
-            let accepted = await desk.playLibrary(data, expecting: key)
+            data["mode"] = mode
+            let ok = await desk.playLibrary(data, expecting: "library_" + item.id)
             guard !Task.isCancelled, pending?.id == item.id else { return }
-            if accepted { dismiss() }
-            else { failure = "Momo couldn’t start this pose. Reopen the wardrobe and try again." }
+            if !ok { failure = "Couldn’t play. Tap to retry." }
         } catch {
-            if !Task.isCancelled && pending?.id == item.id {
-                failure = "Couldn’t load this clip. Check the connection to Moo, then tap it again."
-            }
+            if !Task.isCancelled && pending?.id == item.id { failure = "Connect to Moo and retry." }
         }
     }
 
-    private func back() {
+    private func stop() {
         pending = nil
         failure = ""
-        shelf.query = ""
-        if shelf.collection != nil { shelf.collection = nil } else { shelf.library = nil }
+        DeskPage.shared.set("releasePose", true)
     }
 
-    private func folder(_ name: String, count: Int, detail: String, action: @escaping () -> Void) -> some View {
+    private func choose(_ group: Group) {
+        pending = nil
+        failure = ""
+        shelf.library = group.library
+        shelf.collection = group.collection
+        typing = false
+    }
+
+    private func arrow(_ title: String, _ next: Bool, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: "folder").frame(width: 28)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(name).font(.body.weight(.medium)).foregroundStyle(.primary)
-                    if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
-                }
-                Spacer(minLength: 6)
-                Text(count.formatted()).monospacedDigit().foregroundStyle(.secondary)
-                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
-            }
-            .frame(minHeight: 40).contentShape(Rectangle())
+            Image(systemName: next ? "chevron.right" : "chevron.left")
+                .font(.system(size: 15, weight: .semibold))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .accessibilityLabel(title).disabled(disabled).opacity(disabled ? 0.35 : 1)
     }
 
-    private func row(_ clip: EmoteDirectory.Clip) -> some View {
-        Button { select(clip) } label: {
-            HStack(spacing: 12) {
-                Group {
-                    if pending?.id == clip.id { ProgressView() }
-                    else { Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Color.accentColor) }
-                }.frame(width: 30)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(clip.name).font(.body.weight(.medium))
-                    Text(clip.kind == "Upper only" ? "Upper body" : clip.kind).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 4)
-                Text(clip.seconds.formatted(.number.precision(.fractionLength(0...2))) + " s")
-                    .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+    private func sections(_ groups: [Group], _ i: Int) -> some View {
+        let group = groups[i]
+        return HStack(spacing: 0) {
+            arrow("Previous collection", false, disabled: groups.count < 2) {
+                choose(groups[(i + groups.count - 1) % groups.count])
             }
-            .frame(minHeight: 44).contentShape(Rectangle())
+            Menu {
+                ForEach(shelf.directory?.groups ?? []) { library in
+                    let choices = groups.filter { $0.library == library.name }
+                    if choices.count == 1, let only = choices.first {
+                        Button(only.title) { choose(only) }
+                    } else if !choices.isEmpty {
+                        Menu(library.name) {
+                            ForEach(choices) { part in
+                                Button(part.collection.isEmpty ? "All" : part.collection) { choose(part) }
+                            }
+                        }
+                    }
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    if !group.collection.isEmpty {
+                        Text(group.library).font(.caption2).foregroundStyle(.white.opacity(0.7))
+                    }
+                    HStack(spacing: 4) {
+                        Text(group.collection.isEmpty ? group.library : group.collection)
+                            .font(.subheadline.weight(.semibold))
+                        Image(systemName: "chevron.down").font(.caption2)
+                    }
+                }
+                .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).frame(height: 44)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Choose library and collection")
+            .accessibilityValue(group.title)
+            arrow("Next collection", true, disabled: groups.count < 2) {
+                choose(groups[(i + 1) % groups.count])
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(pending?.id == clip.id)
-        .accessibilityHint("Play this emote")
     }
 
-    @ViewBuilder private func contents(_ directory: EmoteDirectory) -> some View {
-        let empty = shelf.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if shelf.library == nil && empty {
-            Section("\(directory.count.formatted()) emotes · \(directory.groups.count) libraries") {
-                ForEach(directory.groups) { group in
-                    folder(group.name, count: group.count, detail: group.sections > 1 ? "\(group.sections) collections" : "") {
-                        shelf.library = group.name
-                        shelf.collection = nil
-                    }
-                }
+    private var tools: some View {
+        Menu {
+            Picker("Posture", selection: $shelf.posture) {
+                Text("All full-body poses").tag("")
+                Text("Standing").tag("standing")
+                Text("Sitting").tag("sitting")
+                Text("Lying").tag("lying")
             }
-        } else {
-            let matches = directory.matches(shelf.query, library: shelf.library, collection: shelf.collection)
-            if matches.isEmpty {
-                ContentUnavailableView.search(text: shelf.query)
-            } else if empty && shelf.collection == nil && matches.count > 1 {
-                Section("\(matches.count) collections") {
-                    ForEach(matches) { part in
-                        folder(part.collection, count: part.rows.count, detail: "") { shelf.collection = part.collection }
-                    }
+            Picker("Playback", selection: $mode) {
+                Text("Repeat").tag("repeat")
+                Text("Hold pose").tag("hold")
+                Text("Play once").tag("once")
+            }
+            Button("Refresh library", systemImage: "arrow.clockwise") { refresh += 1 }
+        } label: {
+            Image(systemName: shelf.posture.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                .font(.title3).frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Filter poses and playback options")
+        .accessibilityValue(shelf.posture.isEmpty ? "All postures" : shelf.posture)
+    }
+
+    private func header(_ groups: [Group], _ i: Int) -> some View {
+        HStack(spacing: 0) {
+            if searching {
+                TextField("", text: $shelf.query, prompt: Text("Search all poses").foregroundColor(.white.opacity(0.65)))
+                    .focused($typing).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.search).onSubmit { typing = false; searching = false }.padding(.leading, 14)
+                Button { typing = false; searching = false } label: {
+                    Image(systemName: "checkmark").frame(width: 44, height: 44)
                 }
+                .accessibilityLabel("Show matching collections")
             } else {
-                ForEach(matches) { part in
-                    Section {
-                        ForEach(part.rows) { move in row(move.clip) }
-                    } header: {
-                        Text(part.title + " · " + part.rows.count.formatted()).textCase(nil)
-                    }
+                if groups.isEmpty {
+                    Text("Full-body poses").font(.headline).padding(.leading, 14)
+                    Spacer()
+                } else {
+                    sections(groups, i)
                 }
+                Button {
+                    if shelf.query.isEmpty { searching = true; typing = true } else { shelf.query = "" }
+                } label: {
+                    Image(systemName: shelf.query.isEmpty ? "magnifyingglass" : "xmark.circle.fill")
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(shelf.query.isEmpty ? "Search all libraries" : "Clear search")
+            }
+            tools
+        }
+    }
+
+    private func tile(_ clip: Clip, _ group: Group, _ chosen: Bool) -> some View {
+        let active = activeKey == "library_" + clip.id
+        return Button { select(clip, in: group) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 4) {
+                    if pending?.id == clip.id { ProgressView().controlSize(.mini) }
+                    else { Image(systemName: active ? "waveform" : "play.fill") }
+                    Text(clip.posture.capitalized)
+                    Text("·")
+                    Text(clip.seconds.formatted(.number.precision(.fractionLength(0...2))) + "s")
+                }
+                .font(.caption2.weight(.medium)).opacity(0.8)
+                Text(clip.name).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.85)
+            }
+            .frame(width: 144, height: 58, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 4)
+            .foregroundStyle(chosen ? Color.black : Color.white)
+            .background(chosen ? Color.white : Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 17))
+        }
+        .id(clip.id)
+        .disabled(pending?.id == clip.id)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private func carousel(_ group: Group, _ index: Int) -> some View {
+        let chosen = group.rows[index].clip
+        return ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 8) {
+                    ForEach(group.rows) { row in tile(row.clip, group, chosen.id == row.id) }
+                }
+                .padding(.horizontal, 10)
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .onChange(of: chosen.id, initial: true) { _, id in
+                proxy.scrollTo(id, anchor: .center)
+            }
+        }.frame(height: 68)
+    }
+
+    private func playback(_ group: Group, _ i: Int) -> some View {
+        let current = group.rows[i].clip, count = group.rows.count
+        let active = activeKey != nil
+        let status = failure.isEmpty ? (shelf.message.isEmpty ? "\(i + 1) of \(count)" : "Offline · \(i + 1)/\(count)") : failure
+        return HStack(spacing: 0) {
+            arrow("Previous pose", false, disabled: count < 2) {
+                select(group.rows[(i + count - 1) % count].clip, in: group)
+            }
+            Button { select(current, in: group) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: active ? "arrow.counterclockwise" : "play.fill")
+                    Text(status).font(.subheadline.weight(.medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+                }
+                .frame(maxWidth: .infinity).frame(height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("Play \(current.name), \(status)")
+            Button(action: stop) {
+                Image(systemName: "stop.fill").frame(width: 44, height: 44)
+            }
+            .disabled(!active && pending == nil).opacity(active || pending != nil ? 1 : 0.35)
+            .accessibilityLabel("Stop pose")
+            Button { mode = mode == "repeat" ? "once" : "repeat" } label: {
+                Image(systemName: mode == "repeat" ? "repeat.circle.fill" : "repeat")
+                    .font(.title3).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Repeat pose").accessibilityValue(mode == "repeat" ? "On" : "Off")
+            .accessibilityAddTraits(mode == "repeat" ? .isSelected : [])
+            Button { mode = mode == "hold" ? "once" : "hold" } label: {
+                Image(systemName: mode == "hold" ? "pause.circle.fill" : "pause")
+                    .font(.title3).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Hold pose").accessibilityValue(mode == "hold" ? "On" : "Off")
+            .accessibilityAddTraits(mode == "hold" ? .isSelected : [])
+            arrow("Next pose", true, disabled: count < 2) {
+                select(group.rows[(i + 1) % count].clip, in: group)
+            }
+        }
+    }
+
+    private func content(_ groups: [Group]) -> some View {
+        let i = groups.firstIndex { $0.library == shelf.library && $0.collection == shelf.collection } ?? 0
+        return VStack(spacing: 3) {
+            header(groups, i)
+            if groups.isEmpty {
+                Spacer()
+                if shelf.loading && shelf.directory == nil {
+                    ProgressView("Loading poses…").tint(.white)
+                } else {
+                    Button(shelf.directory == nil ? "Connect to Moo · Retry" : "No matches · Clear filters") {
+                        if shelf.directory == nil { refresh += 1 }
+                        else { shelf.query = ""; shelf.posture = ""; searching = false; typing = false }
+                    }.frame(height: 44)
+                }
+                if activeKey != nil { Button("Stop pose", action: stop) }
+                Spacer()
+            } else {
+                let group = groups[i]
+                let j = group.rows.firstIndex { $0.id == shelf.selected[group.id] } ?? 0
+                carousel(group, j)
+                playback(group, j)
             }
         }
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-
-                if !shelf.message.isEmpty {
-                    Button { refresh += 1 } label: {
-                        Label(shelf.message + " Tap to retry.", systemImage: "arrow.clockwise").font(.footnote)
-                    }
-                }
-                if let directory = shelf.directory { contents(directory) }
+        content(shelf.directory?.matches(shelf.query, posture: shelf.posture) ?? [])
+            .foregroundStyle(.white).tint(.white).buttonStyle(.plain)
+            .padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: Wardrobe.shelf)
+            .glass(RoundedRectangle(cornerRadius: 34, style: .continuous))
+            .padding(.horizontal, 10).padding(.bottom, 4)
+            .task(id: refresh) { await shelf.read(force: refresh > 0) }
+            .task(id: pending?.id) { if let pending { await play(pending) } }
+            .onChange(of: shelf.query) { _, _ in pending = nil; failure = "" }
+            .onChange(of: shelf.posture) { _, _ in pending = nil; failure = "" }
+            .onChange(of: mode) { _, value in
+                if activeKey != nil { DeskPage.shared.set("poseMode", value, tick: false) }
             }
-            .id([shelf.library ?? "", shelf.collection ?? ""])
-            .listStyle(.insetGrouped)
-            .scrollDismissesKeyboard(.interactively)
-            .overlay { if shelf.loading && shelf.directory == nil { ProgressView("Loading libraries…") } }
-            .safeAreaInset(edge: .bottom) {
-                VStack(alignment: .leading, spacing: 4) {
-                    if !failure.isEmpty { Text(failure).font(.footnote).foregroundStyle(.secondary) }
-                    Toggle(isOn: $hold) {
-                        Text("Hold pose").font(.subheadline.weight(.medium))
-                        Text(hold ? "Stay in the pose until you tap Stop." : "Play once for the listed duration.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.horizontal, 20).padding(.vertical, 10).background(.regularMaterial)
-            }
-            .navigationTitle(shelf.collection ?? shelf.library ?? "Emotes")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $shelf.query, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: shelf.library == nil ? "Search all libraries" : "Search here")
-            .toolbar {
-                if shelf.library != nil {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(action: back) { Label("Back", systemImage: "chevron.left") }
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { pending = nil; dismiss() } }
-            }
-            .refreshable { await shelf.read(force: true) }
-        }
-        .task(id: refresh) { await shelf.read(force: refresh > 0) }
-        .task(id: pending?.id) { if let pending { await play(pending) } }
-        .onDisappear { pending = nil }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+            .onDisappear { pending = nil }
     }
 }

@@ -9,7 +9,7 @@ const LIKES = { sets: ["down", "peace", "hair"], tops: ["down", "peace"], bottom
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
 export class Closet {
-  constructor(momo, K) { Object.assign(this, { m: momo, K, makeup: Makeup.forBody(momo, K), shelves: [], P: null, on: new Set(), nails: momo.wr.choice.nails || "none", tab: "sets", busy: null, old: [], seq: 0, acts: 0, acting: null, open: false, why: "", top: "redtop", low: "jeans" }); }
+  constructor(momo, K) { Object.assign(this, { m: momo, K, makeup: Makeup.forBody(momo, K), shelves: [], P: null, on: new Set(), nails: momo.wr.choice.nails || "none", tab: "sets", busy: null, old: [], seq: 0, acting: null, open: false, why: "", top: "redtop", low: "jeans" }); }
   static last(K, W) {
     let c = {}; try { c = JSON.parse(K.get("kosmos.momo.wear") || "{}") || {}; } catch (_) {}
     const nails = W.nails?.[c.nails] ? c.nails : "none";
@@ -35,37 +35,48 @@ export class Closet {
   state() {
     const slots = this.shelves.map(s => ({ key: s.key, name: s.name, need: false, on: this.worn(s), options: s.options.map(o => ({ key: o.key, name: o.name, color: o.color })) })), E = this.emotes();
     if (this.makeup) slots.push(this.makeup.shelf());
-    if (E.length) slots.push({ key: "emotes", name: "Emotes", need: false, on: this.acting ? [this.acting] : [], options: E });
+    if (this.m.moves?.D?.emotes) slots.push({ key: "emotes", name: "Poses", need: false, on: this.acting ? [this.acting] : [], options: E });
     const face = this.tab === "makeup" && this.makeup;
     const busy = face ? (face.busy ? "makeup." + face.busy : null) : this.busy;
     return { fit: this.m.wr?.fitStatus || "", held: !!this.m.moves?.em?.held, open: this.open, bare: !!this.bare, tab: this.tab, busy, why: face ? face.why : this.why, slots };
   }
-  emotes() { return Object.entries(this.m.moves?.D?.emotes || {}).filter(([k, e]) => !k.startsWith("_") && (!k.startsWith("library_") || k === this.m.moves.libraryKey) && e?.label && e.keys?.length).map(([k, e]) => ({ key: k, name: e.label })); }
+  emotes() {
+    const move = this.m.moves?.em;
+    return move?.manual && move.e?.lower ? [{key:move.name, name:move.e.label}] : [];
+  }
   library(clip) {
     if (!this.open || this.tab !== "emotes" || !this.m.ready) return;
     const key = this.m.moves?.installLibraryClip(clip);
     if (!key) { this.why = "This clip needs a newer rig."; this.K.tell?.(); return; }
     this.why = "";
-    return this.act(key, !!clip.hold);
+    return this.act(key, clip.mode || (clip.hold ? "hold" : "once"));
+  }
+  playback(mode) {
+    const E = this.m.moves?.em;
+    if (!E?.manual || !E.e.library || !this.open || this.tab !== "emotes") return;
+    E.loop = mode === "repeat";
+    E.held = mode === "hold";
+    if (E.held && E.t > E.e.keys[0].t + E.e.keys[0].hold) {
+      return this.act(E.name, "hold");
+    }
+    this.K.tell?.();
   }
   release() {
     const M = this.m.moves;
     if (M?.em?.manual) {
-      M.em.held = false;
+      M.em.loop = M.em.held = false;
       M.ease();
       this.acting = null;
-      this.acts++;
       this.K.tell?.();
     }
   }
-  act(key, hold = false) {
-    const m = this.m; if (!m.ready || !m.moves?.D?.emotes?.[key] || key.startsWith("_")) return;
+  act(key, mode = "once") {
+    const m = this.m; if (!m.ready || !m.moves?.D?.emotes?.[key]?.lower || key !== m.moves.libraryKey) return;
     if (this.tab !== "emotes") this.go("emotes");
     if (!m.talk.play(m.moves, key, performance.now(), { mirror: false }) || m.moves.em?.name !== key) return false;
     m.moves.em.manual = true;
-    m.moves.em.held = hold && !!m.moves.em.e.library;
-    const run = ++this.acts; this.acting = key; this.K.tell?.();
-    if (!m.moves.em.held) setTimeout(() => { if (run === this.acts) { this.acting = null; this.K.tell?.(); } }, (m.moves.em?.dur || 2) * 1000 + 200);
+    this.acting = key;
+    this.playback(mode);
     return key;
   }
 
@@ -126,5 +137,10 @@ export class Closet {
     for (const k of on) if (!this.P.has(k)) on.delete(k); this.go("sets"); return this.put(this.whole(on), pick([...S("nails").map(o => o.key), "none"]), "sets", "");
   }
   reset() { if (!this.P) return; const W = this.m.cfg.wardrobe, items = W.slots.flatMap(s => s.options.find(o => o.key === W.default[s.key])?.items || []); this.go("sets"); return this.put(new Set([...this.P.values()].filter(p => p.items.every(t => items.includes(t))).map(p => p.key)), "none", "sets", ""); }
-  tick() {}
+  tick() {
+    if (this.acting && this.m.moves?.em?.name !== this.acting) {
+      this.acting = null;
+      this.K.tell?.();
+    }
+  }
 }
