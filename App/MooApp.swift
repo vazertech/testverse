@@ -942,6 +942,16 @@ final class DeskPage: ObservableObject {
         web?.evaluateJavaScript("window.KosmosCall?.set(...\(s))", completionHandler: nil)
     }
 
+    @MainActor func playLibrary(_ data: [String: Any], expecting key: String) async -> Bool {
+        guard let web, let d = try? JSONSerialization.data(withJSONObject: ["libraryEmote", data]),
+              let args = String(data: d, encoding: .utf8) else { return false }
+        return await withCheckedContinuation { done in
+            web.evaluateJavaScript("window.KosmosCall?.set(...\(args))") { value, error in
+                done.resume(returning: error == nil && (value as? String) == key)
+            }
+        }
+    }
+
     private let motion = CMMotionManager()
     func feel(_ on: Bool) {
         guard motion.isDeviceMotionAvailable else { return }

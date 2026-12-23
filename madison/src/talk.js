@@ -109,6 +109,8 @@ export class Talk {
   ok(name, now, every) { return now - (this.last[name] ?? -1e9) >= every * 1000; }
   play(M, name, now, { size = 1, mirror } = {}) {
     const D = M.D.emotes[name]; if (!D) return false;
+    if (M.em?.manual && mirror === undefined) return false;
+    if (D.library) mirror = false;
     if (mirror === undefined) mirror = !(D.use.L && D.use.R) && this.rnd() < .35;
     M.play(name, { size, mirror }); this.last[name] = now; this.recent = [name, ...this.recent].slice(0, 4); this.free = now + M.em.dur * 1000; this.log.push([Math.round(now), name]); if (this.log.length > 60) this.log.shift();
     return true;
@@ -178,7 +180,7 @@ export class Talk {
   }
   turn(state, F, M, now) {
     const was = this.state; this.state = state; this.since = now; this.did = 0;
-    if (state === "listening") { if (M.busy && !["wave", "namaste"].includes(M.em.name)) M.ease(); this.bit("tilt", now, { amp: .5, side: this.rnd() < .5 ? 1 : -1, dur: 2400, brow: .4 }); this.nodAt = now + 1800 + 1200 * this.rnd(); if (["cross", "behind"].includes(M.st?.name) || this.rnd() < .3) this.stance(M, "soft", now, !CROSS.has(F.e)); }
+    if (state === "listening") { if (M.busy && !M.em?.manual && !["wave", "namaste"].includes(M.em.name)) M.ease(); this.bit("tilt", now, { amp: .5, side: this.rnd() < .5 ? 1 : -1, dur: 2400, brow: .4 }); this.nodAt = now + 1800 + 1200 * this.rnd(); if (["cross", "behind"].includes(M.st?.name) || this.rnd() < .3) this.stance(M, "soft", now, !CROSS.has(F.e)); }
     else if (state === "thinking") { const s = this.side = this.rnd() < .5 ? -1 : 1; this.bit("away", now + 260, { look: [9 * s, 8], dur: 1500 }); this.bit("tilt", now + 260, { side: s, amp: .7, dur: 1900, brow: .5 }); }
     else if (state === "speaking" && M.busy && ["hmm", "think", "clasp"].includes(M.em.name)) M.ease();
     else if (state === "idle" && was === "speaking") this.nodAt = now + 2500;

@@ -19,7 +19,8 @@ struct CallFace: Equatable {
     }
     struct Room: Equatable {
         var open = false, bare = false
-        var tab = "sets", busy = "", why = ""
+        var tab = "sets", busy = "", why = "", fit = ""
+        var held = false
         var slots: [Slot] = []
         var slot: Slot? { slots.first { $0.key == tab } ?? slots.first { $0.key != "makeup" && $0.key != "emotes" } }
     }
@@ -54,6 +55,8 @@ struct CallFace: Equatable {
         x.tab = r["tab"] as? String ?? x.tab
         x.busy = r["busy"] as? String ?? ""
         x.why = r["why"] as? String ?? ""
+        x.fit = r["fit"] as? String ?? ""
+        x.held = (r["held"] as? NSNumber)?.boolValue ?? false
         x.slots = (r["slots"] as? [[String: Any]] ?? []).compactMap { v in
             guard let k = v["key"] as? String else { return nil }
             let items = (v["options"] as? [[String: Any]] ?? []).compactMap { o -> Item? in
@@ -230,6 +233,18 @@ struct Wardrobe: View {
                 tool("shuffle", "Surprise me") { desk.set("shuffle", true) }
             }
             .padding(.horizontal, 16).padding(.top, 6)
+            if !room.fit.isEmpty {
+                let waiting = room.fit == "loading"
+                let active = room.fit == "active"
+                let covered = room.fit == "inactive"
+                let title = active ? "Saved fit & UVs" : waiting ? "Loading fit…" : covered ? "Fit paused for outfit" : "Fit unavailable · Retry"
+                Button { desk.set("refreshFit", true) } label: {
+                    Label(title, systemImage: active ? "checkmark.circle.fill" : waiting ? "clock" : covered ? "tshirt" : "arrow.clockwise")
+                        .font(.caption.weight(.medium)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).frame(minHeight: 30).background(.black.opacity(0.46), in: Capsule())
+                }
+                .buttonStyle(.plain).disabled(active || waiting || covered)
+            }
             Spacer(minLength: 6)
             HStack {
                 rail(Array(clothes.prefix(5)))
@@ -316,6 +331,12 @@ struct Wardrobe: View {
                             .foregroundStyle(.white).fixedSize().contentShape(Rectangle())
                     }
                     .accessibilityLabel("Search emote libraries")
+                    if room.held {
+                        Button { desk.set("releasePose", true) } label: {
+                            Label("Stop", systemImage: "stop.fill").font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white).padding(.horizontal, 6).contentShape(Rectangle())
+                        }
+                    }
                 } else {
                     Text(s.name).font(.headline).foregroundStyle(.white).fixedSize()
                 }

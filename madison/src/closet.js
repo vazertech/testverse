@@ -38,7 +38,7 @@ export class Closet {
     if (E.length) slots.push({ key: "emotes", name: "Emotes", need: false, on: this.acting ? [this.acting] : [], options: E });
     const face = this.tab === "makeup" && this.makeup;
     const busy = face ? (face.busy ? "makeup." + face.busy : null) : this.busy;
-    return { open: this.open, bare: !!this.bare, tab: this.tab, busy, why: face ? face.why : this.why, slots };
+    return { fit: this.m.wr?.fitStatus || "", held: !!this.m.moves?.em?.held, open: this.open, bare: !!this.bare, tab: this.tab, busy, why: face ? face.why : this.why, slots };
   }
   emotes() { return Object.entries(this.m.moves?.D?.emotes || {}).filter(([k, e]) => !k.startsWith("_") && (!k.startsWith("library_") || k === this.m.moves.libraryKey) && e?.label && e.keys?.length).map(([k, e]) => ({ key: k, name: e.label })); }
   library(clip) {
@@ -46,14 +46,27 @@ export class Closet {
     const key = this.m.moves?.installLibraryClip(clip);
     if (!key) { this.why = "This clip needs a newer rig."; this.K.tell?.(); return; }
     this.why = "";
-    this.act(key);
+    return this.act(key, !!clip.hold);
   }
-  act(key) {
+  release() {
+    const M = this.m.moves;
+    if (M?.em?.manual) {
+      M.em.held = false;
+      M.ease();
+      this.acting = null;
+      this.acts++;
+      this.K.tell?.();
+    }
+  }
+  act(key, hold = false) {
     const m = this.m; if (!m.ready || !m.moves?.D?.emotes?.[key] || key.startsWith("_")) return;
     if (this.tab !== "emotes") this.go("emotes");
-    if (!m.talk.play(m.moves, key, performance.now())) return;
+    if (!m.talk.play(m.moves, key, performance.now(), { mirror: false }) || m.moves.em?.name !== key) return false;
+    m.moves.em.manual = true;
+    m.moves.em.held = hold && !!m.moves.em.e.library;
     const run = ++this.acts; this.acting = key; this.K.tell?.();
-    setTimeout(() => { if (run === this.acts) { this.acting = null; this.K.tell?.(); } }, (m.moves.em?.dur || 2) * 1000 + 200);
+    if (!m.moves.em.held) setTimeout(() => { if (run === this.acts) { this.acting = null; this.K.tell?.(); } }, (m.moves.em?.dur || 2) * 1000 + 200);
+    return key;
   }
 
   enter(low) {
@@ -61,8 +74,9 @@ export class Closet {
     this.learn().catch(e => { console.warn("Momo: wardrobe", e); this.why = "Her clothes didn't load. Is Moo on?"; }).then(() => this.K.tell?.());
   }
   clear(on = !this.bare) { this.bare = on; this.K.tell?.(); }
-  leave() { if (!this.open) return; this.open = this.bare = false; this.m.stage.leave(); if (this.m.moves.st?.name === "clasp") this.m.moves.stance("easy", { time: 1.8 }); this.free(2); this.K.tell?.(); }
+  leave() { if (!this.open) return; this.release(); this.open = this.bare = false; this.m.stage.leave(); if (this.m.moves.st?.name === "clasp") this.m.moves.stance("easy", { time: 1.8 }); this.free(2); this.K.tell?.(); }
   go(tab) {
+    if (tab !== "emotes") this.release();
     const c = CLOSE[tab], m = this.m, top = m.box.top + m.wr.lift; this.tab = tab; this.why = "";
     m.stage.toward(c ? { V: c.V, W: c.W, y: c.floor ? null : top + c.top, floor: c.floor, t: c.t || 0 } : null); if (!c) m.stage.v.t = Math.PI * 2 * Math.round(m.stage.v.t / (Math.PI * 2));
     m.moves.stance(HANDS[tab] ? "clasp" : "easy", { time: 1.6 }); this.K.tell?.();

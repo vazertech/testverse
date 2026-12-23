@@ -185,6 +185,7 @@ class Momo {
   free() {
     if (!this.hidden || !this.canvas) return;
     this.run = (this.run || 0) + 1; this.ready = false; this.watch?.disconnect(); this.tone?.dispose();
+    this.refreshFit = null;
     this.closet?.makeup?.dispose();
     this.scene?.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const v of Object.values(o.material)) if (v?.isTexture) v.dispose(); o.material.dispose(); } });
     this.renderer?.dispose(); this.renderer?.forceContextLoss(); this.canvas.remove(); this.note.remove();
@@ -276,7 +277,8 @@ class Momo {
   async load(run) {
     const r = this.renderer, gone = () => run !== this.run;
     const cfg = this.cfg = JSON.parse(new TextDecoder().decode(await this.file("momo.json"))); if (gone()) return;
-    const fitted = this.fetched("momo-fit.json").then(b => JSON.parse(new TextDecoder().decode(b))).catch(() => null);
+    const readFit = () => this.fetched("momo-fit-v2.json").then(b => JSON.parse(new TextDecoder().decode(b))).catch(() => null);
+    const fitted = readFit();
     const pores = this.fetched("momo-pores.json").then(b => JSON.parse(new TextDecoder().decode(b))).catch(() => null);
     const [root, lut, hdr, plate] = await this.her(); if (gone()) return;
     this.root = root; this.tone = await momoTone(r, lut);
@@ -297,7 +299,18 @@ class Momo {
     wr.coverLight(key, { size: 1024 });
     root.traverse(m => { if (m.isMesh && /Legs/.test(m.material.name)) m.receiveShadow = false; });
     await wr.wear(Closet.last(K, cfg.wardrobe)).catch(() => wr.wear(cfg.wardrobe.default)); if (gone()) return;
-    fitted.then(data => { if (data && !gone() && !bindClothedFit(wr, data)) console.warn("Momo: incompatible fit"); }).catch(() => {});
+    const fit = async request => {
+      if (gone() || wr.fitStatus === "loading" || wr.updateFit) return;
+      wr.fitStatus = "loading"; K.tell?.();
+      const data = await request;
+      if (gone()) return;
+      try { if (data?.version === 2) bindClothedFit(wr, data); }
+      catch (err) { console.warn("Momo: fit", err); }
+      if (!wr.updateFit) wr.fitStatus = "unavailable";
+      K.tell?.();
+    };
+    this.refreshFit = () => { if (!wr.updateFit && wr.fitStatus !== "loading" && !gone()) fit(readFit()); };
+    fit(fitted);
     const heels = wr.barefoot();
     const contact = this.contact = new MomoContact(root), nodes = this.nodes = new MomoNodes(root, contact, cfg.wardrobe.items);
     contact.dress(); nodes.dress();

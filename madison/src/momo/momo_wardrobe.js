@@ -196,7 +196,7 @@ export class MomoWardrobe {
 }
 
 export function bindClothedFit(wr, data) {
-  if (data?.version !== 1 || !Array.isArray(data.rows) || !data.rows.length || wr.updateFit) return false;
+  if (![1, 2].includes(data?.version) || !Array.isArray(data.rows) || !data.rows.length || wr.updateFit) return false;
   let body;
   wr.root.traverse(o => { if (o.isSkinnedMesh && o.material?.name === "phone_Body") body = o; });
   const g = body?.geometry, p = g?.attributes.position, t = g?.attributes.uv;
@@ -205,17 +205,64 @@ export function bindClothedFit(wr, data) {
   for (const row of data.rows) {
     if (!Array.isArray(row) || row.length !== 11 || !row.every(Number.isFinite)) return false;
     const [i, x, y, z, u, v, dx, dy, dz, du, dv] = row;
-    if (!Number.isInteger(i) || i < 0 || i >= p.count || seen.has(i) || Math.hypot(dx, dy, dz) > .006 ||
+    if (!Number.isInteger(i) || i < 0 || i >= p.count || seen.has(i) || Math.hypot(dx, dy, dz) > (data.version === 2 ? .0091 : .006) ||
         Math.max(Math.abs(du), Math.abs(dv)) > .03 || Math.min(u + du, v + dv) < 0 || Math.max(u + du, v + dv) > 1) return false;
     const old = [p.getX(i), p.getY(i), p.getZ(i), t.getX(i), t.getY(i)];
     if (old.some((a, k) => Math.abs(a - row[k + 1]) > .00001)) return false;
     changes.push({ i, old, next: [x + dx, y + dy, z + dz, u + du, v + dv] });
     seen.add(i);
   }
+  const patches = new WeakMap(), bumps = [], normal = g.attributes.normal;
+  if (data.version === 2 && normal) {
+    for (const r of changes) {
+      const n = new THREE.Vector3().fromBufferAttribute(normal, r.i);
+      const [x,y,z] = r.old, [a,b,c] = r.next;
+      const d = n.dot(new THREE.Vector3(a-x,b-y,c-z));
+      if (d > .00015) bumps.push({ x,y,z,d,n });
+    }
+  }
+  function cloth(geo, apply) {
+    const pos = geo.attributes.position;
+    if (!pos || !bumps.length) return;
+    let patch = patches.get(geo);
+    if (!patch && apply) {
+      const rows = [], radius = .036, r2 = radius * radius;
+      const bounds = new THREE.Box3();
+      for (const b of bumps) bounds.expandByPoint(new THREE.Vector3(b.x,b.y,b.z));
+      bounds.expandByScalar(radius);
+      const p = new THREE.Vector3();
+      for (let i = 0; i < pos.count; ++i) {
+        p.fromBufferAttribute(pos, i);
+        if (!bounds.containsPoint(p)) continue;
+        let total = 0, peak = 0, dx = 0, dy = 0, dz = 0;
+        for (const b of bumps) {
+          const q = (p.x-b.x)**2 + (p.y-b.y)**2 + (p.z-b.z)**2;
+          if (q >= r2) continue;
+          const w = b.d * (1 - q/r2)**2;
+          total += w; peak = Math.max(peak, w);
+          dx += b.n.x*w; dy += b.n.y*w; dz += b.n.z*w;
+        }
+        if (peak > .00001) {
+          const a = 1.12 * peak / total;
+          rows.push([i, p.x, p.y, p.z, dx*a, dy*a, dz*a]);
+        }
+      }
+      patch = { rows, on: false }; patches.set(geo, patch);
+    }
+    if (!patch || patch.on === apply) return;
+    for (const [i,x,y,z,a,b,c] of patch.rows) pos.setXYZ(i, x+(apply?a:0), y+(apply?b:0), z+(apply?c:0));
+    if (patch.rows.length) { pos.needsUpdate = true; geo.computeBoundingSphere(); }
+    patch.on = apply;
+  }
   let active = false;
+  const oldNormal = normal?.array.slice();
   wr.updateFit = () => {
     const worn = wr.worn().filter(tag => wr.got[tag]?.scene.visible);
     const apply = dressed(wr.W, worn, wr.choice.hide || []);
+    wr.fitStatus = apply ? "active" : "inactive";
+    for (const {scene} of Object.values(wr.got)) {
+      if (scene.visible) scene.traverse?.(o => { if (o.isSkinnedMesh) cloth(o.geometry, apply); });
+    }
     if (active === apply) return;
     for (const r of changes) {
       const [x, y, z, u, v] = apply ? r.next : r.old;
@@ -223,6 +270,23 @@ export function bindClothedFit(wr, data) {
       t.setXY(r.i, u, v);
     }
     p.needsUpdate = t.needsUpdate = true;
+    if (oldNormal && data.version === 2) {
+      if (apply) {
+        g.computeVertexNormals();
+        const before = new THREE.Vector3(), after = new THREE.Vector3();
+        const edited = new Set();
+        for (const r of changes) {
+          const [x,y,z] = r.old, [a,b,c] = r.next;
+          const weight = Math.min(1, Math.hypot(a-x,b-y,c-z)/.002);
+          if (!weight) continue;
+          edited.add(r.i);
+          before.fromArray(oldNormal, 3*r.i).lerp(after.fromBufferAttribute(normal, r.i), weight).normalize();
+          normal.setXYZ(r.i, before.x, before.y, before.z);
+        }
+        for (let i=0; i<normal.count; ++i) if (!edited.has(i)) normal.setXYZ(i,oldNormal[3*i],oldNormal[3*i+1],oldNormal[3*i+2]);
+      } else normal.array.set(oldNormal);
+      normal.needsUpdate = true;
+    }
     g.computeBoundingSphere();
     active = apply;
   };

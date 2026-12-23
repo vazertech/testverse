@@ -179,13 +179,15 @@ final class MooScheme: NSObject, WKURLSchemeHandler {
     private func avatar(_ task: WKURLSchemeTask, _ url: URL, _ n: String) {
         func give() -> Bool {
             guard let d = AvatarStore.stored(n) else { return false }
-            AvatarStore.refresh(n)
+            if n != "momo-fit-v2.json" { AvatarStore.refresh(n) }
             Answer.send(task, 200, Bundled.mime((n as NSString).pathExtension), d, extra: ["Cache-Control": "no-store"])
             return true
         }
-        if give() { return }
+        let fit = n == "momo-fit-v2.json"
+        if !fit && give() { return }
         let id = ObjectIdentifier(task)
         picJobs[id] = Task { @MainActor [weak self] in
+            if fit { await AvatarStore.updateFit(n) }
             while AvatarStore.coming == n, !Task.isCancelled { try? await Task.sleep(nanoseconds: 250_000_000) }
             guard let self, self.picJobs.removeValue(forKey: id) != nil, !Task.isCancelled else { return }
             if !give() { self.remote(task, url) }
@@ -429,6 +431,19 @@ enum AvatarStore {
     static func save(_ n: String, _ d: Data, tag: String?) {
         try? d.write(to: dir.appendingPathComponent(n), options: .atomic)
         UserDefaults.standard.set(tag, forKey: "kosmos.avatar.tag." + n)
+    }
+
+    static func updateFit(_ n: String) async {
+        guard Pairing.cookie != nil, let origin = Pairing.origin, let url = URL(string: origin + "/api/avatar/" + n) else { return }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 7)
+        if let tag = UserDefaults.standard.string(forKey: "kosmos.avatar.tag." + n) {
+            req.setValue(tag, forHTTPHeaderField: "If-None-Match")
+        }
+        Pairing.sign(&req, post: false)
+        guard let (data, response) = try? await MooScheme.shared.session.data(for: req),
+              !Task.isCancelled, let http = response as? HTTPURLResponse, http.statusCode == 200,
+              data.count < 5_000_000, data.first == 123 else { return }
+        save(n, data, tag: http.value(forHTTPHeaderField: "ETag"))
     }
 
     static func refresh(_ n: String) {

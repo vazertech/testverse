@@ -26,6 +26,7 @@ export class MomoMoves {
     const legs = ["l_thigh", "l_shin", "l_foot", "r_thigh", "r_shin", "r_foot"].filter(n => by[n]);
     const depth = b => { let d = 0; while (b.parent) { b = b.parent; d++; } return d; };
     this.order = [...names, ...legs].sort((a, b) => depth(by[a]) - depth(by[b]));
+    this.legNames = this.order.filter(n => n === "hip" || n === "pelvis" || legs.includes(n));
     this.B = {};
     for (const n of this.order) {
       const b = by[n], p = PARTS.find(r => r[0].test(n)) || [0, "leg", 0];
@@ -203,9 +204,10 @@ export class MomoMoves {
   play(name, { mirror = false, size = 1 } = {}) {
     if (!this.D.emotes[name]) return false;
     const e = this.D.emotes[name], S = this.st;
-    if (S && !this.em && S.to.far.length === 1 && !(e.use.L && e.use.R)) { const own = e.use.R ? "R" : "L", used = mirror ? (own === "L" ? "R" : "L") : own; if (S.to.far[0] === used) mirror = !mirror; }
+    if (!e.library && S && !this.em && S.to.far.length === 1 && !(e.use.L && e.use.R)) { const own = e.use.R ? "R" : "L", used = mirror ? (own === "L" ? "R" : "L") : own; if (S.to.far[0] === used) mirror = !mirror; }
+    const fromLegs = this.em && (this.em.e.lower || this.em.fromLegs) ? this._captureLegs() : null;
     const snap = this.em ? this._snap() : null, high = this.em && this.em.name === "stretch" ? this.B.head.p.y + .1 : 99; if (snap) snap.over = { L: this.B.l_hand.p.y > high, R: this.B.r_hand.p.y > high };
-    this.em = { name, e: this.D.emotes[name], mirror, size, t: 0, snap, dur: Math.max(this.D.emotes[name].keys.at(-1).t, snap ? 1.15 : 0) };
+    this.em = { name, fromLegs, e: this.D.emotes[name], mirror, size, t: 0, snap, dur: Math.max(this.D.emotes[name].keys.at(-1).t, snap ? 1.15 : 0) };
     this.nextFidget = this.t + this.em.dur + 8 + 8 * this.rnd(); this.nextStance = Math.max(this.nextStance, this.t + this.em.dur + 5);
     return true;
   }
@@ -287,6 +289,45 @@ export class MomoMoves {
 
   _drop(a, h, c, s) { const l = (p, q) => p.clone().slerp(q, s), x = l(a, h), y = l(h, c); return l(l(x, h), l(h, y)); }
 
+  _captureLegs() {
+    return { y: this.B.hip.t.y, q: Object.fromEntries(this.legNames.map(n => [n, this.B[n].q.clone()])) };
+  }
+
+  _ground(E) {
+    const B = this.B, K = E.e.keys, first = K[0], out = first.t + (first.hold || 0);
+    const arriving = E.t < first.t, from = arriving && E.fromLegs;
+    const u = smoother(E.t / first.t), v = 1 - smoother((E.t - out) / Math.max(.01, E.dur - out));
+    const w = E.e.lower ? u * v * E.e.amount : 0;
+    const mix = from ? 1 - u : 0;
+    if (!(w || mix)) return;
+    const hip = B.hip, y = hip.t.y;
+    for (const n of this.legNames) {
+      const x = B[n];
+      if (w) {
+        let target = E.e.lower[n];
+        const shoe = this.shoes?.[n];
+        if (shoe) target = target.clone().multiply(new Q(...shoe));
+        x.q.slerp(target, w);
+      }
+      if (from) x.q.slerp(from.q[n], mix);
+      this._fk(x, B[x.par]);
+    }
+    let floor = Infinity;
+    for (const s of ["l","r"]) {
+      const f = B[s + "_foot"], shoe = this.shoes?.[f.n];
+      const neutral = f.R.clone();
+      if (shoe) neutral.multiply(new Q(...shoe));
+      const tilt = f.w.clone().multiply(neutral.invert());
+      for (const z of [-.045, .135]) {
+        const pt = new V(0, -f.P.y, z).applyQuaternion(tilt);
+        floor = Math.min(floor, f.p.y + pt.y);
+      }
+    }
+    hip.t.y = y - floor * Math.min(1, w + mix);
+    if (from) hip.t.y += (from.y - hip.t.y) * mix;
+    for (const n of this.legNames) this._fk(B[n], B[B[n].par]);
+  }
+
   installLibraryClip(clip) {
     const { id, q, label, duration, enter, parts, strength, contactMM } = clip || {};
     if (!/^[a-f0-9]{16}$/.test(id) || !q || typeof label !== "string" || !label.trim() ||
@@ -299,8 +340,31 @@ export class MomoMoves {
       if (!Array.isArray(v) || v.length !== 4 || !v.every(Number.isFinite) || Math.abs(Math.hypot(...v) - 1) > .002) return null;
       pose[n] = new Q(...v).normalize();
     }
+    let lower = null;
+    if (clip.lower != null) {
+      lower = {};
+      if (this.legNames.length !== 8) return null;
+      for (const n of this.legNames) {
+        const v = clip.lower[n];
+        if (!Array.isArray(v) || v.length !== 4 || !v.every(Number.isFinite) || Math.abs(Math.hypot(...v) - 1) > .002) return null;
+        const a = lower[n] = new Q(...v).normalize();
+        const limit = n === "hip" ? .84 : n === "pelvis" ? .65 : n.endsWith("thigh") ? 2.08 : n.endsWith("shin") ? 2.49 : 1.41;
+        if (a.angleTo(this.B[n].rest) > limit) return null;
+      }
+    }
+    const authored = clip.channels || Object.keys(pose).filter(n => pose[n].angleTo(this.B[n].rest) > .055);
+    if (!Array.isArray(authored) || authored.some(n => !Object.hasOwn(pose, n))) return null;
+    const channels = new Set(authored);
+    for (const sd of ["L","R"]) {
+      const side = authored.filter(n => this.B[n].side === sd);
+      if (!side.length || side.some(n => /shoulder|upperarm|forearm/.test(n))) continue;
+      for (const n in pose) if (this.B[n].side === sd && this.B[n].part === "arm" && !channels.has(n)) {
+        pose[n] = this._pose(this.poses.peace, n, sd === "L").clone();
+        channels.add(n);
+      }
+    }
     const key = "library_" + id, p = "x_" + key;
-    const e = { label: label.slice(0, 150), use: Object.fromEntries(parts.map(part => [part, strength])),
+    const e = { library: true, channels, lower, amount: strength, label: label.slice(0, 150), use: Object.fromEntries(parts.map(part => [part, strength])),
       keys: [{ p, t: enter, hold: duration - 2 * enter }, { p: null, t: duration }], face: [], look: [[0, 1, 0, 0]] };
     if (Array.isArray(contactMM)) e.contactMM = contactMM;
     const expired = this.libraryPrevious;
@@ -345,16 +409,17 @@ export class MomoMoves {
       const at = k => {
         const b = base.q[n];
         if (!k) return E.snap ? E.snap.q[n] : b;
+        if (e.library && !e.channels.has(n)) return b;
         const p = w ? this._target(k.p, x, E.mirror) : null;
         if (!p) return b;
-        if (x.part === "arm" || x.part === "fingers") return w >= 1 ? p : b.clone().slerp(p, w);
+        if (e.library || x.part === "arm" || x.part === "fingers") return w >= 1 ? p : b.clone().slerp(p, w);
         return b.clone().multiply(new Q().slerp(x.rest.clone().invert().multiply(p), w));
       };
       let s = soft(u); if (kb.over && x.part === "arm") s += kb.over * bump(clamp((u - .6) / .4)) * 1.2;
       const A = at(ka), C = at(kb);
       const limb = x.part === "arm" || x.part === "fingers", on = k => !!(k ? k.p : E.snap ? E.snap.arm[x.side] > .5 : false);
       if (A === C) q[n] = A.clone();
-      else if (limb && x.part === "arm" && w && (on(ka) !== on(kb) || !ka && kb.p && E.snap && E.snap.over[x.side])) {
+      else if (!e.library && limb && x.part === "arm" && w && (on(ka) !== on(kb) || !ka && kb.p && E.snap && E.snap.over[x.side])) {
         const v = this._pose(this.poses.via, n, x.side === "L"), S2 = clamp(s);
         let a = A, c = C;
         if (base.far.includes(x.side)) { const h = this.poses.easy[n]; if (on(kb)) a = A.clone().slerp(h, smoother(S2 * 2.2)); else c = C.clone().slerp(h, smoother((1 - S2) * 2.2)); }
@@ -375,6 +440,7 @@ export class MomoMoves {
       if (idle[sd]) { const h = home(.18); arm[sd] = E.snap.arm[sd] * (1 - h); arc[sd] = E.snap.arm[sd] * bump(h); if (so) out[sd] = [so[0], so[1] * (1 - h)]; else if (base.far.includes(sd) && E.snap.arm[sd] > .5) out[sd] = [base.way[sd], 1 - h]; touch[sd] = (E.snap.touch[sd] || []).map(([c, w]) => [c, w * (1 - h)]).filter(x => x[1] > .001); continue; }
       arm[sd] = on(ka) * (1 - s) + on(kb) * s;
       arc[sd] = (!ka && kb.p && E.snap && E.snap.over[sd] ? 1 : Math.abs(on(ka) - on(kb))) * bump(s);
+      if (e.library) arc[sd] = 0;
       if (arc[sd] && base.far.includes(sd) && !(E.snap && !ka && E.snap.arm[sd] > .02)) out[sd] = [base.way[sd], on(kb) > on(ka) ? s : 1 - s];
       else if (so && !ka) out[sd] = [so[0], on(kb) ? so[1] + (1 - so[1]) * s : so[1] * (1 - s)];
       const tc = k => (k && k.p && !k.free && tk[sd] ? 1 : 0), w = tc(ka) * (1 - s) + tc(kb) * s;
@@ -420,7 +486,9 @@ export class MomoMoves {
     if (this.then && this.st.t > this.st.T * .8) { const n = this.then; this._setStance(n.name, n.mirror, n.time); } const t = this.t, S = this.st; S.t += dt;
     if (this.em) {
       const E = this.em, K = E.e.keys, far = this._far(E), edge = K.length > 1 && (E.t < K[0].t || E.t > K.at(-2).t + (K.at(-2).hold || 0));
-      E.t += dt * (far && edge ? (S.to.far.length ? .55 : .7) : 1); if (E.t >= E.dur) this.em = null;
+      E.t += dt * (!E.e.library && far && edge ? (S.to.far.length ? .55 : .7) : 1);
+      if (E.held) E.t = Math.min(E.t, K[0].t + (K[0].hold || 0) * .5);
+      if (E.t >= E.dur) this.em = null;
     }
     if (this.auto && !this.em) {
       if (t > this.nextStance) {
@@ -480,6 +548,7 @@ export class MomoMoves {
       ft.q.copy(sn.w.clone().invert().multiply(ft.w)).normalize(); th.q.normalize(); sn.q.normalize();
     }
 
+    if (this.em && (this.em.e.lower || this.em.fromLegs)) this._ground(this.em);
     const g = this.gz, em = this.em, lk = em ? this._track(em.e.look, em.t, [0, 1, 0, 0]) : [0, 1, 0, 0], mir = em && em.mirror ? -1 : 1;
     const ease = (a, b, tau) => a + (b - a) * (1 - Math.exp(-dt / tau));
     if (!em && t > g.next) {

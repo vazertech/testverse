@@ -84,6 +84,7 @@ struct EmotePicker: View {
     @State private var pending: EmoteDirectory.Clip?
     @State private var failure = ""
     @State private var refresh = 0
+    @AppStorage("kosmos.library.hold") private var hold = true
 
     private func select(_ item: EmoteDirectory.Clip) {
         failure = ""
@@ -92,16 +93,17 @@ struct EmotePicker: View {
 
     @MainActor private func play(_ item: EmoteDirectory.Clip) async {
         let desk = DeskPage.shared
-        let key = "sal_" + item.id
+        let key = "library_" + item.id
         defer { if pending?.id == item.id { pending = nil } }
         do {
-            let native = desk.face.room?.slots.first(where: { $0.key == "emotes" })?.items.contains(where: { $0.key == key }) == true
-            var data: [String: Any] = [:]
-            if !native { data = try await shelf.clip(item) }
+            var data = try await shelf.clip(item)
             guard !Task.isCancelled, pending?.id == item.id, let room = desk.face.room, room.open, room.tab == "emotes" else { return }
-            if native { desk.set("emote", key) }
-            else { data["label"] = item.name; desk.set("libraryEmote", data) }
-            dismiss()
+            data["label"] = item.name
+            data["hold"] = hold
+            let accepted = await desk.playLibrary(data, expecting: key)
+            guard !Task.isCancelled, pending?.id == item.id else { return }
+            if accepted { dismiss() }
+            else { failure = "Momo couldn’t start this pose. Reopen the wardrobe and try again." }
         } catch {
             if !Task.isCancelled && pending?.id == item.id {
                 failure = "Couldn’t load this clip. Check the connection to Moo, then tap it again."
@@ -191,7 +193,7 @@ struct EmotePicker: View {
     var body: some View {
         NavigationStack {
             List {
-                if !failure.isEmpty { Text(failure).font(.footnote).foregroundStyle(.secondary) }
+
                 if !shelf.message.isEmpty {
                     Button { refresh += 1 } label: {
                         Label(shelf.message + " Tap to retry.", systemImage: "arrow.clockwise").font(.footnote)
@@ -203,6 +205,17 @@ struct EmotePicker: View {
             .listStyle(.insetGrouped)
             .scrollDismissesKeyboard(.interactively)
             .overlay { if shelf.loading && shelf.directory == nil { ProgressView("Loading libraries…") } }
+            .safeAreaInset(edge: .bottom) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if !failure.isEmpty { Text(failure).font(.footnote).foregroundStyle(.secondary) }
+                    Toggle(isOn: $hold) {
+                        Text("Hold pose").font(.subheadline.weight(.medium))
+                        Text(hold ? "Stay in the pose until you tap Stop." : "Play once for the listed duration.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 20).padding(.vertical, 10).background(.regularMaterial)
+            }
             .navigationTitle(shelf.collection ?? shelf.library ?? "Emotes")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $shelf.query, placement: .navigationBarDrawer(displayMode: .always),
