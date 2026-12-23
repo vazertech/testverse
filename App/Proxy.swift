@@ -148,7 +148,7 @@ final class MooScheme: NSObject, WKURLSchemeHandler {
                 if MooLink.shared.status?.on == false { return fromRelay(task, k) }
             }
             if (task.request.httpMethod ?? "GET").uppercased() == "GET", let n = AvatarStore.name(url.path),
-               AvatarStore.has(n) || AvatarStore.coming == n {
+               n != "moo.json", AvatarStore.has(n) || AvatarStore.coming == n {
                 return avatar(task, url, n)
             }
             if (task.request.httpMethod ?? "").uppercased() == "POST", GymAway.localUndo(url.path) != nil {

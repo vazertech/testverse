@@ -14,14 +14,26 @@ export class Stage {
   keep() { clearTimeout(this.saving); this.saving = setTimeout(() => { if (!this.room) this.K.set("kosmos.momo.view", JSON.stringify({ ...this.v, t: wrapPi(this.v.t) })); this.K.tell?.(); }, 400); }
   pick(m) { if (!VIEWS[m]) return; this.spin = 0; this.v = { m, z: 1, x: 0, y: 0, t: TAU * Math.round(this.v.t / TAU) }; this.keep(); }
   reset() { this.pick(this.v.m); }
-  enter(low = .36) { if (!this.room) this.room = { back: { ...this.v }, low, at: null }; this.v = { m: "room", z: 1, x: 0, y: 0, t: TAU * Math.round(this.v.t / TAU) }; this.spin = 0; }
+  enter(low = .36) {
+    low = clamp(low, 0, .45);
+    if (this.room) { this.room.low = low; return; }
+    this.room = { back: { ...this.v }, low };
+    this.resetWardrobe();
+  }
+  resetWardrobe() {
+    if (!this.room) return;
+    this.spin = 0;
+    this.v = { m: "room", z: 1, x: 0, y: 0, t: TAU * Math.round(this.v.t / TAU) };
+    this.s = null;
+  }
   leave() { if (!this.room) return; const b = this.room.back; this.room = null; this.spin = 0; this.v = { ...b, t: b.t + TAU * Math.round((this.v.t - b.t) / TAU) }; }
-  toward(at) { if (this.room) { this.room.at = at; Object.assign(this.v, { z: 1, x: 0, y: 0 }); if (at && at.t !== undefined) this.v.t = at.t + TAU * Math.round((this.v.t - at.t) / TAU); this.spin = 0; } }
 
   base(top, asp) {
     if (this.v.m === "room") {
-      const a = this.room?.at, low = this.room?.low || 0, all = Math.max(top + .17, .95 / asp * (1 - low)), V0 = a ? Math.max(a.V, a.W / asp * (1 - low)) : all, V = V0 / (1 - low);
-      return [V, (a ? a.floor ? V0 / 2 - a.floor : a.y : top / 2 + .03) - V * low / 2];
+      const h = this.room.height ??= top;
+      const low = this.room.low, high = .112;
+      const V = Math.max((h + .13) / (1 - high - low), 1.02 / asp);
+      return [V, h / 2 - (low - high) * V / 2];
     }
     const F = VIEWS[this.v.m] || VIEWS.waist;
     if (this.v.m === "full") { const V = this.fullHeight(top, asp); return [V, V * .474]; }
@@ -29,7 +41,7 @@ export class Stage {
   }
   fullHeight(top, asp) { return Math.max(top * 1.09, .78 / asp); }
   far(top, asp) {
-    if (this.room) return this.room.pose ? Math.max(3, this.now?.V || 0, 3.1 / asp) : 2.9;
+    if (this.room) return Math.max(5.6, 2.7 / asp, this.base(top, asp)[0]);
     return this.v.m === "full" ? this.fullHeight(top, asp) : Math.max(top * .82, .61 / asp);
   }
   frame(cam, head, top, dt, now = false) {
@@ -41,19 +53,10 @@ export class Stage {
     const wide = !this.room && far > V0 ? clamp((V - V0) / (far - V0), 0, 1) : 0;
     const cy = cy0 + v.y + wide * (top - .414 * far - cy0);
     const to = { V, px: v.x, cy, t: v.t, far: this.room ? far : this.fullHeight(top, asp), cz: 0, pitch: Math.atan(.02) };
-    const pose = this.room?.pose, mix = pose?.weight || 0;
-    let focus = head.x * (.35 + .5 * up);
-    if (mix > 0) {
-      const a = poseFrame(pose, v.t, asp, this.room.low, cam.fov);
-      focus += (a.x - focus) * mix;
-      to.cy += (a.y + v.y - to.cy) * mix;
-      to.cz = a.z * mix;
-      to.pitch += (a.pitch - to.pitch) * mix;
-      to.V += (a.V / v.z - to.V) * mix;
-      to.far = Math.max(to.far, to.V);
-    }
-    const s = this.s || (this.s = { x: head.x * .6, ...to }), k = now ? 1 : 1 - Math.exp(-dt / (held ? .045 : .16));
-    s.x += (focus - s.x) * (now || mix > 0 ? k : 1 - Math.exp(-dt / .9));
+    if (this.room) to.pitch = .14;
+    const focus = this.room ? 0 : head.x * (.35 + .5 * up);
+    const s = this.s || (this.s = { x: focus, ...to }), k = now ? 1 : 1 - Math.exp(-dt / (held ? .045 : .16));
+    s.x += (focus - s.x) * (this.room || now ? 1 : 1 - Math.exp(-dt / .9));
     for (const n in to) s[n] += (to[n] - s[n]) * k;
     const D = s.V / 2 / Math.tan(cam.fov * Math.PI / 360), c = Math.cos(s.t), q = Math.sin(s.t), x = s.x + c * s.px, z = s.cz - q * s.px;
     cam.position.set(x + q * D, s.cy + D * Math.tan(s.pitch), z + c * D); cam.lookAt(x, s.cy, z);
@@ -62,6 +65,12 @@ export class Stage {
   hold(top) {
     const v = this.v, asp = this.now?.asp || .46, [V0, cy0] = this.base(top, asp);
     v.z = clamp(v.z, V0 / this.far(top, asp), V0 / .24); const V = V0 / v.z, w = Math.max(.12, .30 - V * asp * .12);
+    if (this.room) {
+      v.x = clamp(v.x, -1.1, 1.1);
+      const center = (this.room.low - .112) * V / 2;
+      v.y = clamp(cy0 + v.y + center, -.08, this.room.height + .12) - center - cy0;
+      return;
+    }
     v.x = clamp(v.x, -w, w); v.y = clamp(cy0 + v.y, Math.min(.35, cy0), Math.max(top - .03, cy0)) - cy0;
     if (!this.room) { const k = Math.max(0, V0 - V) / 2; v.x = clamp(v.x, -k * asp, k * asp); v.y = clamp(v.y, -k, k); }
   }
@@ -111,23 +120,4 @@ export class Stage {
     for (const t of ["pointerup", "pointercancel"]) addEventListener(t, end, true);
     for (const t of ["blur", "pagehide"]) addEventListener(t, () => { P.clear(); this.one = this.g = null; });
   }
-}
-
-export function poseFrame(pose, angle, aspect, low, fov) {
-  const pitch = .02 + pose.seated * .18 + pose.lying * .61;
-  const c = Math.cos(angle), s = Math.sin(angle), cp = Math.cos(pitch), sp = Math.sin(pitch);
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-  for (const p of pose.points) {
-    const x = c * p.x - s * p.z, z = s * p.x + c * p.z;
-    const y = cp * p.y - sp * z, depth = cp * z + sp * p.y;
-    const r = p.r + .035;
-    x0 = Math.min(x0, x-r); x1 = Math.max(x1, x+r);
-    y0 = Math.min(y0, y-r); y1 = Math.max(y1, y+r);
-    z0 = Math.min(z0, depth-r); z1 = Math.max(z1, depth+r);
-  }
-  const high = .165, free = Math.max(.32,1 - high - low);
-  const V = Math.max((x1-x0) / (aspect * .91), (y1-y0) / free) + (z1-z0) * Math.tan(fov * Math.PI / 360);
-  const x = (x0+x1)/2, y = (y0+y1)/2 - (low-high)*V/2, z = (z0+z1)/2;
-  const depth = cp*z - sp*y;
-  return { V, x:c*x+s*depth, y:cp*y+sp*z, z:-s*x+c*depth, pitch };
 }

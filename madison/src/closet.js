@@ -1,7 +1,5 @@
 import { Makeup } from "./makeup.js";
 
-const CLOSE = { makeup: { V: .34, top: -.16, W: .30 }, tops: { V: .92, top: -.42, W: .78 }, bottoms: { V: 1.24, floor: .05, W: .84 }, feet: { V: .62, floor: .07, W: .74, t: .35 }, necklace: { V: .5, top: -.38, W: .38 }, earrings: { V: .34, top: -.19, W: .32, t: .75 }, head: { V: .36, top: -.15, W: .34 },
-  bracelet: { V: .58, top: -.66, W: .56 }, nails: { V: .50, top: -.66, W: .5 } };
 const HANDS = { bracelet: 1, nails: 1 };
 const BODY = ["top", "over", "low", "belt"];
 const PLAIN = { top: ["redtop", "croptop"], low: ["jeans", "pants"], off: [["croptop", "jeans"], ["croptop", "pants"], ["redtop", "pants"]] };
@@ -38,7 +36,7 @@ export class Closet {
     if (this.m.moves?.D?.emotes) slots.push({ key: "emotes", name: "Poses", need: false, on: this.acting ? [this.acting] : [], options: E });
     const face = this.tab === "makeup" && this.makeup;
     const busy = face ? (face.busy ? "makeup." + face.busy : null) : this.busy;
-    return { fit: this.m.wr?.fitStatus || "", held: !!this.m.moves?.em?.held, open: this.open, bare: !!this.bare, tab: this.tab, busy, why: face ? face.why : this.why, slots };
+    return { fit: this.m.wr?.fitStatus || "", held: !!this.m.moves?.em?.held, paused: !!this.m.moves?.paused, open: this.open, bare: !!this.bare, tab: this.tab, busy, why: face ? face.why : this.why, slots };
   }
   emotes() {
     const move = this.m.moves?.em;
@@ -51,12 +49,18 @@ export class Closet {
     this.why = "";
     return this.act(key, clip.mode || (clip.hold ? "hold" : "once"));
   }
+  pause(key) {
+    const M = this.m.moves, E = M?.em;
+    if (!this.open || this.tab !== "emotes" || !E?.manual || !E.e.library || E.name !== key) return;
+    E.paused = !E.paused;
+    this.K.tell?.();
+  }
   playback(mode) {
     const E = this.m.moves?.em;
     if (!E?.manual || !E.e.library || !this.open || this.tab !== "emotes") return;
     E.loop = mode === "repeat";
     E.held = mode === "hold";
-    if (E.held && E.t > E.e.keys[0].t + E.e.keys[0].hold) {
+    if (E.held && !E.paused && E.t > E.e.keys[0].t + E.e.keys[0].hold) {
       return this.act(E.name, "hold");
     }
     this.K.tell?.();
@@ -64,7 +68,7 @@ export class Closet {
   release() {
     const M = this.m.moves;
     if (M?.em?.manual) {
-      M.em.loop = M.em.held = false;
+      M.em.paused = M.em.loop = M.em.held = false;
       M.ease();
       this.acting = null;
       this.K.tell?.();
@@ -88,8 +92,7 @@ export class Closet {
   leave() { if (!this.open) return; this.release(); this.open = this.bare = false; this.m.stage.leave(); if (this.m.moves.st?.name === "clasp") this.m.moves.stance("easy", { time: 1.8 }); this.free(2); this.K.tell?.(); }
   go(tab) {
     if (tab !== "emotes") this.release();
-    const c = CLOSE[tab], m = this.m, top = m.box.top + m.wr.lift; this.tab = tab; this.why = "";
-    m.stage.toward(c ? { V: c.V, W: c.W, y: c.floor ? null : top + c.top, floor: c.floor, t: c.t || 0 } : null); if (!c) m.stage.v.t = Math.PI * 2 * Math.round(m.stage.v.t / (Math.PI * 2));
+    const m = this.m; this.tab = tab; this.why = "";
     m.moves.stance(HANDS[tab] ? "clasp" : "easy", { time: 1.6 }); this.K.tell?.();
   }
 

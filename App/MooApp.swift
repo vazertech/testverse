@@ -864,7 +864,8 @@ struct VideoCall: View {
         .onChange(of: desk.face.ready && desk.face.momo) { _, there in if !there { dressing = false } }
         .statusBarHidden()
         .onAppear { StatusBar.hide(true) }
-        .onAppear { desk.feel(true) }
+        .onChange(of: desk.face.momo) { _, enabled in desk.feel(enabled) }
+        .onAppear { desk.feel(desk.face.momo) }
         .onDisappear { desk.feel(false) }
         .onDisappear { StatusBar.hide(false) }
         .onDisappear { if holding { holding = false; desk.talk("pointercancel") } }
@@ -963,7 +964,7 @@ final class DeskPage: ObservableObject {
         guard !motion.isDeviceMotionActive else { return }
         motion.deviceMotionUpdateInterval = 1.0 / 30
         motion.startDeviceMotionUpdates(to: .main) { [weak self] m, _ in
-            guard let m, let web = self?.web else { return }
+            guard let m, let self, self.face.momo, let web = self.web else { return }
             let g = m.gravity, a = m.userAcceleration
             web.evaluateJavaScript(String(format: "window.KosmosFace?.momo3d?.phone?.(%.3f,%.3f,%.3f,%.3f,%.3f,%.3f)", g.x, g.y, g.z, a.x, a.y, a.z), completionHandler: nil)
         }

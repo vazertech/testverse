@@ -20,7 +20,7 @@ struct CallFace: Equatable {
     struct Room: Equatable {
         var open = false, bare = false
         var tab = "sets", busy = "", why = "", fit = ""
-        var held = false
+        var held = false, paused = false
         var slots: [Slot] = []
         var slot: Slot? { slots.first { $0.key == tab } ?? slots.first { $0.key != "makeup" && $0.key != "emotes" } }
     }
@@ -34,7 +34,9 @@ struct CallFace: Equatable {
     var quiet = false, awake = false
     var taught = false, wake = false
     var room: Room?
-    var momo: Bool { who != "photo" }
+    var mooAvailable = false
+    var momo: Bool { who == "momo3d" }
+    var threeD: Bool { momo || who == "moo3d" }
 
     init() {}
 
@@ -42,6 +44,7 @@ struct CallFace: Equatable {
         func s(_ k: String, _ or: String) -> String { d[k] as? String ?? or }
         func b(_ k: String) -> Bool { (d[k] as? NSNumber)?.boolValue ?? false }
         who = s("who", who); ready = b("ready"); why = s("why", "")
+        mooAvailable = b("mooAvailable")
         view = s("view", view); moved = b("moved")
         look = s("look", look); bright = (d["bright"] as? NSNumber)?.doubleValue ?? 1
         rooms = (d["rooms"] as? [[String]] ?? []).filter { $0.count == 2 }
@@ -56,6 +59,7 @@ struct CallFace: Equatable {
         x.busy = r["busy"] as? String ?? ""
         x.why = r["why"] as? String ?? ""
         x.fit = r["fit"] as? String ?? ""
+        x.paused = (r["paused"] as? NSNumber)?.boolValue ?? false
         x.held = (r["held"] as? NSNumber)?.boolValue ?? false
         x.slots = (r["slots"] as? [[String: Any]] ?? []).compactMap { v in
             guard let k = v["key"] as? String else { return nil }
@@ -86,28 +90,33 @@ struct CallDrawer: View {
             Section {
                 Picker("Who", selection: bind(\.who, "who")) {
                     Text("Momo").tag("momo3d")
-                    Text("Moo").tag("photo")
+                    if desk.face.mooAvailable {
+                        Text("Moo 3D").tag("moo3d")
+                        Text("Moo Photos").tag("photo")
+                    } else {
+                        Text("Moo").tag("photo")
+                    }
                 }
                 .pickerStyle(.segmented).bare()
             } footer: {
                 Text(!desk.face.why.isEmpty ? desk.face.why
-                     : desk.face.momo ? "Drag turns her, pinch zooms. Double tap puts her back."
+                     : desk.face.threeD ? "Drag turns her, pinch zooms. Double tap puts her back."
                      : "Her pictures. Pinch to zoom.")
             }
 
             Section("View") {
                 Picker("View", selection: bind(\.view, "view")) {
                     Text("Face").tag("face")
-                    if desk.face.momo { Text("Waist up").tag("waist") }
+                    if desk.face.threeD { Text("Waist up").tag("waist") }
                     Text("All of her").tag("full")
                 }
                 .pickerStyle(.segmented).bare()
-                if desk.face.momo && desk.face.moved { Button("Put her back in the middle") { desk.set("reset", true) } }
+                if desk.face.threeD && desk.face.moved { Button("Put her back in the middle") { desk.set("reset", true) } }
             }
 
             Section("Light") {
-                if desk.face.momo {
-                    if desk.face.rooms.count > 1 {
+                if desk.face.threeD {
+                    if desk.face.momo && desk.face.rooms.count > 1 {
                         Picker("Light", selection: bind(\.look, "look")) {
                             Text("Auto").tag("auto")
                             ForEach(desk.face.rooms, id: \.self) { r in Text(r[1]).tag(r[0]) }
@@ -275,7 +284,7 @@ struct Wardrobe: View {
                 Spacer(minLength: 6)
             }
             if room.tab == "emotes" {
-                EmotePicker(shelf: emoteShelf, activeKey: room.slot?.on.first)
+                EmotePicker(shelf: emoteShelf, activeKey: room.slot?.on.first, paused: room.paused)
             } else if let s = room.slot { shelf(s) } else {
                 Group { if room.why.isEmpty { ProgressView().tint(.white) } else { Text(room.why).font(.subheadline).foregroundStyle(.white) } }
                     .frame(maxWidth: .infinity).frame(height: 88)

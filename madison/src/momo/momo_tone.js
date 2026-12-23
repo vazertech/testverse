@@ -28,6 +28,7 @@ export async function momoTone(renderer, url, N = 65) {
         vec2 q = vUv - 0.5;
         vec2 roomUV = plateFit.zw + q * plateFit.xy / (1.0 + 2.0 * q.x * plateSkew);
         vec3 back = usePlate > 0.5 ? texture2D( plate, roomUV ).rgb : mix( bg2, bg, vUv.y );
+        if (usePlate < -0.5) back = vec3(0.059, 0.067, 0.082);
         vec3 o = agx( max( t.rgb / max( a, 1e-4 ), vec3( 0.0 ) ) * exposure * tint ) * a + back * ( 1.0 - a ) * useBg;
         gl_FragColor = vec4( o, 1.0 );
         #include <colorspace_fragment>
@@ -52,8 +53,9 @@ export async function momoTone(renderer, url, N = 65) {
     dispose() { rt.dispose(); lut.dispose(); mat.uniforms.plate.value?.dispose(); mat.dispose(); },
     background(c, low = c) { mat.uniforms.bg.value.copy(c); mat.uniforms.bg2.value.copy(low); mat.uniforms.useBg.value = 1; return this; },
     setSize(w, h) { rt.setSize(w, h); return this; },
-    render(scene, camera, view) {
-      fit(view);
+    render(scene, camera, view, studio = false) {
+      mat.uniforms.usePlate.value = studio ? -1 : mat.uniforms.plate.value ? 1 : 0;
+      if (!studio) fit(view);
       const cc = new THREE.Color(), ca = renderer.getClearAlpha();
       renderer.getClearColor(cc);
       renderer.setRenderTarget(rt);

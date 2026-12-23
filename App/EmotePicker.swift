@@ -85,6 +85,7 @@ final class EmoteShelf: ObservableObject {
 struct EmotePicker: View {
     @ObservedObject var shelf: EmoteShelf
     let activeKey: String?
+    let paused: Bool
     @State private var pending: EmoteDirectory.Clip?
     @State private var failure = ""
     @State private var refresh = 0
@@ -302,12 +303,15 @@ struct EmotePicker: View {
             }
             .accessibilityLabel("Repeat pose").accessibilityValue(mode == "repeat" ? "On" : "Off")
             .accessibilityAddTraits(mode == "repeat" ? .isSelected : [])
-            Button { mode = mode == "hold" ? "once" : "hold" } label: {
-                Image(systemName: mode == "hold" ? "pause.circle.fill" : "pause")
+            Button {
+                if let key = activeKey { DeskPage.shared.set("pausePose", key, tick: false) }
+            } label: {
+                Image(systemName: paused ? "play.fill" : "pause.fill")
                     .font(.title3).frame(width: 44, height: 44)
             }
-            .accessibilityLabel("Hold pose").accessibilityValue(mode == "hold" ? "On" : "Off")
-            .accessibilityAddTraits(mode == "hold" ? .isSelected : [])
+            .disabled(!active || pending != nil)
+            .opacity(active && pending == nil ? 1 : 0.35)
+            .accessibilityLabel(paused ? "Resume pose" : "Pause pose")
             arrow("Next pose", true, disabled: count < 2) {
                 select(group.rows[(i + 1) % count].clip, in: group)
             }

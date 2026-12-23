@@ -5,6 +5,7 @@ import { gunzipSync } from "three/addons/libs/fflate.module.js";
 import * as A from "./affect.js";
 import { clamp, smooth, bell, NOD, MOVE, POSE, Feel } from "./feel.js";
 import { Talk } from "./talk.js";
+import { fixedProfile, requireFixedOutfit } from "./fixed.js";
 import { Stage } from "./stage.js";
 import { Closet } from "./closet.js";
 import { Lips } from "./lips.js";
@@ -14,7 +15,6 @@ import { momoTone } from "./momo/momo_tone.js";
 import { MomoWardrobe, bindClothedFit } from "./momo/momo_wardrobe.js";
 import { MomoSprings } from "./momo/momo_physics.js";
 import { MomoMoves } from "./momo/momo_moves.js";
-import { updateSupport } from "./momo/pose_support.js";
 import { MomoContact } from "./momo/momo_contact.js";
 import { MomoSolid } from "./momo/momo_solid.js";
 import { MomoNodes } from "./momo/momo_nodes.js";
@@ -108,13 +108,14 @@ const astc = parser => ({
 
 class Momo {
   constructor() {
+    this.identity = ME; this.fixed = false;
     this.hidden = true; this.ready = false; this.stage = new Stage(K); this.talk = new Talk(); this.lips = new Lips(K);
     this.voice = { v: 0, round: 0, hum: false, at: 0 }; this.lip = { j: 0, r: 0, h: 0, w: 0, peak: 0, want: 0 };
     this.feel = new Feel(); this.look = K.get("kosmos.momo.room") || "auto"; this.bright = parseFloat(K.get("kosmos.momo.bright") || "1") || 1;
     this.touchKick = null; this.last = 0; this.raf = 0; this.step = 0; this.q = { level: 0, sum: 0, n: 0, was: 0, done: false };
     this.tq = new THREE.Quaternion(); this.tx = new V3(1, 0, 0); this.loop = this.loop.bind(this);
     K.on(ev => { if (ev.type === "heard") this.talk.note = ev.text; else if (ev.type === "line") this.lips.event({ ...ev, type: "audio" }); else { this.lips.event(ev); this.feel.event(ev); } });
-    this.stage.bind({ on: e => this.here(e), top: () => (this.box?.top || 1.7) + (this.wr?.lift || 0), tap: (x, y, long) => this.tap(x, y, long), twice: () => { if (this.stage.room) this.closet?.go(this.closet.tab); else this.stage.reset(); }, down: () => { try { K.touch?.onTouchStart?.(); } catch (_) {} } });
+    this.stage.bind({ on: e => this.here(e), top: () => (this.box?.top || 1.7) + (this.wr?.lift || 0), tap: (x, y, long) => this.tap(x, y, long), twice: () => { if (this.stage.room) this.stage.resetWardrobe(); else this.stage.reset(); }, down: () => { try { if (!this.fixed) K.touch?.onTouchStart?.(); } catch (_) {} } });
     document.addEventListener("visibilitychange", () => { if (!document.hidden && !this.hidden) this.start(); });
     this.mood();
     setInterval(() => this.mood(), 60000);
@@ -125,6 +126,7 @@ class Momo {
   set(name) { this.feel.cue(String(name || ""), performance.now()); }
   blink() { this.moves?._blink(); }
   touch(kind, side = "left") {
+    if (this.fixed) return;
     const now = performance.now(), s = side === "right" ? 1 : -1, F = this.feel, M = this.moves, T = this.talk, n = this.pokes = (this.pokes || []).filter(t => now - t < 9000).concat(now);
     if (!M || !this.ready) return;
     const free = !M.busy && !(K.playing && !K.playing.paused), act = (name, every) => free && T.ok(name, now, every) && T.play(M, name, now);
@@ -147,6 +149,7 @@ class Momo {
 
   here(e) { if (this.hidden || !this.ready || document.documentElement.dataset.deskDialog) return false; const f = document.getElementById("face"), t = e.target; return !!f && (t === f || f.contains(t)) && !t.closest?.("button,a,input,select,dialog"); }
   tap(x, y, long) {
+    if (this.fixed) return;
     const o = K.touch, p = this.spot(x, y); if (this.stage.room) { if (!long) this.closet?.clear(); else if (p.area !== "background") this.touch(p.kind === "tap" ? "body" : p.kind, p.side); return; }
     if (!o || o.canInteract?.() === false) return;
     let kind = long && p.kind === "headpat" ? "praise" : p.kind; const now = Date.now(), H = this.pats || (this.pats = []), B = this.boops || (this.boops = []);
@@ -173,9 +176,21 @@ class Momo {
   }
 
   show(face) {
+    const next = face.dataset.style === "moo3d" ? "moo3d" : ME;
+    if (this.identity !== next) {
+      this.hide();
+      clearTimeout(this.off); this.off = 0;
+      this.free();
+      this.identity = next; this.fixed = next === "moo3d";
+      this.motion = this.shake = this.touchKick = this.lids = this.glance = null;
+      this.stage.pts.clear(); this.stage.last = null; this.stage.spin = 0; clearTimeout(this.stage.wait);
+      this.talk = new Talk();
+      this.q = { level: 0, sum: 0, n: 0, was: 0, done: false };
+      K.tell?.();
+    }
     if (this.off) { clearTimeout(this.off); this.off = 0; }
     if (!this.canvas) { this.mount(face); if (!this.canvas) return; }
-    if (this.hidden) { this.hidden = false; this.canvas.style.display = "block"; if (this.note) this.note.hidden = this.ready; this.start(); }
+    if (this.hidden) { this.hidden = false; this.canvas.style.display = "block"; if (this.note) this.note.hidden = this.ready; this.start(); K.tell?.(); }
   }
   hide() {
     if (!this.canvas || this.hidden) return;
@@ -186,9 +201,11 @@ class Momo {
   free() {
     if (!this.hidden || !this.canvas) return;
     this.run = (this.run || 0) + 1; this.ready = false; this.watch?.disconnect(); this.tone?.dispose();
-    this.poseBlock = null;
+    this.floorSpots = this.cfg = this.holder = this.wrinkles = this.headBone = this.tongue = this.blush = null;
     this.refreshFit = null;
     this.closet?.makeup?.dispose();
+    this.relighting = null;
+    this.roomOn = null;
     this.scene?.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const v of Object.values(o.material)) if (v?.isTexture) v.dispose(); o.material.dispose(); } });
     this.renderer?.dispose(); this.renderer?.forceContextLoss(); this.canvas.remove(); this.note.remove();
     for (const k of ["renderer", "canvas", "scene", "tone", "root", "moves", "nodes", "contact", "springs", "face", "wr", "spots", "note", "key", "eyes", "closet"]) this[k] = null;
@@ -208,10 +225,10 @@ class Momo {
     });
     const n = this.note = document.createElement("div");
     n.style.cssText = "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;font:600 17px -apple-system,system-ui,sans-serif;color:rgba(255,255,255,.86);";
-    n.textContent = "Momo is getting ready"; n.hidden = true; face.insertBefore(n, c.nextSibling);
+    n.textContent = this.fixed ? "Moo is getting ready" : "Momo is getting ready"; n.hidden = true; face.insertBefore(n, c.nextSibling);
     if (!document.getElementById("momo3d-css")) {
       const css = document.createElement("style"); css.id = "momo3d-css";
-      css.textContent = `[data-style="${ME}"] #art,[data-style="${ME}"] #photo{visibility:hidden!important} #momo3d~[hidden]{display:none!important}`;
+      css.textContent = `[data-style="${ME}"] #art,[data-style="${ME}"] #photo,[data-style="moo3d"] #art,[data-style="moo3d"] #photo{visibility:hidden!important} #momo3d~[hidden]{display:none!important}`;
       document.head.appendChild(css);
     }
     this.faceEl = face; const bg = ROOM_BG[this.roomNow()] || ROOM_BG.day; face.style.background = `linear-gradient(${bg[0]},${bg[1]})`;
@@ -228,7 +245,7 @@ class Momo {
   fail(why) {
     console.warn("Momo:", why); this.why = why;
     this.hide(); clearTimeout(this.off); this.off = 0; this.free();
-    K.fallback?.(ME, why);
+    K.fallback?.(this.identity, this.fixed ? "Moo 3D is unavailable. Showing photos." : why);
   }
 
   size() {
@@ -260,7 +277,7 @@ class Momo {
     const total = +r.headers.get("content-length") || 0; let b;
     if (r.body && total > 5e6) {
       const R = r.body.getReader(), out = new Uint8Array(total); let o = 0;
-      for (;;) { const { done, value } = await R.read(); if (done) break; if (o + value.length > total) throw new Error(n + " size"); out.set(value, o); o += value.length; const p = Math.round(o / total * 100); if (this.note && p % 5 === 0) this.note.textContent = "Momo is getting ready, " + p + "%"; }
+      for (;;) { const { done, value } = await R.read(); if (done) break; if (o + value.length > total) throw new Error(n + " size"); out.set(value, o); o += value.length; const p = Math.round(o / total * 100); if (this.note && p % 5 === 0) this.note.textContent = (this.fixed ? "Moo is getting ready, " : "Momo is getting ready, ") + p + "%"; }
       if (o < total) throw stop(n + " stopped at " + Math.round(o / total * 100) + "%");
       b = out;
     } else b = new Uint8Array(await r.arrayBuffer());
@@ -271,62 +288,86 @@ class Momo {
   }
 
   async model(n) { const b = await this.file(n); return new GLTFLoader().register(astc).parseAsync(b.buffer.byteLength === b.length ? b.buffer : b.slice().buffer, ""); }
-  async her() {
-    const g = await this.model("momo.glb"), ex = g.parser.json.extras, part = i => g.parser.getDependency("bufferView", i);
+  async her(fixed) {
+    const g = await this.model(fixed ? "moo.glb" : "momo.glb"), ex = g.parser.json.extras, part = i => g.parser.getDependency("bufferView", i);
     return [g.scene, await part(ex.lut), await part(ex.hdr), ex.plate === undefined ? null : await part(ex.plate)];
   }
 
   async load(run) {
     const r = this.renderer, gone = () => run !== this.run;
-    const cfg = this.cfg = JSON.parse(new TextDecoder().decode(await this.file("momo.json"))); if (gone()) return;
+    const fixed = this.fixed;
+    const raw = JSON.parse(new TextDecoder().decode(await this.file(fixed ? "moo.json" : "momo.json")));
+    if (gone()) return;
+    const cfg = this.cfg = fixed ? fixedProfile(raw) : raw;
     const readFit = () => this.fetched("momo-fit-v2.json").then(b => JSON.parse(new TextDecoder().decode(b))).catch(() => null);
-    const fitted = readFit();
-    const pores = this.fetched("momo-pores.json").then(b => JSON.parse(new TextDecoder().decode(b))).catch(() => null);
-    const [root, lut, hdr, plate] = await this.her(); if (gone()) return;
-    this.root = root; this.tone = await momoTone(r, lut);
+    const fitted = fixed ? null : readFit();
+    const pores = fixed ? null : this.fetched("momo-pores.json").then(b => JSON.parse(new TextDecoder().decode(b))).catch(() => null);
+    const [root, lut, hdr, plate] = await this.her(fixed); if (gone()) return;
+    if (fixed) requireFixedOutfit(root, cfg.fixedOutfit);
+    this.root = root;
+    const tone = await momoTone(r, lut);
+    if (gone()) { tone.dispose(); return; }
+    this.tone = tone;
     const L = cfg.light, S = this.scene; this.roomOn = cfg.rooms?.built || null;
     const key = this.key = new THREE.DirectionalLight(); S.add(key, key.target); key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
     Object.assign(key.shadow.camera, { left: -1.2, right: 1.2, top: 1.2, bottom: -1.2 });
     Object.assign(key.shadow, { radius: 6.25, blurSamples: 10, bias: -.0004, normalBias: .003 });
     this.sky(hdr, L); this.keyAt(L.key);
-    if (plate) this.tone.plate(await this.plateTex(plate)); if (gone()) return;
+    if (plate) {
+      const background = await this.plateTex(plate);
+      if (gone()) { background.dispose(); return; }
+      this.tone.plate(background);
+    }
     const holder = new THREE.Group(); holder.add(root); S.add(holder); this.holder = holder;
     applyMomoLook(root, cfg.cfg, S, { aniso: 4 });
-    try { await momoPores(root, await pores, { aniso: 4 }); } catch (e) { console.warn("Momo: no pores", e); } if (gone()) return;
+    if (!fixed) try { await momoPores(root, await pores, { aniso: 4 }); } catch (e) { console.warn("Momo: no pores", e); } if (gone()) return;
     if (cfg.wrinkles) try { const wg = await this.model(cfg.wrinkles.file); this.wrinkles = momoWrinkles(root, await wg.parser.getDependency("texture", 0), cfg.wrinkles); } catch (e) { console.warn("Momo: no wrinkles", e); }
     if (gone()) return;
-    const face = this.face = new MomoFace(root, cfg.cfg); this.names = face.names; face.update(); this.blushOn(root);
-    const wr = this.wr = new MomoWardrobe({ root, wardrobe: cfg.wardrobe, base: "", loader: { loadAsync: n => this.model(n) }, scene: S, look: { aniso: 4 } });
-    wr.relit = (tag, scene) => { const to = this.relighting || this.roomOn; return to && to !== cfg.rooms?.built ? this.litLoad(to, tag, scene).then(x => this.litApply(x)) : null; };
-    wr.coverLight(key, { size: 1024 });
-    root.traverse(m => { if (m.isMesh && /Legs/.test(m.material.name)) m.receiveShadow = false; });
-    await wr.wear(Closet.last(K, cfg.wardrobe)).catch(() => wr.wear(cfg.wardrobe.default)); if (gone()) return;
-    const fit = async request => {
-      if (gone() || wr.fitStatus === "loading" || wr.updateFit) return;
-      wr.fitStatus = "loading"; K.tell?.();
-      const data = await request;
-      if (gone()) return;
-      try { if (data?.version === 2) bindClothedFit(wr, data); }
-      catch (err) { console.warn("Momo: fit", err); }
-      if (!wr.updateFit) wr.fitStatus = "unavailable";
-      K.tell?.();
-    };
-    this.refreshFit = () => { if (!wr.updateFit && wr.fitStatus !== "loading" && !gone()) fit(readFit()); };
-    fit(fitted);
-    const heels = wr.barefoot();
-    const contact = this.contact = new MomoContact(root), nodes = this.nodes = new MomoNodes(root, contact, cfg.wardrobe.items);
-    contact.dress(); nodes.dress();
+    const face = this.face = new MomoFace(root, cfg.cfg);
+    this.names = face.names; face.update();
+    if (fixed) this.blush = { value: new THREE.Vector2() };
+    else this.blushOn(root);
+    let wr;
+    if (fixed) {
+      wr = this.wr = { lift: 0, shoePose: {} };
+    } else {
+      wr = this.wr = new MomoWardrobe({ root, wardrobe: cfg.wardrobe, base: "", loader: { loadAsync: n => this.model(n) }, scene: S, look: { aniso: 4 } });
+      wr.relit = (tag, scene) => { const to = this.relighting || this.roomOn; return to && to !== cfg.rooms?.built ? this.litLoad(to, tag, scene).then(x => this.litApply(x)) : null; };
+      wr.coverLight(key, { size: 1024 });
+      root.traverse(m => { if (m.isMesh && /Legs/.test(m.material.name)) m.receiveShadow = false; });
+      await wr.wear(Closet.last(K, cfg.wardrobe)).catch(() => wr.wear(cfg.wardrobe.default)); if (gone()) return;
+      const fit = async request => {
+        if (gone() || wr.fitStatus === "loading" || wr.updateFit) return;
+        wr.fitStatus = "loading"; K.tell?.();
+        const data = await request;
+        if (gone()) return;
+        try { if (data?.version === 2) bindClothedFit(wr, data); }
+        catch (err) { console.warn("Momo: fit", err); }
+        if (!wr.updateFit) wr.fitStatus = "unavailable";
+        K.tell?.();
+      };
+      this.refreshFit = () => { if (!wr.updateFit && wr.fitStatus !== "loading" && !gone()) fit(readFit()); };
+      fit(fitted);
+    }
+    const heels = fixed ? () => {} : wr.barefoot();
+    const contact = this.contact = fixed ? null : new MomoContact(root);
+    if (!fixed) {
+      this.nodes = new MomoNodes(root, contact, cfg.wardrobe.items);
+      contact.dress(); this.nodes.dress();
+    }
     this.springs = new MomoSprings(root, Object.fromEntries(Object.entries(cfg.cfg.looks.jiggle || {}).filter(([k]) => !/pectoral|glute/.test(k))), { colliders: cfg.cfg.looks.colliders || [], contact: null });
     const mv = this.moves = new MomoMoves(root, cfg.moves, { face, contact, seed: (Math.random() * 1e9) | 0 });
-    try { mv.solid = new MomoSolid(await MomoSolid.open(await this.file("momo-solid.json")), mv, root); mv.solid.dress(wr); } catch (e) { mv.solid = null; console.warn("Momo: her hands aren't solid", e); } if (gone()) return;      // her hands stop at her skin
+    if (!fixed) try { mv.solid = new MomoSolid(await MomoSolid.open(await this.file("momo-solid.json")), mv, root); mv.solid.dress(wr); } catch (e) { mv.solid = null; console.warn("Momo: her hands aren't solid", e); } if (gone()) return;      // her hands stop at her skin
     mv.mood = "none"; this.box = { top: 0, low: 0 };
     root.updateMatrixWorld(true);
     this.tongue = ["tongue02", "tongue03", "tongue04", "tongue05"].map(n => root.getObjectByName(n)).filter(Boolean).map(b => [b, b.quaternion.clone()]);
     const head = root.getObjectByName("head"); this.headBone = head; this.box.top = head.getWorldPosition(new V3()).y + .2;
     if (cfg.rooms && this.roomNow() !== this.roomOn) { await this.relight(this.roomNow()); if (gone()) return; }
     this.feet(); heels(); this.applyLook(); this.size(); this.frameNow(1, true);
-    this.closet = new Closet(this, K);
-    this.closet.makeup?.restore();
+    if (!fixed) {
+      this.closet = new Closet(this, K);
+      this.closet.makeup?.restore();
+    }
     this.watch = new ResizeObserver(() => this.size()); this.watch.observe(this.canvas);
     for (let i = 0; i < 3; i++) this.pose(1 / 60, performance.now());
     r.shadowMap.needsUpdate = true;
@@ -366,11 +407,29 @@ class Momo {
         fragmentShader: "varying vec2 v; uniform float k; void main() { float d = 1.0 - clamp( length( v ), 0.0, 1.0 ); gl_FragColor = vec4( 0.0, 0.0, 0.0, k * d * d * ( 3.0 - 2.0 * d ) ); }" }));
       m.scale.set(.46, 1, .62); m.position.y = .002; m.renderOrder = -5; this.scene.add(m); return [m, U.getObjectByName(n)];
     }).filter(([, b]) => b);
+    this.floorSpots = [];
+    if (this.spots.length) for (let i = 0; i < 6; ++i) {
+      const spot = this.spots[0][0].clone();
+      spot.material = spot.material.clone();
+      spot.visible = false;
+      spot.scale.set(.44, 1, .44);
+      this.scene.add(spot);
+      this.floorSpots.push(spot);
+    }
     const p = new V3(); this.spots.forEach(([, b], i) => { this.spots[i].push(b.getWorldPosition(p).y); });
   }
   feetNow() {
     const p = this.tmp || (this.tmp = new V3());
-    for (const [m, b, y] of this.spots || []) { b.getWorldPosition(p); m.position.x = p.x; m.position.z = p.z + .06; m.material.uniforms.k.value = .72 * clamp(1 - (p.y - y) / .12, .15, 1); }
+    const floor = this.stage.room && this.moves.poseSupport;
+    const mix = floor?.weight || 0;
+    for (const [i, spot] of (this.floorSpots || []).entries()) {
+      const point = floor?.points?.[i];
+      spot.visible = !!point && mix > .001;
+      if (!spot.visible) continue;
+      spot.position.set(point.x, -.005, point.z);
+      spot.material.uniforms.k.value = mix * .52 * clamp(1 - point.y / .08, 0, 1);
+    }
+    for (const [m, b, y] of this.spots || []) { b.getWorldPosition(p); m.position.x = p.x; m.position.z = p.z + .06; m.material.uniforms.k.value = (1 - mix) * .72 * clamp(1 - (p.y - y) / .12, .15, 1); }
   }
 
   applyLook() {
@@ -381,6 +440,7 @@ class Momo {
   roomList() { const L = this.cfg?.rooms?.list || {}; return ROOMS.filter(r => L[r]).map(r => [r, ROOM_NAME[r]]); }
   lookShown() { return ROOMS.includes(this.look) && this.cfg?.rooms?.list?.[this.look] ? this.look : "auto"; }
   roomNow() {
+    if (this.fixed) return "day";
     const RS = this.cfg?.rooms; if (ROOMS.includes(this.look) && (!RS || RS.list[this.look])) return this.look;
     const h = new Date().getHours(), H = RS?.hours || { morning: [6, 10], day: [10, 17], evening: [17, 20], night: [20, 6] };
     for (const [k, [a, b]] of Object.entries(H)) if (a < b ? h >= a && h < b : h >= a || h < b) if (!RS || RS.list[k]) return k;
@@ -431,21 +491,23 @@ class Momo {
   }
   async relight(room) {
     const RS = this.cfg?.rooms, R = RS?.list?.[room]; if (!R || room === this.roomOn || this.relighting) return;
+    const generation = this.run;
     this.relighting = room;
     try {
       const base = await this.litLoad(room, "momo", this.root), ex = base.g.parser.json.extras, part = i => base.g.parser.getDependency("bufferView", i);
       const all = [base]; for (const [tag, p] of Object.entries(this.wr?.got || {})) all.push(await this.litLoad(room, tag, p.scene));
       const plate = ex.plate === undefined ? null : await this.plateTex(await part(ex.plate)), hdr = await part(ex.hdr);
-      if (!this.root) return;
+      if (!this.root || generation !== this.run || this.fixed) { plate?.dispose(); return; }
       for (const x of all) this.litApply(x, room);
       this.sky(hdr, R); this.keyAt(R.key); this.tone.plate(plate); this.roomOn = room; this.applyLook();
       if (this.renderer) this.renderer.shadowMap.needsUpdate = true;
     } catch (e) { console.warn("Momo: the room's light", room, e); }
-    finally { this.relighting = null; }
+    finally { if (generation === this.run) this.relighting = null; }
+    if (generation !== this.run) return;
     if (this.ready && this.roomNow() !== room && this.roomNow() !== this.roomOn) this.relight(this.roomNow());
   }
 
-  phone(gx, gy, gz, ax, ay, az) { this.motion = gx == null ? null : { g: new V3(gx, gy, gz), a: new V3(ax, ay, az), t: performance.now() }; }
+  phone(gx, gy, gz, ax, ay, az) { if (this.fixed) return; this.motion = gx == null ? null : { g: new V3(gx, gy, gz), a: new V3(ax, ay, az), t: performance.now() }; }
   shook(dt) {
     const m = this.motion, s = this.shake || (this.shake = { b: null, q: new THREE.Quaternion(), cq: new THREE.Quaternion(), d: new V3(), to: new V3(), push: new V3() });
     s.to.set(0, 0, 0);
@@ -481,7 +543,7 @@ class Momo {
   draw(dt) {
     this.frameNow(dt); this.feetNow();
     if (this.step++ % 2 === 0) this.renderer.shadowMap.needsUpdate = true;
-    this.tone.render(this.scene, this.cam, this.stage.now);
+    this.tone.render(this.scene, this.cam, this.stage.now, !!this.stage.room);
   }
   pace(dt) {
     const q = this.q; if (q.done || dt > .25) return;
@@ -492,6 +554,7 @@ class Momo {
   }
 
   pose(dt, now) {
+    if (this.stage.room && this.moves.paused) return;
     const F = this.feel, M = this.moves; F.tick(dt, now, K.playing, this.lips);
     const T = this.talk, quiet = document.body.classList.contains("quiet"), room = !!this.stage.room;
     T.tick(now, dt, { F, M, audio: K.playing, state: document.getElementById("face")?.dataset.state, quiet: quiet || room, lips: this.lips }); if (room) { M.auto = false; this.closet?.tick(now); }
@@ -557,11 +620,12 @@ class Momo {
     M.extraTurn = { neck1: this.H.map(x => x * .25), neck2: this.H.map(x => x * .25), head: this.H.map(x => x * .5), spine4: [-.5 * chest + T.lean * .6 + 1.5 * this.P, this.H[1] * .12, this.H[2] * .14], spine3: [T.lean * .4 + .8 * this.P, this.H[1] * .08, 0] };
     M.lift = this.wr.lift;
     M.update(dt);
-    const pose = room && this.closet?.tab === "emotes" ? M.poseSupport : null;
-    if (this.stage.room) this.stage.room.pose = pose;
-    this.poseBlock = updateSupport(this.scene, this.poseBlock, pose);
     const b = F.body; this.blush.value.set(clamp(b.blush * .75 + b.flush * .4 + (F.e === "shy" || F.e === "love" ? .12 * s : 0), 0, .8), clamp(b.redness * .5, 0, .5));
-    this.holder.updateMatrixWorld(true); this.shook(dt); this.springs.update(dt); this.nodes.update(dt); this.face.update();
+    this.holder.updateMatrixWorld(true);
+    if (!this.fixed) this.shook(dt);
+    this.springs.update(dt);
+    this.nodes?.update(dt);
+    this.face.update();
   }
   keys(n) {
     const m = this.kn || (this.kn = new Map()); let k = m.get(n);

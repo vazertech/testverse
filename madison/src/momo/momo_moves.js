@@ -476,7 +476,9 @@ export class MomoMoves {
     return { t: this._frame(k.clone().sub(h).normalize(), n, new Q()), s: this._frame(a.clone().sub(k).normalize(), n, new Q()) };
   }
 
+  get paused() { return !!(this.em?.manual && this.em.paused); }
   update(dt) {
+    if (this.paused) return;
     this.dt = dt;
     this.t += dt;
     if (this.then && this.st.t > this.st.T * .8) { const n = this.then; this._setStance(n.name, n.mirror, n.time); } const t = this.t, S = this.st; S.t += dt;
