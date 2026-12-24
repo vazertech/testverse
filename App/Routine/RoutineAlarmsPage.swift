@@ -48,7 +48,6 @@ struct RtAlarms: View {
     @State private var all = false
     @State private var kept: Set<String> = []
     @State private var edit: RBlock?
-    @State private var options: RBlock?
     @State private var adding = false
     @State private var resetting = false
 
@@ -99,10 +98,6 @@ struct RtAlarms: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add an activity")
             }
-        }
-        .sheet(item: $options) { b in
-            NavigationStack { RtAlarmOptions(day: day, block: b) { options = nil } }
-                .presentationDragIndicator(.visible)
         }
         .sheet(item: $edit) { b in
             NavigationStack {
@@ -169,9 +164,8 @@ struct RtAlarms: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(b.at).font(.title2.weight(.medium).monospacedDigit())
                     Text(b.title + ", " + Routine.span(b.mins)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                    if let edit = store.dayData(day).alarmChange(b), store.answers(day)[b.key] == nil && !store.settled(day, b) {
-                        Text(edit.fire.map { "Alarm set for " + RTime.hhmm(rtMinutes($0)) } ?? "Alarm off for today")
-                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    if store.dayData(day).silenced(b), store.answers(day)[b.key] == nil && !store.settled(day, b) {
+                        Text("Silenced today").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -180,14 +174,6 @@ struct RtAlarms: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Changes its time and length")
-            if day == RTime.today(), b.ring, store.answers(day)[b.key] == nil, !store.isOff(b, day), !store.settled(day, b) {
-                Button { options = b } label: {
-                    Image(systemName: store.dayData(day).alarmEnabled(b) ? "alarm" : "bell.slash")
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Alarm options for " + b.title)
-            }
             Toggle(b.title + " rings", isOn: Binding(get: { b.ring }, set: { on in ring(b, on) })).labelsHidden().tint(.green)
         }
         .padding(.vertical, 7)
@@ -234,7 +220,7 @@ struct RtRinging: View {
                 }
                 RtCallRow().rtCard(22)
                 RtPlayRow().rtCard(22)
-                Text("Stop silences this ring. Choose Options to start, delay, reschedule or cancel the alarm for today. Other alarms wait while an activity is active.")
+                Text("Each alarm has Stop and one button for what it is: Start, Going, Eating now, I'm up or Going to bed. Stop only makes it quiet. It rings again until you start it, say Later, or its time is over. While something is on, other alarms wait for its planned end.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text("The iPhone has no ring length of its own, so Kosmos plays a tone that goes silent after that long. \"Until I stop it\" uses the phone's own alarm sound.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -485,6 +471,7 @@ struct RtWhy: View {
     let day: String
     let block: RBlock
     var start = ""
+    var pick = -1
     var answer: (() -> Void)?
     let done: () -> Void
     @ObservedObject private var store = RoutineStore.shared
@@ -497,6 +484,9 @@ struct RtWhy: View {
     private var due: Bool { day == RTime.today() && block.start <= RTime.nowRel() }
     private var again: String? { RoutineAlarms.shared.again(day, block).map { RTime.hhmm(rtMinutes($0)) } }
     private var words: String { note.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var silenceable: Bool {
+        day == RTime.today() && store.dayData(day).alarmEnabled(block) && store.answers(day)[block.key] == nil && !store.settled(day, block)
+    }
 
     private var to: String {
         if add <= 0 { return RTime.hhmm(rtMinutes(own)) }
@@ -508,20 +498,25 @@ struct RtWhy: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(due ? Routine.notYet(block.kind) : "Do it later").font(.title2.weight(.semibold))
-                    Text(block.title + ", " + block.at).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(block.title).font(.title2.weight(.semibold))
+                    Text("Planned " + block.at + (due && add < 0 ? again.map { ", rings again at " + $0 } ?? "" : ""))
+                        .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 12) {
-                    RtHeading(text: "When instead")
-                    RtGrid(columns: 3) {
-                        if due { RtChip(title: again.map { "Rings at " + $0 } ?? "No new time", on: add < 0) { add = -1 } }
-                        ForEach([15, 30, 60, 120], id: \.self) { n in RtChip(title: "In " + Routine.span(n), on: add == n) { add = n } }
-                        RtChip(title: "Pick a time", on: add == 0) { if add != 0 { own = RTime.moment(day, later) ?? Date(); add = 0 } }
+                    RtHeading(text: due ? "When will you start?" : "When instead?")
+                    RtGrid {
+                        ForEach([10, 30, 60], id: \.self) { n in
+                            RtChip(title: due ? "In " + Routine.span(n) : Routine.span(n) + " later", on: add == n) { add = add == n && due ? -1 : n }
+                        }
+                        RtChip(title: "Pick a time", on: add == 0) {
+                            if add != 0 { own = RTime.moment(day, later) ?? Date(); add = 0 } else if due { add = -1 }
+                        }
                     }
                     if add == 0 { RtRows { RtTimeRow(title: "At", at: $own) } }
                 }
+                if add >= 0 { RtMoves(before: store.blocks(day), after: after, except: block.key) }
                 VStack(alignment: .leading, spacing: 12) {
-                    RtHeading(text: "What's holding it up? If you want to say")
+                    RtHeading(text: "Why, if you want to say")
                     RtGrid {
                         ForEach(Routine.lateFor(block.kind).filter { $0.id != "other" }, id: \.id) { r in
                             RtChip(title: r.name, on: reason == r.id) { reason = reason == r.id ? "" : r.id }
@@ -529,7 +524,13 @@ struct RtWhy: View {
                     }
                     TextField("Doing something else? What is it?", text: $note, axis: .vertical).rtCard(18)
                 }
-                if add >= 0 { RtMoves(before: store.blocks(day), after: after, except: block.key) }
+                if silenceable {
+                    RtLink(title: "Silence this alarm", sub: "Today only. It stays on the plan.") {
+                        store.silence(day, block)
+                        Haptic.done()
+                        done()
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
@@ -544,12 +545,13 @@ struct RtWhy: View {
             .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 12)
             .background(Paper.page)
         }
+        .navigationTitle("Later")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard !ready else { return }
             ready = true
             reason = start
-            if !due { add = 30 }
+            if pick > 0 { add = pick } else if !due { add = 30 }
         }
         .toolbar {
             if let answer {

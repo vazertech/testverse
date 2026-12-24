@@ -40,6 +40,9 @@ final class RoutineStore: ObservableObject {
             }
         }
         if saved.settings.night == Routine.oldNight { saved.settings.night = Routine.night }
+        for day in Array(saved.days.keys) {
+            if var d = saved.days[day], d.dropAlarmDelays() { saved.days[day] = d }
+        }
         var plan: [String: String] = [:]
         for (m, old) in Routine.oldMeals where saved.settings.meals[m] == old { plan[m] = Routine.meals[m] }
         if !plan.isEmpty {
@@ -408,8 +411,9 @@ final class RoutineStore: ObservableObject {
     private func retime(_ day: String, _ b: RBlock, at: String) -> RBlock {
         guard day == RTime.today(), answers(day)[b.key] == nil,
               !blocks(day).contains(where: { $0.key == b.key && $0.id != b.id }), let to = Routine.lateTo(b, at: RTime.rel(at)) else { return b }
-        var p = plan(day)
         let there = RTime.clock(to)
+        stretchBefore(day, b, to: there)
+        var p = plan(day)
         guard p.delay(b.key, to: there, reason: "", note: "", now: at) else { return b }
         take(p)
         send("/api/routine/change", ["what": "delay", "day": day, "block": b.key, "at": there, "reason": "", "note": ""])
@@ -435,7 +439,7 @@ final class RoutineStore: ObservableObject {
             let from = RTime.rel(s), until = Routine.until(b, from: from)
             let said = a != nil && a?.choice != "going"
             let open = openEnd(day, b, now)
-            guard !open.isEmpty || cur < until + (said ? 0 : Routine.grace(b)) else { continue }
+            guard !open.isEmpty || cur < until + (said ? 0 : Routine.grace(b)) || waitsForNext(day, b, until: until, cur: cur, in: p, ans) else { continue }
             let mine = d.details?[b.key] ?? RoutineDetail()
             var o = RoutineOn(day: day, block: b, from: from, until: until, note: [b.project, mine.note].filter { !$0.isEmpty }.joined(separator: ", "))
             o.open = open
@@ -458,6 +462,11 @@ final class RoutineStore: ObservableObject {
     }
 
     func onNow(_ day: String, _ b: RBlock, _ now: Date = Date()) -> RoutineOn? { on(now).first { $0.day == day && $0.block.id == b.id } }
+
+    private func waitsForNext(_ day: String, _ b: RBlock, until: Int, cur: Int, in p: RoutinePlan, _ ans: [String: RoutineAnswer]) -> Bool {
+        guard cur >= until, let n = Routine.nextUp(b, until: until, in: p, answers: ans), n.start <= cur else { return false }
+        return ans[n.key] == nil && startedAt(day, n) == nil
+    }
 
     private func goesOn(_ day: String, _ b: RBlock) -> Bool { blocks(day).contains { $0.key == b.key && $0.start > b.start } }
 
@@ -537,6 +546,7 @@ final class RoutineStore: ObservableObject {
             let until = Routine.until(b, from: RTime.rel(s))
             guard cur >= until + Routine.grace(b) else { continue }
             if !openEnd(day, b, now).isEmpty { continue }
+            if waitsForNext(day, b, until: until, cur: cur, in: bare(day), ans) { continue }
             if b.kind == "gym" && neverLeft(day) { unstart(day, b); continue }
             finish(day, b, at: RTime.clock(until))
         }
@@ -670,16 +680,12 @@ final class RoutineStore: ObservableObject {
         if let l = lateWake(day, bed: at) { lateStart(RTime.add(day, 1), l) }
     }
 
-    func setAlarm(_ day: String, _ block: RBlock, action: RoutineAlarmChange.Action, now: Date = Date()) -> Bool {
+    @discardableResult
+    func silence(_ day: String, _ block: RBlock, now: Date = Date()) -> Bool {
         guard let b = blocks(day).first(where: { $0.id == block.id }), b.at == block.at,
               answers(day)[b.key] == nil, !settled(day, b), !isOff(b, day),
-              let edit = RoutineAlarmChange(action, for: b, day: day, now: now) else { return false }
-        change(day) { d in
-            var changes = d.alarmChanges ?? [:]
-            changes[b.id] = edit
-            d.alarmChanges = changes
-        }
-        RoutineAlarms.shared.forgetDelay(day, b)
+              let edit = RoutineAlarmChange(silence: b, day: day, now: now) else { return false }
+        change(day) { d in d.alarmChanges = (d.alarmChanges ?? [:]).merging([b.id: edit]) { $1 } }
         write()
         return true
     }
@@ -749,6 +755,7 @@ final class RoutineStore: ObservableObject {
     }
 
     func delay(_ day: String, _ block: RBlock, to at: String, reason: String, note: String = "") {
+        stretchBefore(day, block, to: at)
         var p = plan(day)
         guard p.delay(block.key, to: at, reason: reason, note: note, now: RTime.clock(RTime.nowRel())) else { return }
         take(p)
@@ -756,6 +763,14 @@ final class RoutineStore: ObservableObject {
         send("/api/routine/change", ["what": "delay", "day": day, "block": block.key, "at": at, "reason": reason, "note": note])
         if !silent { Haptic.done() }
         write()
+    }
+
+    private func stretchBefore(_ day: String, _ next: RBlock, to at: String) {
+        guard day == RTime.today() else { return }
+        let n = blocks(day).first { $0.id == next.id } ?? next
+        for s in Routine.stretch(on().filter { $0.day == day }, next: n, to: RTime.rel(at)) {
+            length(day, s.block, s.mins, every: false)
+        }
     }
 
     func saveExtra(_ day: String, _ x: RoutineExtra) {

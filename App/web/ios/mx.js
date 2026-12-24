@@ -547,12 +547,12 @@
       const bed = open.find(o => o.id === "bed"), late = /^Sleep delayed/.test(R.night);
       wait = open.filter(o => o.id !== "bed");
       h = face(late ? " ask" : "", "", bed ? to(bed) : "routine", late ? "Sleep delayed" : "Good night", esc(String(R.night).replace(/^Sleep delayed since/, "Awake since")), null, "", false)
-        + (bed ? `<div class="mx-nowb">${go(bed, "on")}<button type="button" data-mxopen="${to(bed)}/alarm">Alarm options</button></div>` : "");
+        + (bed ? `<div class="mx-nowb">${go(bed, "on")}<button type="button" data-mxopen="${to(bed)}/why">Later</button></div>` : "");
     } else if (open.length) {
       const o = open[0];
       wait = open.slice(1);
       h = face(" ask", "", to(o), `${o.late ? "Delayed, since" : "Since"} ${esc(o.at)}`, esc(o.title), null, esc(o.sub || ""), false)
-        + `<div class="mx-nowb">${go(o, "on")}<button type="button" data-mxopen="${to(o)}/alarm" aria-label="Alarm options for ${esc(o.title)}">Alarm options</button></div>`;
+        + `<div class="mx-nowb">${go(o, "on")}<button type="button" data-mxopen="${to(o)}/why" aria-label="Later: ${esc(o.title)}">Later</button></div>`;
     } else if (n && !R.off) {
       h = face("", ` data-mxnext="${Number(n.start) || 0}"`, to(n), "Next", esc(n.title), esc(n.at), esc(n.sub || ""), false);
       then = R.then && R.then.title ? R.then : null;

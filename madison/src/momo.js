@@ -175,6 +175,7 @@ class Momo {
     return got("tap", "background");
   }
 
+  get she() { return this.fixed ? "Moo" : "Momo"; }
   show(face) {
     const next = face.dataset.style === "moo3d" ? "moo3d" : ME;
     if (this.identity !== next) {
@@ -220,12 +221,12 @@ class Momo {
     c.addEventListener("webglcontextlost", () => {
       if (this.canvas !== c) return;
       const now = Date.now(); this.lost = (this.lost || []).filter(t => now - t < 60000).concat(now);
-      if (this.lost.length > 2) return this.fail("The phone stopped her graphics three times in a minute. Close a few apps, then pick her again.");
+      if (this.lost.length > 2) return this.fail("The phone stopped her graphics three times in a minute. Close a few apps, then try again.");
       cancelAnimationFrame(this.raf); this.hidden = true; this.free();
     });
     const n = this.note = document.createElement("div");
     n.style.cssText = "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;font:600 17px -apple-system,system-ui,sans-serif;color:rgba(255,255,255,.86);";
-    n.textContent = this.fixed ? "Moo is getting ready" : "Momo is getting ready"; n.hidden = true; face.insertBefore(n, c.nextSibling);
+    n.textContent = this.she + " is getting ready"; n.hidden = true; face.insertBefore(n, c.nextSibling);
     if (!document.getElementById("momo3d-css")) {
       const css = document.createElement("style"); css.id = "momo3d-css";
       css.textContent = `[data-style="${ME}"] #art,[data-style="${ME}"] #photo,[data-style="moo3d"] #art,[data-style="moo3d"] #photo{visibility:hidden!important} #momo3d~[hidden]{display:none!important}`;
@@ -240,12 +241,12 @@ class Momo {
     reads = r.extensions.has("WEBGL_compressed_texture_astc");
     this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(24, 1, .05, 30);
     const run = this.run = (this.run || 0) + 1;
-    this.load(run).catch(e => { if (run === this.run) this.fail(e && e.say && /\.$/.test(e.say) ? e.say : "Momo couldn’t load: " + String(e && e.message || e).slice(0, 220)); });
+    this.load(run).catch(e => { if (run === this.run) this.fail(e && e.say && /\.$/.test(e.say) ? e.say : this.she + " couldn’t load: " + String(e && e.message || e).slice(0, 220)); });
   }
   fail(why) {
     console.warn("Momo:", why); this.why = why;
     this.hide(); clearTimeout(this.off); this.off = 0; this.free();
-    K.fallback?.(this.identity, this.fixed ? "Moo 3D is unavailable. Showing photos." : why);
+    K.fallback?.(this.identity, why);
   }
 
   size() {
@@ -262,7 +263,7 @@ class Momo {
       try { return await this.fetched(n); }
       catch (e) {
         if (e.last || go > 2 || run !== this.run) throw e;
-        if (this.note) this.note.textContent = "Momo is getting ready. Trying again";
+        if (this.note) this.note.textContent = this.she + " is getting ready. Trying again";
         await new Promise(r => setTimeout(r, [1500, 4000, 8000][go]));
         if (run !== this.run) throw e;
       }
@@ -270,14 +271,14 @@ class Momo {
   }
   async fetched(n) {
     const stop = (say, last) => Object.assign(new Error(say), { last, say }), r = await fetch(BASE + n);
-    if (r.status === 401) throw stop("This phone isn’t paired with Moo. Pair it in Setup, then pick Momo again.", true);
-    if (r.status === 404) throw stop("Moo doesn’t have Momo’s file " + n + ".", true);
-    if (r.status >= 500) throw stop("Moo’s PC can’t be reached just now (" + r.status + "). Pick Momo again when it is on.");
+    if (r.status === 401) throw stop("This phone isn’t paired with Moo. Pair it in Setup, then try again.", true);
+    if (r.status === 404) throw stop("Moo’s PC doesn’t have her file " + n + ".", true);
+    if (r.status >= 500) throw stop("Moo’s PC can’t be reached just now (" + r.status + "). Try again when it is on.");
     if (!r.ok) throw stop(n + ": " + r.status);
     const total = +r.headers.get("content-length") || 0; let b;
     if (r.body && total > 5e6) {
       const R = r.body.getReader(), out = new Uint8Array(total); let o = 0;
-      for (;;) { const { done, value } = await R.read(); if (done) break; if (o + value.length > total) throw new Error(n + " size"); out.set(value, o); o += value.length; const p = Math.round(o / total * 100); if (this.note && p % 5 === 0) this.note.textContent = (this.fixed ? "Moo is getting ready, " : "Momo is getting ready, ") + p + "%"; }
+      for (;;) { const { done, value } = await R.read(); if (done) break; if (o + value.length > total) throw new Error(n + " size"); out.set(value, o); o += value.length; const p = Math.round(o / total * 100); if (this.note && p % 5 === 0) this.note.textContent = this.she + " is getting ready, " + p + "%"; }
       if (o < total) throw stop(n + " stopped at " + Math.round(o / total * 100) + "%");
       b = out;
     } else b = new Uint8Array(await r.arrayBuffer());

@@ -97,9 +97,6 @@ struct BlockSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     head
-                    if !writing && day == RTime.today() && fresh.ring && given == nil && on == nil && !store.settled(day, fresh) && (!canWait || didnt != nil) {
-                        RtLink(title: "Alarm options") { sheet = "alarm" }
-                    }
                     if block.kind == "meal" { diet }
                     if writing && block.kind != "meal" { RtInstead(block: block, over: on == nil && phase == .over, other: $other, day: day) } else if told {
                         RtDone(day: day, block: fresh, asking: asksHow)
@@ -149,8 +146,6 @@ struct BlockSheet: View {
                     NavigationStack { GymDestination(day: day, block: block) { finish() } }
                 } else if s.name == "edit" {
                     NavigationStack { RtEdit(day: day, block: fresh) { edited() } }.presentationDragIndicator(.visible)
-                } else if s.name == "alarm" {
-                    NavigationStack { RtAlarmOptions(day: day, block: fresh) { finish() } }.presentationDragIndicator(.visible)
                 } else if s.name == "why" {
                     NavigationStack { RtWhy(day: day, block: block) { finish() } }.presentationDragIndicator(.visible)
                 } else {
@@ -433,10 +428,10 @@ struct BlockSheet: View {
         RtDuo {
             if let c = choices.first { RtButton(title: title(c)) { press(c.0) }.disabled((lastNight && bedAt == nil) || blocked(c)) }
             if let d = didnt { RtButton(title: d.1, strong: false) { press(d.0) } } else if canWait {
-                RtButton(title: block.ring ? "Alarm options" : "Not now", strong: false) {
+                RtButton(title: "Later", strong: false) {
                     store.stop(day, id: block.id)
                     quietPC()
-                    sheet = block.ring ? "alarm" : "why"
+                    sheet = "why"
                 }
             }
         }
@@ -620,9 +615,7 @@ struct RoutineAsk: View {
     var body: some View {
         let day = store.askDay ?? RTime.today()
         if let id = store.askBlock, let b = store.blocks(day).first(where: { $0.id == id }) {
-            if store.askWhat == "alarm" {
-                page { RtAlarmOptions(day: day, block: b, answer: { store.askWhat = "" }) { close() }.id(day + b.id) }
-            } else if store.askWhat == "why" && store.answers(day)[b.key] == nil {
+            if store.askWhat == "why" && store.answers(day)[b.key] == nil {
                 page { RtWhy(day: day, block: b, answer: { store.askWhat = "" }) { close() } }
             } else if store.askWhat == "cancel" && store.answers(day)[b.key] == nil {
                 page { RtCancel(day: day, block: b) { close() } }

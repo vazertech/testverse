@@ -1,20 +1,22 @@
 (() => {
   "use strict";
-  const ME = "momo3d", MOO = "moo3d", SRC = "/ios/madison/momo.js?v=112", $ = id => document.getElementById(id);
+  const ME = "momo3d", MOO = "moo3d", SRC = "/ios/madison/momo.js?v=113", $ = id => document.getElementById(id);
+  const she = who => who === MOO ? "Moo" : "Momo";
   let asked = false, why = "", tries = 0;
+  let want = ME, away = false;
   const need = () => {
     if (asked) return; asked = true;
     const s = document.createElement("script");
-    s.type = "module"; s.src = SRC + (tries++ ? "&again=" + tries : ""); s.onerror = () => K.fallback($("face")?.dataset.style || ME, "Momo’s own code didn’t open in the app.");
+    s.type = "module"; s.src = SRC + (tries++ ? "&again=" + tries : ""); s.onerror = () => K.fallback($("face")?.dataset.style || ME, "Her 3D code didn’t open in the app.");
     document.head.appendChild(s);
-    setTimeout(() => { if (!K.momo3d) K.fallback($("face")?.dataset.style || ME, why || "Momo’s own code didn’t start in the app."); }, 15000);
+    setTimeout(() => { if (!K.momo3d) K.fallback($("face")?.dataset.style || ME, why || "Her 3D code didn’t start in the app."); }, 15000);
   };
   addEventListener("error", e => {
-    if (/momo\.js/.test(e.filename || "") && !K.momo3d?.ready) K.fallback($("face")?.dataset.style || ME, "Momo’s code stopped: " + String(e.message || "").slice(0, 200) + " (" + e.lineno + ":" + e.colno + ")");
+    if (/momo\.js/.test(e.filename || "") && !K.momo3d?.ready) K.fallback($("face")?.dataset.style || ME, "Her 3D code stopped: " + String(e.message || "").slice(0, 200) + " (" + e.lineno + ":" + e.colno + ")");
   });
   const post = m => { try { webkit.messageHandlers.shell.postMessage(m); } catch (_) {} };
   const K = window.KosmosFace = {
-    mooAvailable: false, momo3d: null, rig: null, touch: null, playing: null, events: [], listeners: new Set(), post,
+    momo3d: null, rig: null, touch: null, playing: null, events: [], listeners: new Set(), post,
     on(f) { this.listeners.add(f); for (const ev of this.events) { try { f(ev); } catch (_) {} } },
     emit(ev) {
       this.events.push(ev); if (this.events.length > 40) this.events.shift();
@@ -24,55 +26,39 @@
     set(k, v) { try { if (window.MooDesk?.setItem) window.MooDesk.setItem(k, String(v)); else localStorage.setItem(k, String(v)); } catch (_) {} },
     fallback(name, reason) {
       if (!this.momo3d) asked = false;
-      if (name === "photo") return;
-      if ($("face")?.dataset.style !== name) return;
-      if (name === MOO) {
-        this.mooAvailable = false;
-        K.set("kosmos.video.model", "photo");
-        $("style-select")?.querySelector?.('option[value="moo3d"]')?.remove();
-      }
-      why = reason || "Momo couldn’t load."; wear("photo");
+      if (name === "photo" || $("face")?.dataset.style !== name) return;
+      why = reason || she(name) + " couldn’t load.";
+      away = true; wear("photo");
+      note(she(name) + "’s 3D didn’t load. " + why);
     },
     trouble(say) { why = say; this.tell(); },
     tell() { clearTimeout(this.telling); this.telling = setTimeout(() => post({ momo: window.KosmosCall.state() }), 40); },
   };
   const current = () => {
     const who = $("face")?.dataset.style;
-    return who === "photo" || (who === MOO && K.mooAvailable) ? who : ME;
+    return who === "photo" || who === MOO ? who : ME;
   };
   const wear = who => {
     const face = $("face"), sel = $("style-select");
     if (face && face.dataset.style !== who) face.dataset.style = who;
     if (sel) sel.value = who;
   };
-  let choices = 0;
-  async function discover(restore = false) {
-    if (K.mooAvailable || K.probing) return;
-    K.probing = true;
-    const epoch = choices;
-    const abort = new AbortController(), timeout = setTimeout(() => abort.abort(), 9000);
-    try {
-      const r = await fetch("/api/avatar/moo.json", { cache: "no-store", signal: abort.signal });
-      if (!r.ok) return;
-      let bytes = await r.arrayBuffer();
-      if (new Uint8Array(bytes)[0] === 31) bytes = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
-      const data = JSON.parse(new TextDecoder().decode(bytes));
-      if (!data?.cfg?.looks || !data.moves?.rest || !data.light) return;
-      K.mooAvailable = true;
-      const option = document.createElement("option");
-      option.value = MOO; option.textContent = "Moo 3D";
-      $("style-select")?.appendChild(option);
-      if (restore && choices === epoch && current() === "photo") wear(MOO);
-      K.tell();
-    } catch (_) {
-    } finally { clearTimeout(timeout); K.probing = false; }
-  }
+  let noted, noting;
+  const note = text => {
+    clearTimeout(noting);
+    const face = $("face");
+    if (!text || !face) { noted?.remove(); noted = null; return; }
+    if (!noted) { noted = document.createElement("div"); noted.id = "kosmos-face-note"; noted.setAttribute("role", "status"); }
+    noted.textContent = text + " Showing Moo’s pictures.";
+    face.appendChild(noted);
+    noting = setTimeout(note, 12000);
+  };
 
   window.KosmosCall = {
     state() {
       const m = K.momo3d, v = m?.stage?.v, L = window.MooDeskLight?.get?.() || {}, w = document.body?.dataset.wake || "", who = current(), model = who !== "photo" && (!m?.identity || m.identity === who);
       return {
-        who, mooAvailable: K.mooAvailable, ready: model && !!m?.ready, why: why || (who === ME && m?.closet?.makeup?.why) || "",
+        who, want, ready: model && !!m?.ready, why: why || (who === ME && m?.closet?.makeup?.why) || "",
         view: model ? m?.stage?.room?.back.m || v?.m || "waist" : K.rig?.framing === "full" ? "full" : "face",
         moved: !!v && model && (Math.abs(v.z - 1) > .02 || Math.hypot(v.x, v.y) > .01 || Math.abs(Math.sin(v.t / 2)) > .02),
         look: m?.lookShown?.() || "auto", rooms: who === ME ? m?.roomList?.() || [] : [], bright: m?.bright || +K.get("kosmos.momo.bright") || 1,
@@ -86,11 +72,9 @@
     set(key, val) {
       const m = K.momo3d, c = current() === ME && !m?.fixed ? m?.closet : null;
       if (key === "who") {
-        ++choices;
-        const pick = val === MOO ? (K.mooAvailable ? MOO : "photo") : val === "photo" ? "photo" : ME;
-        why = "";
-        K.set("kosmos.video.model", pick);
-        wear(pick);
+        want = val === MOO ? MOO : ME; away = false; why = ""; note();
+        K.set("kosmos.video.model", want); K.set("kosmos.video.rest", "0");
+        wear(want);
       }
       else if (key === "view") { if (current() !== "photo") m?.frameView(val); else K.rig?.frameView?.(val === "full" ? "full" : "closeup"); }
       else if (key === "reset") m?.stage?.reset();
@@ -220,7 +204,7 @@
     }
   });
 
-  const live = face => face?.dataset.style === ME || (face?.dataset.style === MOO && K.mooAvailable);
+  const live = face => face?.dataset.style === ME || face?.dataset.style === MOO;
   const wrap = Cls => {
     if (!Cls || Cls.__kosmos) return Cls;
     const p = Cls.prototype, frame = p.frame;
@@ -257,30 +241,31 @@
     const face = $("face"), select = $("style-select");
     if (!face || !select) return;
     for (const o of [...select.options]) if (o.value !== "photo") o.remove();
-    const o = document.createElement("option"); o.value = ME; o.textContent = "Momo"; select.insertBefore(o, select.firstChild);
+    for (const who of [MOO, ME]) { const o = document.createElement("option"); o.value = who; o.textContent = she(who); select.insertBefore(o, select.firstChild); }
     const saved = K.get("kosmos.video.model");
     const crashed = +(new URLSearchParams(location.search).get("stopped") || 0) >= 2;
-    let pick = saved === MOO || (saved === "photo" && K.get("kosmos.video.two") === "1") ? "photo" : ME;
-    K.set("kosmos.video.two", "1");
-    if (crashed && (pick === ME || saved === MOO)) { pick = "photo"; why = "3D was interrupted. Choose a model to retry."; }
-    if (saved !== MOO || crashed) K.set("kosmos.video.model", pick);
-    wear(pick);
+    want = saved === MOO || saved === "photo" ? MOO : ME;
+    if (saved !== want) K.set("kosmos.video.model", want);
+    if (crashed) K.set("kosmos.video.rest", "1");
+    if (crashed || K.get("kosmos.video.rest") === "1") { away = true; why = "The phone stopped her 3D twice in two minutes."; }
+    wear(away ? "photo" : want);
+    if (away) note(why);
     const mark = () => {
       const s = face.dataset.style;
-      if (s !== "photo" && !live(face)) return wear(why || K.get("kosmos.video.model") !== ME ? "photo" : ME);
+      if (s === "photo" ? !away : !live(face)) return wear(away ? "photo" : want);
       document.documentElement.classList.toggle("kosmos-" + ME, live(face));
-      if (live(face)) { need(); face.setAttribute("aria-label", (s === MOO ? "Moo" : "Momo") + ", live. Drag to turn, pinch to zoom."); }
+      if (live(face)) { need(); face.setAttribute("aria-label", she(s) + ", live. Drag to turn, pinch to zoom."); }
       K.tell();
     };
     const css = document.createElement("style");
-    css.textContent = "html.kosmos-nocc #cap{display:none!important}";
+    css.textContent = "html.kosmos-nocc #cap{display:none!important}"
+      + "#kosmos-face-note{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:6;box-sizing:border-box;width:max-content;max-width:min(80vw,340px);"
+      + "padding:13px 18px;border-radius:20px;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);"
+      + "color:#fff;font:600 15px/1.35 -apple-system,system-ui,sans-serif;text-align:center;pointer-events:none}";
     document.head.appendChild(css);
     document.documentElement.classList.toggle("kosmos-nocc", K.get("kosmos.video.cc") === "0");
     new MutationObserver(mark).observe(face, { attributes: true, attributeFilter: ["data-style"] });
     new MutationObserver(() => K.tell()).observe(document.body, { attributes: true, attributeFilter: ["data-wake"] });
     mark();
-    discover(saved === MOO && !crashed);
-    addEventListener("online", () => discover());
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) discover(); });
   });
 })();

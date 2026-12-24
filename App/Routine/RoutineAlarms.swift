@@ -93,9 +93,10 @@ final class RoutineAlarms: ObservableObject {
         for d in store.dayData(today).delays ?? [] {
             original[d.block] = min(original[d.block] ?? 1440, RTime.rel(d.from))
         }
+        let plan = store.plan(today)
         for h in holds(now) {
-            let from = min(h.after.start, original[h.after.key] ?? h.after.start)
-            out = Routine.waits(out, day: today, after: h.after, until: h.until, originalStart: from, originalTimes: original)
+            let first = min(h.after.start, original[h.after.key] ?? h.after.start)
+            out = Routine.follow(out, day: today, plan: plan, after: h.after, from: h.from, originalStart: first, originalTimes: original)
         }
         var waiting = deferred
         let result = Routine.afterActive(out, day: today, now: now, active: activeWindows(now), repeats: repeats, waiting: &waiting)
@@ -106,22 +107,16 @@ final class RoutineAlarms: ObservableObject {
         return result
     }
 
-    private static let deferredKey = "routine.deferredAlarms"
+    private static let deferredKey = "routine.waitingAlarms"
     private var deferred: [String: Routine.WaitingAlarm] = {
+        UserDefaults.standard.removeObject(forKey: "routine.deferredAlarms")
         guard let data = UserDefaults.standard.data(forKey: RoutineAlarms.deferredKey) else { return [:] }
         return (try? JSONDecoder().decode([String: Routine.WaitingAlarm].self, from: data)) ?? [:]
     }()
 
-    func forgetDelay(_ day: String, _ block: RBlock) {
-        if deferred.removeValue(forKey: day + "|" + block.id + "|" + block.at) != nil {
-            UserDefaults.standard.set(try? JSONEncoder().encode(deferred), forKey: Self.deferredKey)
-        }
-    }
-
     private func activeWindows(_ now: Date) -> [Routine.ActiveWindow] {
-        let store = RoutineStore.shared, today = RTime.today(now), answers = store.answers(today)
+        let store = RoutineStore.shared, today = RTime.today(now)
         return store.on(now).map { on in
-            let answered = answers[on.block.key].map { $0.choice != "going" } ?? false
             var openUntil: Date?
             switch on.open {
             case "out":
@@ -134,28 +129,26 @@ final class RoutineAlarms: ObservableObject {
             case "call": openUntil = RoutineCalls.shared.hold(now)
             default: break
             }
-            return Routine.ActiveWindow(on, answered: answered, openUntil: openUntil)
+            return Routine.ActiveWindow(on, openUntil: openUntil)
         }
     }
 
-    private func holds(_ now: Date) -> [(after: RBlock, until: Date)] {
+    private func holds(_ now: Date) -> [(after: RBlock, from: Int)] {
         let store = RoutineStore.shared, day = RTime.today(now), ans = store.answers(day)
         func plain(_ b: RBlock) -> Bool { !RoutinePlan.isSmall(b) && !Routine.fixed.contains(b.kind) }
-        var out: [(after: RBlock, until: Date)] = []
+        var out: [(after: RBlock, from: Int)] = []
         for b in store.blocks(day) where b.ring && b.of.isEmpty && plain(b) && ans[b.key] == nil && store.startedAt(day, b) == nil
             && !store.isOff(b, day) && !store.settled(day, b) {
             guard let at = store.dayData(day).alarmTime(day, b, heldUntil: store.ringsAt(day, b, now)) else { continue }
             let delayed = store.dayData(day).delays?.last { $0.block == b.key }
             if at > now {
-                if delayed?.to == b.at || at > (RTime.moment(day, b.at) ?? at) {
-                    out.append((b, at.addingTimeInterval(Double(b.mins) * 60)))
-                }
+                if delayed?.to == b.at || at > (RTime.moment(day, b.at) ?? at) { out.append((b, RTime.nowRel(at))) }
                 continue
             }
             let last = (Routine.asks(b) ? repeats : repeats.filter { $0 < b.mins }).max() ?? 0
             let stop = store.stops(day, b).last.flatMap { RTime.moment(day, $0) } ?? at
-            let t = max(stop, at.addingTimeInterval(Double(last) * 60)).addingTimeInterval(Double(b.mins) * 60)
-            if t > now { out.append((b, t)) }
+            let begin = max(stop, at.addingTimeInterval(Double(last) * 60))
+            if begin.addingTimeInterval(Double(b.mins) * 60) > now { out.append((b, RTime.nowRel(begin))) }
         }
         return out
     }
@@ -205,7 +198,7 @@ final class RoutineAlarms: ObservableObject {
         var ring: [String: Routine.Ring] = [:]
         var want: [RoutineSet] = []
         for r in toSet(now).sorted(by: { (Routine.rank($0, now), $0.at) < (Routine.rank($1, now), $1.at) }) {
-            let says = Self.title(r.block, store: store, again: r.n, day: r.day) + "|options|\(secs)"
+            let says = Self.title(r.block, store: store, again: r.n, day: r.day) + "|" + Routine.press(r.block.kind).text + "|\(secs)"
             let s = RoutineSet(at: Int(r.at.timeIntervalSince1970), day: r.day, block: r.block.id, says: says)
             ring[s.key] = r
             want.append(s)
@@ -266,15 +259,16 @@ final class RoutineAlarms: ObservableObject {
 
     @available(iOS 26.0, *)
     private func put(_ r: Routine.Ring, _ secs: Int) async throws -> String {
-        let id = UUID()
+        let id = UUID(), press = Routine.press(r.block.kind)
         let alert = AlarmPresentation.Alert(
             title: LocalizedStringResource(stringLiteral: Self.title(r.block, store: RoutineStore.shared, again: r.n, day: r.day)),
             stopButton: AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.fill"),
-            secondaryButton: AlarmButton(text: "Options", textColor: .black, systemImageName: "clock.arrow.circlepath"),
+            secondaryButton: AlarmButton(text: LocalizedStringResource(stringLiteral: press.text), textColor: .black, systemImageName: press.icon),
             secondaryButtonBehavior: .custom)
         let attributes = AlarmAttributes<RoutineRing>(presentation: AlarmPresentation(alert: alert),
                                                       metadata: RoutineRing(day: r.day, block: r.block.id), tintColor: .orange)
-        let go = RoutineRingOptions(alarmID: id.uuidString, day: r.day, block: r.block.id)
+        let go: any LiveActivityIntent = press.opens ? RoutineRingAnswer(alarmID: id.uuidString, day: r.day, block: r.block.id)
+            : RoutineRingStart(alarmID: id.uuidString, day: r.day, block: r.block.id)
         let config = AlarmManager.AlarmConfiguration<RoutineRing>(
             countdownDuration: nil, schedule: .fixed(r.at), attributes: attributes,
             stopIntent: RoutineRingStop(alarmID: id.uuidString, day: r.day, block: r.block.id),
@@ -411,8 +405,8 @@ final class RoutineAlarms: ObservableObject {
         }
         for r in loud.sorted(by: { $0.at < $1.at }).prefix(30 - min(made.count, 12)) {
             let id = "routine.ring.\(r.day).\(r.block.id).\(r.n)"
-            add(id, at: r.at, title: Self.title(r.block, store: store, again: r.n, day: r.day), body: "Start, delay, reschedule or cancel this alarm",
-                open: "routine/\(r.day)/\(r.block.id)/alarm", how: .timeSensitive)
+            add(id, at: r.at, title: Self.title(r.block, store: store, again: r.n, day: r.day), body: "Tap to start it, or to say Later",
+                open: "routine/\(r.day)/\(r.block.id)", how: .timeSensitive)
             made.append(id)
         }
         let checks = enabled ? list.filter { n in
@@ -449,7 +443,7 @@ struct RoutineRing: AlarmMetadata {
 
 @available(iOS 26.0, *)
 struct RoutineRingOptions: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Alarm options"
+    static let title: LocalizedStringResource = "Later"
     static let openAppWhenRun = true
     @Parameter(title: "Alarm") var alarmID: String
     @Parameter(title: "Day") var day: String
@@ -462,7 +456,7 @@ struct RoutineRingOptions: LiveActivityIntent {
         await MainActor.run {
             RoutineStore.shared.askDay = d
             RoutineStore.shared.askBlock = b
-            RoutineStore.shared.askWhat = "alarm"
+            RoutineStore.shared.askWhat = "why"
             MooLink.shared.tab = "routineask"
         }
         await RoutineSync.shared.hush(d, b)

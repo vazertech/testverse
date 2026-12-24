@@ -360,44 +360,33 @@ struct RoutineAlarmChange: Codable, Equatable {
     let planned: String
     let fire: Date?
 
-    enum Action {
-        case delay(Int), reschedule(String), cancel
-    }
-
-    init?(_ action: Action, for block: RBlock, day: String, now: Date) {
+    init?(silence block: RBlock, day: String, now: Date) {
         guard block.ring, day == RTime.today(now) else { return nil }
         planned = block.at
-        let target: Date
-        switch action {
-        case .cancel:
-            fire = nil
-            return
-        case .delay(let minutes):
-            guard (1...1439).contains(minutes) else { return nil }
-            target = Date(timeIntervalSince1970: ceil(now.timeIntervalSince1970) + Double(minutes * 60))
-        case .reschedule(let clock):
-            guard let at = RTime.moment(day, clock) else { return nil }
-            target = at
-        }
-        guard target > now.addingTimeInterval(5), RTime.today(target) == day else { return nil }
-        fire = target
+        fire = nil
     }
 }
 
 extension RoutineDay {
-    func alarmChange(_ block: RBlock) -> RoutineAlarmChange? {
-        guard let edit = alarmChanges?[block.id], edit.planned == block.at else { return nil }
-        return edit
+    func silenced(_ block: RBlock) -> Bool {
+        guard let edit = alarmChanges?[block.id], edit.planned == block.at else { return false }
+        return edit.fire == nil
     }
 
-    func alarmEnabled(_ block: RBlock) -> Bool {
-        block.ring && (alarmChange(block).map { $0.fire != nil } ?? true)
-    }
+    func alarmEnabled(_ block: RBlock) -> Bool { block.ring && !silenced(block) }
 
     func alarmTime(_ day: String, _ block: RBlock, heldUntil: Int?) -> Date? {
-        guard alarmEnabled(block), let at = alarmChange(block)?.fire ?? RTime.moment(day, block.at) else { return nil }
+        guard alarmEnabled(block), let at = RTime.moment(day, block.at) else { return nil }
         if let heldUntil, let limit = RTime.moment(day, RTime.clock(heldUntil)) { return max(at, limit) }
         return at
+    }
+
+    mutating func dropAlarmDelays() -> Bool {
+        guard let all = alarmChanges else { return false }
+        let kept = all.filter { $0.value.fire == nil }
+        guard kept.count != all.count else { return false }
+        alarmChanges = kept.isEmpty ? nil : kept
+        return true
     }
 }
 
@@ -446,31 +435,53 @@ extension Routine {
         }
         return kept.sorted { $0.at < $1.at }
     }
-    static func waits(_ list: [(day: String, b: RBlock, at: Date)], day: String, after: RBlock, until: Date, originalStart: Int? = nil, originalTimes: [String:Int] = [:]) -> [(day: String, b: RBlock, at: Date)] {
-        let held = Set(list.indices.filter { i in
-            let r = list[i]
-            return r.day == day && min(r.b.start, originalTimes[r.b.key] ?? r.b.start) >= (originalStart ?? after.start) && r.b.key != after.key && r.at < until
-                && !fixed.contains(r.b.kind) && !RoutinePlan.isSmall(r.b)
-        })
-        guard !held.isEmpty else { return list }
-        var out = list, t = until
-        for i in held.sorted(by: { (list[$0].at, $0) < (list[$1].at, $1) }) {
-            while list.indices.contains(where: { !held.contains($0) && abs(list[$0].at.timeIntervalSince(t)) < 90 }) { t = t.addingTimeInterval(300) }
-            out[i].at = t
-            t = t.addingTimeInterval(300)
+    static func follow(_ list: [AlarmSlot], day: String, plan: RoutinePlan, after: RBlock, from: Int, originalStart: Int? = nil,
+                       originalTimes: [String:Int] = [:]) -> [AlarmSlot] {
+        guard from > after.start else { return list }
+        var p = plan
+        guard p.move(after.key, to: RTime.clock(min(1439, from))) else { return list }
+        var end = p.blocks().first { $0.id == after.id }?.end ?? from + after.mins
+        for b in plan.blocks() where b.of.isEmpty && b.key != after.key && b.start > after.start && b.start < from
+            && !fixed.contains(b.kind) && !RoutinePlan.isSmall(b) && !plan.done.contains(b.key) {
+            guard let now = p.blocks().first(where: { $0.id == b.id }), now.start < end, p.move(b.key, to: RTime.clock(min(1439, end))) else { break }
+            end = p.blocks().first { $0.id == b.id }?.end ?? end + b.mins
         }
-        return out
+        var moved: [String: Int] = [:]
+        for b in p.blocks() where moved[b.id] == nil { moved[b.id] = b.start }
+        return list.map { r in
+            guard r.day == day, r.b.key != after.key, !fixed.contains(r.b.kind), !RoutinePlan.isSmall(r.b),
+                  min(r.b.start, originalTimes[r.b.key] ?? r.b.start) >= (originalStart ?? after.start),
+                  let t = moved[r.b.id], t > r.b.start, let at = RTime.moment(day, RTime.clock(t)), at > r.at else { return r }
+            return (r.day, r.b, at)
+        }
     }
+    static func nextUp(_ b: RBlock, until: Int, in p: RoutinePlan, answers: [String: RoutineAnswer]) -> RBlock? {
+        guard !RoutinePlan.isSmall(b) else { return nil }
+        let next = p.blocks().first { n in
+            guard n.start > b.start, n.key != b.key, !RoutinePlan.isSmall(n), !p.isOff(n) else { return false }
+            if let a = answers[n.key], ["none", "skip", "tomorrow"].contains(a.choice) { return false }
+            return true
+        }
+        guard let n = next, n.start <= until + onTime else { return nil }
+        return n
+    }
+    static func stretch(_ on: [RoutineOn], next: RBlock, to: Int) -> [(block: RBlock, mins: Int)] {
+        guard !RoutinePlan.isSmall(next), !fixed.contains(next.kind) else { return [] }
+        return on.filter { o in
+            o.open.isEmpty && !RoutinePlan.isSmall(o.block) && o.block.key != next.key && o.block.start < next.start
+                && next.start <= o.until + onTime && to > o.until
+        }.map { ($0.block, to - $0.block.start) }
+    }
+
     struct ActiveWindow {
         let id: String
         let start: Date
         let end: Date
 
-        init(_ on: RoutineOn, answered: Bool, openUntil: Date? = nil) {
+        init(_ on: RoutineOn, openUntil: Date? = nil) {
             id = on.block.id
             start = on.start
-            let graceMinutes = answered ? 0 : Routine.grace(on.block)
-            end = max(on.end.addingTimeInterval(Double(graceMinutes) * 60), openUntil ?? .distantPast)
+            end = max(on.end, openUntil ?? .distantPast)
         }
     }
 
@@ -509,7 +520,7 @@ extension Routine {
         var occupied = out.indices.filter { !moving.contains($0) }.map { out[$0].at }
         for item in moved.sorted(by: { (list[$0.index].at, $0.index) < (list[$1.index].at, $1.index) }) {
             var t = item.earliest
-            while occupied.contains(where: { abs($0.timeIntervalSince(t)) < 90 }) { t = t.addingTimeInterval(300) }
+            while occupied.contains(where: { abs($0.timeIntervalSince(t)) < 60 }) { t = t.addingTimeInterval(60) }
             out[item.index].at = t
             saved[item.key] = WaitingAlarm(at: t, pausedUntil: item.pausedUntil)
             occupied.append(t)

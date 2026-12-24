@@ -25,7 +25,7 @@ struct CallFace: Equatable {
         var slot: Slot? { slots.first { $0.key == tab } ?? slots.first { $0.key != "makeup" && $0.key != "emotes" } }
     }
 
-    var who = "momo3d", ready = false, why = ""
+    var who = "momo3d", want = "momo3d", ready = false, why = ""
     var view = "waist", moved = false
     var look = "auto", bright = 1.0
     var rooms: [[String]] = []
@@ -34,9 +34,9 @@ struct CallFace: Equatable {
     var quiet = false, awake = false
     var taught = false, wake = false
     var room: Room?
-    var mooAvailable = false
     var momo: Bool { who == "momo3d" }
     var threeD: Bool { momo || who == "moo3d" }
+    var away: Bool { who == "photo" }
 
     init() {}
 
@@ -44,7 +44,7 @@ struct CallFace: Equatable {
         func s(_ k: String, _ or: String) -> String { d[k] as? String ?? or }
         func b(_ k: String) -> Bool { (d[k] as? NSNumber)?.boolValue ?? false }
         who = s("who", who); ready = b("ready"); why = s("why", "")
-        mooAvailable = b("mooAvailable")
+        want = s("want", who == "moo3d" ? "moo3d" : "momo3d")
         view = s("view", view); moved = b("moved")
         look = s("look", look); bright = (d["bright"] as? NSNumber)?.doubleValue ?? 1
         rooms = (d["rooms"] as? [[String]] ?? []).filter { $0.count == 2 }
@@ -88,20 +88,14 @@ struct CallDrawer: View {
     var body: some View {
         Form {
             Section {
-                Picker("Who", selection: bind(\.who, "who")) {
+                Picker("Who", selection: bind(\.want, "who")) {
                     Text("Momo").tag("momo3d")
-                    if desk.face.mooAvailable {
-                        Text("Moo 3D").tag("moo3d")
-                        Text("Moo Photos").tag("photo")
-                    } else {
-                        Text("Moo").tag("photo")
-                    }
+                    Text("Moo").tag("moo3d")
                 }
                 .pickerStyle(.segmented).bare()
+                if desk.face.away { Button("Try again") { desk.set("who", desk.face.want) }.glassRow() }
             } footer: {
-                Text(!desk.face.why.isEmpty ? desk.face.why
-                     : desk.face.threeD ? "Drag turns her, pinch zooms. Double tap puts her back."
-                     : "Her pictures. Pinch to zoom.")
+                Text(note)
             }
 
             Section("View") {
@@ -158,6 +152,12 @@ struct CallDrawer: View {
         .presentationDragIndicator(.visible)
         .presentationBackgroundInteraction(.enabled(upThrough: Self.low))
         .modifier(DrawerGlass())
+    }
+
+    private var note: String {
+        let face = desk.face
+        if face.away { return (face.why.isEmpty ? "" : face.why + " ") + "Showing Moo’s pictures." }
+        return face.why.isEmpty ? "Drag turns her, pinch zooms. Double tap puts her back." : face.why
     }
 
     private func photo(_ i: Int, _ v: Double) {

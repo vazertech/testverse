@@ -532,7 +532,8 @@ enum MooRoute {
             if parts.count > 2 {
                 RoutineStore.shared.askDay = parts[1]
                 RoutineStore.shared.askBlock = parts[2]
-                RoutineStore.shared.askWhat = parts.count > 3 && ["why", "cancel", "details", "alarm"].contains(parts[3]) ? parts[3] : ""
+                let what = parts.count > 3 && parts[3] == "alarm" ? "why" : parts.count > 3 ? parts[3] : ""
+                RoutineStore.shared.askWhat = ["why", "cancel", "details"].contains(what) ? what : ""
                 link.tab = "routineask"
             } else { link.tab = "routine" }
         case "alarms":

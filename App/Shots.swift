@@ -366,11 +366,12 @@ struct ShotView: View {
                                        RoutineSync.Clock(mode: "break", until: Date().addingTimeInterval(540), left: 0, pc: true))
             if Shots.name == "pcon" { return nav(RtTimerPage()) }
             return AnyView(RoutinePage())
-        case "start", "started", "startday", "startedday", "workwhy":
+        case "start", "started", "startday", "startedday", "workwhy", "laterpick":
             store.answer(day, lunch, "planned", at: lunch.at)
             store.move(day, focus, to: RTime.clock(max(0, cur - 12)), every: false, push: false)
             if Shots.name.hasPrefix("started") { store.start(day, id: "f1") } else { store.stop(day, id: "f1") }
             if Shots.name == "workwhy" { return nav(RtWhy(day: day, block: find("f1")) {}) }
+            if Shots.name == "laterpick" { return nav(RtWhy(day: day, block: find("f1"), pick: 30) {}) }
             return Shots.name.hasSuffix("day") ? AnyView(RoutinePage()) : AnyView(BlockSheet(day: day, block: find("f1"), full: true))
         case "on", "onsheet", "onover", "onoversheet", "onwait", "onlist", "ondone", "onlock", "oninstead":
             store.answer(day, lunch, "planned", at: lunch.at)
