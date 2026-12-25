@@ -353,6 +353,7 @@ enum GmailLook {
     }
 
     static func tint(_ name: String) -> Color {
+        if Skin.v2 { return Color(uiColor: Skin.ui(0x6B6B6B)) }
         let n = name.unicodeScalars.reduce(UInt32(7)) { ($0 &* 31) &+ $1.value }
         return Color(hue: Double(n % 360) / 360, saturation: 0.42, brightness: 0.80)
     }
@@ -547,7 +548,7 @@ struct ReplyButton: View {
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
-                .background(Capsule().fill(Color.black))
+                .background(Pill().fill(Color.black))
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
@@ -617,7 +618,7 @@ struct ReplyComposer: View {
                     Text(saveTitle).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 48)
-                        .background(Capsule().fill(Color.black))
+                        .background(Pill().fill(Color.black))
                 }
                 .buttonStyle(.plain)
                 .disabled(saveOff)
@@ -695,7 +696,7 @@ struct ReplyComposer: View {
             .foregroundStyle(Color.accentColor)
             .padding(.horizontal, 14)
             .frame(height: 36)
-            .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+            .background(Pill().fill(Color.accentColor.opacity(0.12)))
         }
         .buttonStyle(.plain)
         .disabled(busy || !g.hasClaude)

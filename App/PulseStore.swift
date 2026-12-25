@@ -269,18 +269,22 @@ final class PulseStore: ObservableObject {
     }
 
     func openStory(_ id: String, slide: Int, block: [String] = [], prev: Bool = false, more: Bool = false) {
-        guard let s = stats else {
+        guard stats != nil || id == MarketsStory.id else {
             Task { await look(numbers: true) }
             return
         }
         let ids = block.contains(id) ? block : [id]
-        let all = ids.map { Stories.make($0, s, lists) }.filter { !$0.slides.isEmpty }
+        let all = ids.compactMap { x -> Story? in
+            if x == MarketsStory.id { return MarketsStory.make() }
+            return stats.map { Stories.make(x, $0, lists) }
+        }.filter { !$0.slides.isEmpty }
         guard let at = all.firstIndex(where: { $0.id == id }) else { return }
         story = StoryOpen(stories: all, at: at, start: min(max(slide, 0), all[at].slides.count - 1), prev: prev, more: more)
         seen(id)
     }
 
     func seen(_ id: String) {
+        if id == MarketsStory.id { MarketsStory.seen(); push(); return }
         guard let s = stats else { return }
         UserDefaults.standard.set(Stories.mark(id, s), forKey: "pulse.seen." + id)
         push()
@@ -322,6 +326,7 @@ final class PulseStore: ObservableObject {
         switch act {
         case "hello":
             push()
+            MarketsStory.wake()
             if Date().timeIntervalSince(lastLook) > 20 { Task { await look() } }
         case "tick": tick((p["kind"] as? String) ?? "today", id, (p["done"] as? Bool) ?? true)
         case "add": add((p["text"] as? String) ?? "")
@@ -368,6 +373,7 @@ final class PulseStore: ObservableObject {
         }
         m["stats"] = cards()
         m["stories"] = rings()
+        m["markets"] = MarketsStory.make() == nil ? "" : MarketsStory.fresh ? "new" : "seen"
         return m
     }
 
@@ -453,7 +459,7 @@ struct TodoSheet: View {
                 }
             }
             .paperList()
-            .navigationTitle(draft.todo == nil ? "New to-do" : "To-do")
+            .navigationTitle(draft.todo == nil ? "New to-do" : "To-do").v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -554,7 +560,25 @@ extension Bridge {
       function drawRings() {
         const st = document.getElementById("uiStatus");
         if (!st) return;
-        st.querySelectorAll(".ios-story").forEach(x => x.remove());
+        st.querySelectorAll('.ios-story:not([data-story="markets"])').forEach(x => x.remove());
+        drawMarkets();
+      }
+      function drawMarkets() {
+        const st = document.getElementById("uiStatus");
+        if (!st || !D) return;
+        let b = st.querySelector('.ios-story[data-story="markets"]');
+        if (!D.markets) { if (b) b.remove(); return; }
+        if (!b) {
+          b = document.createElement("button");
+          b.type = "button";
+          b.className = "v2-st ios-story";
+          b.dataset.story = "markets";
+          b.setAttribute("aria-label", "Markets today");
+          b.innerHTML = '<span class="v2-ring"><span class="sv-emblem ios-mkt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l5-6 4 3 7-8"/><path d="M15 6h5v5"/></svg></span></span><small>Markets</small>';
+          const near = st.querySelector(':scope > [data-id="pulse-team"]') || st.querySelector(":scope > .v2-st");
+          if (near) near.after(b); else st.prepend(b);
+        }
+        b.classList.toggle("new", D.markets === "new");
       }
       function place() {
         const tasks = document.getElementById("uiTasks"), old = tasks && tasks.closest("section");
@@ -575,6 +599,7 @@ extension Bridge {
             st.append(r);
             drawStats();
           } else if (r.parentNode !== st || r !== st.lastElementChild) st.append(r);
+          drawMarkets();
         }
       }
       window.MooPulse = { set(d) { D = d; drawCard(); drawStats(); drawRings(); } };
@@ -633,6 +658,8 @@ extension Bridge {
 
     private static let pulseCSS = """
     html.ios-app section.v2-card:has(#uiTasks), html.ios-app #uiPulseNote { display: none !important; }
+    html.ios-app .ios-mkt { background: #d9f3e4; color: #0f7d59; }
+    html.ios-app .ios-mkt svg { width: 52%; height: 52%; }
     html.v2 .ios-pulse .ios-sub { margin-top: 14px; }
     html.v2 .ios-pulse .v2-pillf.ios-ok { color: var(--gym); }
     html.v2 .ios-pulse .v2-pillf.ios-late { color: #fff; background: #E5484D; }

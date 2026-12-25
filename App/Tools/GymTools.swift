@@ -202,7 +202,7 @@ struct StopwatchTool: View {
                            lit: many && l[i] == best ? look.accent.color : Color.primary.opacity(0.4))
                         .frame(height: 6)
                     Text(Self.text(l[i])).font(.subheadline.monospacedDigit())
-                        .foregroundStyle(many && l[i] == best ? look.accent.color : many && l[i] == worst ? Color.orange : Color.primary)
+                        .foregroundStyle(many && l[i] == best ? look.accent.color : many && l[i] == worst ? Skin.c(.orange) : Color.primary)
                         .frame(width: 78, alignment: .trailing)
                 }
             }
@@ -371,10 +371,10 @@ struct PlatesTool: View {
                 BarbellDrawing(side: got.plates, unit: unit, acc: look.accent.color).frame(height: 150)
                 Text(PlateMath.text(got.plates)).font(.title3.weight(.semibold))
                 if target < bar {
-                    Text("That's less than the bar.").font(.footnote).foregroundStyle(.orange)
+                    Text("That's less than the bar.").font(.footnote).foregroundStyle(Skin.c(.orange))
                 } else if got.off > 0.01 {
                     Text("\(Fmt.n(target, 2)) can't be made exactly: this loads \(Fmt.n(made, 2)) \(unit).")
-                        .font(.footnote).foregroundStyle(.orange)
+                        .font(.footnote).foregroundStyle(Skin.c(.orange))
                 }
                 counts(got.plates)
             }
@@ -651,7 +651,7 @@ struct MacroDots: View {
                 }
                 Spacer(minLength: 0)
             }
-            .clipShape(Capsule())
+            .clipShape(Pill())
         }
         .accessibilityHidden(true)
     }

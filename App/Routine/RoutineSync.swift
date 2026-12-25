@@ -287,13 +287,13 @@ struct RtTimerPage: View {
                 }
                 ForEach(sync.pcs) { p in pcRow(p) }
                 if !sync.code.isEmpty { codeCard }
-                if !sync.problem.isEmpty { Text(sync.problem).font(.subheadline).foregroundStyle(Color.orange) }
+                if !sync.problem.isEmpty { Text(sync.problem).font(.subheadline).foregroundStyle(Skin.c(.orange)) }
                 if !sync.pcs.isEmpty {
                     Toggle("Alarms ring on the PC too", isOn: Binding(get: { store.settings.ringSet.pc }, set: { on in
                         var r = store.settings.ringSet
                         r.pc = on
                         store.setRinging(r)
-                    })).tint(.green)
+                    })).tint(Skin.on)
                     RtKeepRow()
                 }
             }
@@ -374,7 +374,7 @@ struct RtClock: View {
                         ForEach([5, 10, 15, 30], id: \.self) { n in Button("\(n) min") { go("break", n) } }
                     } label: {
                         Text("Take a break").font(.subheadline.weight(.medium)).foregroundStyle(Color.primary)
-                            .padding(.horizontal, 14).frame(height: 38).background(Capsule().fill(RtFill.chip))
+                            .padding(.horizontal, 14).frame(height: 38).background(Pill().fill(RtFill.chip))
                     }
                 }
             }

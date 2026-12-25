@@ -925,6 +925,7 @@
       }
       if (x.style.getPropertyValue("--ring") !== v) { if (v) x.style.setProperty("--ring", v); else x.style.removeProperty("--ring"); }
     });
+    window.MooTales?.draw();
   }
 
   const SV = { on: false, seq: [], at: 0, slides: [], i: 0, ms: 0, dur: 6000, last: 0, raf: 0, held: false, tok: 0, chat: null,
@@ -946,7 +947,7 @@
 
   window.addEventListener("click", e => {
     const b = e.target.closest && e.target.closest("#uiStatus > .v2-st");
-    if (!b || b.dataset.iosPass) return;
+    if (!b || b.dataset.iosPass || window.MooTales?.on()) return;
     const seq = sequence(), key = b.classList.contains("ios-story") ? b.dataset.story : b.dataset.act === "today" ? "today" : b.dataset.id;
     const at = seq.findIndex(h => h.id === key);
     if (at < 0) return;
@@ -1577,6 +1578,7 @@
     const k = SV.seq.findIndex(h => h.kind === "pulse" && h.id === id);
     if (k > 0) show(k - 1, -1); else post({ story: false });
   }
+  window.MooIOS.tales = { data: storyData, seen: seen };
   window.MooIOS.after = after;
   window.MooIOS.before = before;
 

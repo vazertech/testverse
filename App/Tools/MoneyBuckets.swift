@@ -45,7 +45,7 @@ struct MoneyBucketSheet: View {
                                 .font(.system(size: 17, weight: .semibold))
                                 .textInputAutocapitalization(.words)
                                 .padding(14)
-                                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(MoneyLook.soft))
+                                .background(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous).fill(MoneyLook.soft))
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
                                 ForEach(MoneyBucket.icons, id: \.self) { i in
                                     Button { icon = i } label: {
@@ -68,7 +68,7 @@ struct MoneyBucketSheet: View {
                             TextField(planHint, text: $planText).keyboardType(.numberPad).font(.title2.weight(.semibold))
                         }
                         .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(MoneyLook.soft))
+                        .background(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous).fill(MoneyLook.soft))
                         Text(planNote).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if let b = bucket { kinds(b) }
@@ -89,7 +89,7 @@ struct MoneyBucketSheet: View {
                 .padding(16)
             }
             .background(Paper.page)
-            .navigationTitle(bucket == nil ? "New bucket" : (builtIn ? bucket!.name : "Bucket"))
+            .navigationTitle(bucket == nil ? "New bucket" : (builtIn ? bucket!.name : "Bucket")).v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -206,7 +206,7 @@ struct MoneyCats: View {
         .scrollContentBackground(.hidden)
         .background(Paper.page)
         .blackBar()
-        .navigationTitle("Categories")
+        .navigationTitle("Categories").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .sheet(item: $editing) { c in MoneyCatSheet(cat: c).presentationDetents([.medium, .large]) }
@@ -261,7 +261,7 @@ struct MoneyCatSheet: View {
                     .padding(.vertical, 4)
                 }
             }
-            .navigationTitle(cat == nil ? "New category" : "Category")
+            .navigationTitle(cat == nil ? "New category" : "Category").v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

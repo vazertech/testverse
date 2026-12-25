@@ -40,9 +40,9 @@ struct PlacePicker: View {
                                     Map(position: .constant(.region(MKCoordinateRegion(center: h.coordinate, latitudinalMeters: 600, longitudinalMeters: 600))),
                                         interactionModes: []) {
                                         MapCircle(center: h.coordinate, radius: max(h.horizontalAccuracy, 15))
-                                            .foregroundStyle(Color.blue.opacity(0.15)).stroke(Color.blue.opacity(0.5), lineWidth: 1)
+                                            .foregroundStyle(Skin.c(.blue).opacity(0.15)).stroke(Skin.c(.blue).opacity(0.5), lineWidth: 1)
                                         Annotation("", coordinate: h.coordinate) {
-                                            Circle().fill(Color.blue).frame(width: 16, height: 16)
+                                            Circle().fill(Skin.c(.blue)).frame(width: 16, height: 16)
                                                 .overlay(Circle().stroke(.white, lineWidth: 3)).shadow(color: .black.opacity(0.25), radius: 3)
                                         }
                                     }
@@ -57,7 +57,7 @@ struct PlacePicker: View {
                             .allowsHitTesting(false)
                             HStack(spacing: 12) {
                                 Image(systemName: "location.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                                    .frame(width: 34, height: 34).background(Circle().fill(Color.blue))
+                                    .frame(width: 34, height: 34).background(Circle().fill(Skin.c(.blue)))
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text("Where I am now").font(.headline).foregroundStyle(.primary)
                                     Text(hereNote).font(.footnote).foregroundStyle(.secondary)
@@ -96,7 +96,7 @@ struct PlacePicker: View {
             }
             .paperList()
             .searchable(text: $query, prompt: "Search places")
-            .navigationTitle("Add location")
+            .navigationTitle("Add location").v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .navigationDestination(item: $picked) { s in
@@ -225,7 +225,7 @@ struct PlaceForm: View {
         }
         .paperList()
         .onDisappear { if saved != nil { places.stopLocating() } }
-        .navigationTitle(saved == nil ? "Name this place" : "Edit place")
+        .navigationTitle(saved == nil ? "Name this place" : "Edit place").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

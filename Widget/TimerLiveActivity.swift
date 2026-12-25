@@ -392,19 +392,19 @@ struct DayCard: View {
         DayFace(n: n, over: p.context.isStale, acc: p.acc)
             .activityBackgroundTint(scheme == .dark ? Color.black : Color.white)
             .activitySystemActionForegroundColor(scheme == .dark ? Color.white : Color.black)
-            .widgetURL(n.url)
+            .widgetURL(n.url(p.context.isStale))
     }
 }
 
 enum DayIsland {
     static func make(_ p: TimerParts, _ n: DayNow) -> DynamicIsland {
-        let over = p.context.isStale, tone: Color = over ? Color.orange : p.acc
+        let over = p.context.isStale, tone = p.acc, w = n.asks(over), icon = w?.icon ?? n.icon
         return DynamicIsland {
             DynamicIslandExpandedRegion(.leading, priority: 1) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Label { Text(n.title) } icon: { Image(systemName: n.icon) }
+                    Label { Text(w?.title ?? n.title) } icon: { Image(systemName: icon) }
                         .font(.subheadline.weight(.semibold)).foregroundStyle(tone).lineLimit(1)
-                    Text(over ? n.over : n.line).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    Text(w?.line ?? (over ? n.on : n.line)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .padding(.leading, 4)
                 .dynamicIsland(verticalPlacement: .belowIfTooWide)
@@ -414,25 +414,23 @@ enum DayIsland {
             }
             DynamicIslandExpandedRegion(.bottom) {
                 VStack(spacing: 10) {
-                    if n.open == nil { DayLeftBar(n: n, over: over, acc: p.acc) }
-                    DayButtons(n: n, over: over, acc: p.acc)
+                    if n.open == nil && w == nil && !over { DayLeftBar(n: n, acc: p.acc) }
+                    if DayButtons.any(n, over) { DayButtons(n: n, over: over, acc: p.acc) }
                 }
                 .padding(.horizontal, 4)
                 .padding(.top, 4)
             }
         } compactLeading: {
-            Image(systemName: n.icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(tone)
+            Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(tone)
         } compactTrailing: {
-            if over { Text("Time's up").font(.system(size: 13, weight: .semibold)).foregroundStyle(tone) } else {
-                DayTime(n: n, over: false, size: 15)
-            }
+            DayTime(n: n, over: over, size: 15)
         } minimal: {
-            if over || n.open != nil { Image(systemName: n.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(tone) } else {
+            if over || w != nil || n.open != nil { Image(systemName: icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(tone) } else {
                 ProgressView(timerInterval: LiveTimer.range(n.start, n.end), countsDown: true) { EmptyView() } currentValueLabel: { EmptyView() }
                     .progressViewStyle(.circular).tint(tone)
             }
         }
         .keylineTint(tone)
-        .widgetURL(n.url)
+        .widgetURL(n.url(over))
     }
 }

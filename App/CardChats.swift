@@ -238,7 +238,7 @@ struct CardChatTop<Trailing: View>: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(minHeight: 62)
-        .background(Color.black.ignoresSafeArea(edges: .top))
+        .background(TopBar.ground)
     }
 }
 
@@ -254,7 +254,7 @@ struct CardTopWord: View {
             Text(text).font(.system(size: 15, weight: .semibold)).foregroundStyle(TopBar.ink)
                 .padding(.horizontal, 14)
                 .frame(height: 36)
-                .background(Capsule().fill(TopBar.button))
+                .background(Pill().fill(TopBar.button))
         }
         .buttonStyle(.plain)
     }
@@ -302,7 +302,7 @@ struct CardListNote: View {
                     Text(button).font(.system(size: 15, weight: .semibold)).foregroundStyle(Paper.page)
                         .padding(.horizontal, 16)
                         .frame(height: 38)
-                        .background(Capsule().fill(Color.primary))
+                        .background(Pill().fill(Color.primary))
                 }
                 .buttonStyle(.plain)
             }
@@ -338,7 +338,7 @@ struct CardBulkBar: View {
                         Image(systemName: it.icon).font(.system(size: 19))
                         Text(it.title).font(.system(size: 11.5, weight: .medium))
                     }
-                    .foregroundStyle(it.red ? Color.red : Color.primary)
+                    .foregroundStyle(it.red ? Skin.c(.red) : Color.primary)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .contentShape(Rectangle())
                 }
@@ -364,7 +364,7 @@ struct CardToast: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(Capsule().fill(Color.primary.opacity(0.88)))
+            .background(Pill().fill(Color.primary.opacity(0.88)))
             .padding(.horizontal, 24)
             .padding(.bottom, 10)
             .frame(maxWidth: .infinity)

@@ -899,7 +899,7 @@ struct GymStartView: View {
         .refreshable { await m.load() }
         .safeAreaInset(edge: .bottom) { bottom }
         .mask { UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous).padding(.bottom, -200) }
-        .background(Color.black.ignoresSafeArea())
+        .background(TopBar.ground)
         .tint(acc)
         .task { await m.load() }
         .task { if bodyStore.loadedAt == nil { await bodyStore.load() } }
@@ -1053,7 +1053,7 @@ struct GymStartView: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .modifier(TileFill(on: on, acc: acc))
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous))
         }
         .buttonStyle(ToolPress())
         .accessibilityLabel(tileLabel(g, due: due))
@@ -1118,13 +1118,13 @@ struct GymStartView: View {
                                 .foregroundStyle(acc)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Paper.card))
+                                .background(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous).fill(Paper.card))
                         }
                         .buttonStyle(ToolPress())
                     }
                 }
                 .padding(8)
-                .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(uiColor: .secondarySystemBackground)))
+                .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(Color(uiColor: .secondarySystemBackground)))
             }
         }
     }
@@ -1136,7 +1136,7 @@ struct GymStartView: View {
                 .monospacedDigit()
                 .foregroundStyle(Color(uiColor: .systemBackground))
                 .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary))
+                .background(RoundedRectangle(cornerRadius: Skin.r(9), style: .continuous).fill(Color.primary))
             VStack(alignment: .leading, spacing: 2) {
                 Text(e.title)
                     .font(.subheadline.weight(.semibold))
@@ -1161,8 +1161,8 @@ struct GymStartView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Paper.card))
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous).fill(Paper.card))
+        .contentShape(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous))
         .contextMenu {
             Button { choosing = ExChoice(gid: gid, old: e.id) } label: {
                 Label("Replace", systemImage: "arrow.triangle.2.circlepath")
@@ -1364,7 +1364,7 @@ struct GymStartView: View {
             .foregroundStyle(Color.white)
             .frame(maxWidth: .infinity, minHeight: 54)
             .padding(.horizontal, 14)
-            .background(Capsule().fill(ready ? acc : acc.opacity(0.35)))
+            .background(Pill().fill(ready ? acc : acc.opacity(0.35)))
         }
         .buttonStyle(ToolPress())
         .disabled(!ready)
@@ -1407,7 +1407,7 @@ private struct ExercisePick: View {
                     }
                 }
             }
-            .navigationTitle(old == nil ? "Add exercise" : "Replace")
+            .navigationTitle(old == nil ? "Add exercise" : "Replace").v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
@@ -1422,8 +1422,8 @@ private struct TileFill: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(on ? acc.opacity(0.12) : Paper.card))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(on ? acc.opacity(0.12) : Paper.card))
+            .overlay(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous)
                 .strokeBorder(on ? acc : Paper.line, lineWidth: on ? 1.5 : 1))
     }
 }

@@ -77,7 +77,7 @@ struct RtAlarms: View {
                 }
                 if alarms.missed > 0 && alarms.state.isEmpty {
                     Text(alarms.missed == 1 ? "The iPhone didn't take one alarm. It comes as a notice." : "The iPhone didn't take \(alarms.missed) alarms. They come as notices.")
-                        .font(.footnote).foregroundStyle(Color.orange)
+                        .font(.footnote).foregroundStyle(Skin.c(.orange))
                 }
                 if alarms.state == "off" {
                     Text("Alarms are off for Kosmos, so these come as notices. Turn them on in Settings, Kosmos, Alarms.")
@@ -141,7 +141,7 @@ struct RtAlarms: View {
         }
         .buttonStyle(.plain)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(RtFill.card))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(RtFill.card))
     }
 
     private func link(_ icon: String, _ title: String, _ sub: String) -> some View {
@@ -174,7 +174,7 @@ struct RtAlarms: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Changes its time and length")
-            Toggle(b.title + " rings", isOn: Binding(get: { b.ring }, set: { on in ring(b, on) })).labelsHidden().tint(.green)
+            Toggle(b.title + " rings", isOn: Binding(get: { b.ring }, set: { on in ring(b, on) })).labelsHidden().tint(Skin.on)
         }
         .padding(.vertical, 7)
     }
@@ -220,7 +220,7 @@ struct RtRinging: View {
                 }
                 RtCallRow().rtCard(22)
                 RtPlayRow().rtCard(22)
-                Text("Each alarm has Stop and one button for what it is: Start, Going, Eating now, I'm up or Going to bed. Stop only makes it quiet. It rings again until you start it, say Later, or its time is over. While something is on, other alarms wait for its planned end.")
+                Text("The button on an alarm starts it, as planned. The iPhone's own slide, or the power button, only makes it quiet: it rings again. Cancel is on the Lock Screen card. While something is on, other alarms wait for its planned end.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text("The iPhone has no ring length of its own, so Kosmos plays a tone that goes silent after that long. \"Until I stop it\" uses the phone's own alarm sound.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -315,7 +315,7 @@ struct RtAlarmEdit: View {
             if all && block.kind == "meal" {
                 RtPlate(parts: parts, todayOnly: store.changedByRule(day, block), rules: store.rules(day)) { new, all in withAnimation { parts = new }; fed = true; if all { always = true } }
             }
-            RtRows { Toggle("Rings", isOn: $ring).tint(.green).padding(.horizontal, 16).frame(minHeight: 50) }
+            RtRows { Toggle("Rings", isOn: $ring).tint(Skin.on).padding(.horizontal, 16).frame(minHeight: 50) }
             RtMoves(before: store.blocks(day), after: p.blocks(), except: block.id)
             if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(.secondary) }
         }
@@ -437,7 +437,7 @@ struct RtExtraEdit: View {
                     }
                 }
             }
-            RtRows { Toggle("Rings", isOn: $ring).tint(.green).padding(.horizontal, 16).frame(minHeight: 50) }
+            RtRows { Toggle("Rings", isOn: $ring).tint(Skin.on).padding(.horizontal, 16).frame(minHeight: 50) }
             if let t = tip {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(t.line).fixedSize(horizontal: false, vertical: true)
@@ -447,7 +447,7 @@ struct RtExtraEdit: View {
             }
             RtMoves(before: store.blocks(day), after: after, except: e.id)
             if !fresh {
-                Button { removing = true } label: { Text("Delete it").font(.subheadline).foregroundStyle(Color.red).padding(.vertical, 6).contentShape(Rectangle()) }
+                Button { removing = true } label: { Text("Delete it").font(.subheadline).foregroundStyle(Skin.c(.red)).padding(.vertical, 6).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
             }
         }
@@ -545,7 +545,7 @@ struct RtWhy: View {
             .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 12)
             .background(Paper.page)
         }
-        .navigationTitle("Later")
+        .navigationTitle("Later").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard !ready else { return }

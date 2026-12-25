@@ -483,7 +483,7 @@ enum PulseChatText {
         if let p = project, !p.isEmpty { head += " · " + p }
         var t = Text(head)
         if !it.due.isEmpty {
-            t = t + Text(" · ") + Text("due " + CardTime.day(String(it.due.prefix(10)))).foregroundColor(it.overdue ? .red : .secondary)
+            t = t + Text(" · ") + Text("due " + CardTime.day(String(it.due.prefix(10)))).foregroundColor(it.overdue ? Skin.c(.red) : .secondary)
         }
         var tail: [String] = []
         let s = stateWord(it.state)
@@ -580,8 +580,8 @@ struct PulseChatView: View {
         case tick(PulseItem), reopen(PulseItem), item(PulseItem), snooze([String]), bulkDone([String]), clearMoo(Int)
     }
 
-    private static let green = Color(red: 0.12, green: 0.66, blue: 0.33)
-    private static let sun = Color(red: 1, green: 0.62, blue: 0.04)
+    private static var green: Color { Skin.v2 ? Skin.ink : Color(red: 0.12, green: 0.66, blue: 0.33) }
+    private static var sun: Color { Skin.v2 ? Skin.mut : Color(red: 1, green: 0.62, blue: 0.04) }
 
     private var accent: Color { look.accent(for: "chats").color }
     private var items: [PulseItem] { (pulse.stats?.mine ?? []).sorted { PulseChatText.order($0) < PulseChatText.order($1) } }
@@ -617,7 +617,7 @@ struct PulseChatView: View {
             .onSheet()
             bottom
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(TopBar.ground)
         .overlay(alignment: .bottom) {
             if let t = m.toast { CardToast(text: t).padding(.bottom, 70) }
         }
@@ -693,7 +693,7 @@ struct PulseChatView: View {
                                                  : "Nothing left to do. Done and hidden ones are under the … menu.")
             }
             ForEach(PulseChatText.runs(openItems)) { r in
-                CardListLabel(text: r.bucket.title, tint: r.bucket == .overdue ? .red : .secondary)
+                CardListLabel(text: r.bucket.title, tint: r.bucket == .overdue ? Skin.c(.red) : .secondary)
                 ForEach(r.items, id: \.key) { row($0) }
             }
             if m.showDone {
@@ -762,7 +762,7 @@ struct PulseChatView: View {
                         .tint(Self.sun)
                 }
                 Button { ask = .snooze([it.key]) } label: { Label("Snooze", systemImage: "clock") }
-                    .tint(.indigo)
+                    .tint(Skin.c(.indigo))
             }
         }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -811,7 +811,7 @@ struct PulseChatView: View {
                 Text(a.q).font(.system(size: 15.5)).foregroundStyle(Color.white)
                     .padding(.horizontal, 13)
                     .padding(.vertical, 9)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(accent))
+                    .background(RoundedRectangle(cornerRadius: Skin.b(18), style: .continuous).fill(accent))
             }
             HStack {
                 Group {
@@ -829,7 +829,7 @@ struct PulseChatView: View {
                 .font(.system(size: 15.5))
                 .padding(.horizontal, 13)
                 .padding(.vertical, 9)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(accent.opacity(0.09)))
+                .background(RoundedRectangle(cornerRadius: Skin.b(18), style: .continuous).fill(accent.opacity(0.09)))
                 Spacer(minLength: 48)
             }
         }
@@ -864,7 +864,7 @@ struct PulseChatView: View {
                 .focused($typing)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(accent.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: Skin.b(20), style: .continuous).fill(accent.opacity(0.08)))
             Button { send() } label: {
                 Image(systemName: "arrow.up.circle.fill").font(.system(size: 32))
                     .foregroundStyle(canSend ? accent : Color.secondary.opacity(0.35))

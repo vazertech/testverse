@@ -679,7 +679,7 @@ struct InstaView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(Capsule().fill(Color.black.opacity(0.86)))
+                    .background(Pill().fill(Color.black.opacity(0.86)))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 20)
                     .padding(.bottom, insta.storyAt.isEmpty ? 90 : 146)
@@ -721,7 +721,7 @@ struct InstaView: View {
                 }
                 .padding(.vertical, 6)
                 .frame(width: w)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
+                .background(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous).fill(Color.white))
                 .shadow(color: .black.opacity(0.14), radius: 22, x: 0, y: 8)
                 .offset(x: x, y: y)
             }
@@ -740,7 +740,7 @@ struct InstaView: View {
                 Text(title).font(.system(size: 16, weight: .regular))
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(red ? Color.red : Color.black)
+            .foregroundStyle(red ? Skin.c(.red) : Color.black)
             .padding(.horizontal, 16)
             .frame(height: 44)
             .contentShape(Rectangle())

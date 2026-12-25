@@ -306,7 +306,7 @@ struct MailFiles: View {
                     }
                 }
                 .overlay { if m.opening == f.id { ProgressView() } }
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Skin.r(14), style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -322,7 +322,7 @@ struct MailFiles: View {
                     .font(.system(size: 19, weight: .medium))
                     .foregroundStyle(k.tint)
                     .frame(width: 40, height: 40)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(k.tint.opacity(0.12)))
+                    .background(RoundedRectangle(cornerRadius: Skin.r(10), style: .continuous).fill(k.tint.opacity(0.12)))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(f.name.isEmpty ? "Attachment" : f.name)
                         .font(.system(size: 15, weight: .medium))
@@ -334,7 +334,7 @@ struct MailFiles: View {
                 if m.opening == f.id { ProgressView() }
             }
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(white: 0.965)))
+            .background(RoundedRectangle(cornerRadius: Skin.r(14), style: .continuous).fill(Color(white: 0.965)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -349,21 +349,21 @@ struct MailFiles: View {
 
     static func kind(_ f: GmailFile) -> (icon: String, tint: Color) {
         let mt = f.mime, ext = (f.name as NSString).pathExtension.lowercased()
-        if mt == "application/pdf" || ext == "pdf" { return ("doc.richtext", .red) }
+        if mt == "application/pdf" || ext == "pdf" { return ("doc.richtext", Skin.c(.red)) }
         if mt.contains("spreadsheet") || mt.contains("excel") || ["xls", "xlsx", "csv", "numbers"].contains(ext) {
-            return ("tablecells", .green)
+            return ("tablecells", Skin.c(.green))
         }
         if mt.contains("presentation") || mt.contains("powerpoint") || ["ppt", "pptx", "key"].contains(ext) {
-            return ("rectangle.on.rectangle", .orange)
+            return ("rectangle.on.rectangle", Skin.c(.orange))
         }
         if mt.contains("zip") || mt.contains("compressed") || ["zip", "rar", "7z", "gz", "tar"].contains(ext) {
             return ("doc.zipper", .brown)
         }
-        if mt.hasPrefix("audio/") { return ("waveform", .pink) }
-        if mt.hasPrefix("video/") { return ("film", .purple) }
-        if mt == "text/calendar" || ext == "ics" { return ("calendar", .red) }
-        if mt.hasPrefix("image/") { return ("photo", .teal) }
-        if mt.contains("word") || ["doc", "docx", "pages", "rtf"].contains(ext) { return ("doc.text", .blue) }
+        if mt.hasPrefix("audio/") { return ("waveform", Skin.c(.pink)) }
+        if mt.hasPrefix("video/") { return ("film", Skin.c(.purple)) }
+        if mt == "text/calendar" || ext == "ics" { return ("calendar", Skin.c(.red)) }
+        if mt.hasPrefix("image/") { return ("photo", Skin.c(.teal)) }
+        if mt.contains("word") || ["doc", "docx", "pages", "rtf"].contains(ext) { return ("doc.text", Skin.c(.blue)) }
         if mt.hasPrefix("text/") { return ("doc.plaintext", .gray) }
         return ("doc", .gray)
     }

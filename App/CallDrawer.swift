@@ -225,7 +225,7 @@ struct Wardrobe: View {
                 Button(action: done) {
                     Text("Done").font(.body.weight(.semibold)).foregroundStyle(.white)
                         .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 12).frame(height: 44)
-                        .glass(Capsule(), fallback: Color.white.opacity(0.18)).contentShape(Capsule())
+                        .glass(Pill(), fallback: Color.white.opacity(0.18)).contentShape(Pill())
                 }
                 .buttonStyle(PressStyle())
                 Spacer(minLength: 0)
@@ -237,7 +237,7 @@ struct Wardrobe: View {
                         Button { desk.set("tab", previousShelf) } label: {
                             Label("Clothes", systemImage: "tshirt").font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 12).frame(height: 44)
-                                .glass(Capsule(), fallback: Color.white.opacity(0.18))
+                                .glass(Pill(), fallback: Color.white.opacity(0.18))
                         }.buttonStyle(PressStyle()).foregroundStyle(.white)
                     } else {
                         Button {
@@ -250,8 +250,8 @@ struct Wardrobe: View {
                                 Image(systemName: "figure.stand").font(.system(size: 18, weight: .semibold))
                             }
                             .frame(minWidth: 44, minHeight: 44)
-                            .glass(Capsule(), fallback: Color.white.opacity(0.18))
-                            .contentShape(Capsule())
+                            .glass(Pill(), fallback: Color.white.opacity(0.18))
+                            .contentShape(Pill())
                         }.buttonStyle(PressStyle()).foregroundStyle(.white).accessibilityLabel("Poses")
                     }
                 }
@@ -269,7 +269,7 @@ struct Wardrobe: View {
                 Button { desk.set("refreshFit", true) } label: {
                     Label(title, systemImage: active ? "checkmark.circle.fill" : waiting ? "clock" : covered ? "tshirt" : "arrow.clockwise")
                         .font(.caption.weight(.medium)).foregroundStyle(.white)
-                        .padding(.horizontal, 12).frame(minHeight: 30).background(.black.opacity(0.46), in: Capsule())
+                        .padding(.horizontal, 12).frame(minHeight: 30).background(.black.opacity(0.46), in: Pill())
                 }
                 .buttonStyle(.plain).disabled(active || waiting || covered)
             }
@@ -288,7 +288,7 @@ struct Wardrobe: View {
             } else if let s = room.slot { shelf(s) } else {
                 Group { if room.why.isEmpty { ProgressView().tint(.white) } else { Text(room.why).font(.subheadline).foregroundStyle(.white) } }
                     .frame(maxWidth: .infinity).frame(height: 88)
-                    .glass(RoundedRectangle(cornerRadius: 34, style: .continuous))
+                    .glass(RoundedRectangle(cornerRadius: Skin.r(34), style: .continuous))
                     .padding(.horizontal, 10).padding(.bottom, 4)
             }
         }
@@ -308,8 +308,8 @@ struct Wardrobe: View {
             }
             .foregroundStyle(on ? .black : .white)
             .frame(minWidth: 44, minHeight: 44)
-            .glass(Capsule(), tint: on ? Color.white.opacity(0.85) : nil, fallback: Color.white.opacity(on ? 0.85 : 0.18))
-            .contentShape(Capsule())
+            .glass(Pill(), tint: on ? Color.white.opacity(0.85) : nil, fallback: Color.white.opacity(on ? 0.85 : 0.18))
+            .contentShape(Pill())
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(slot.name)
@@ -374,8 +374,8 @@ struct Wardrobe: View {
         }
         .padding(.vertical, failed ? 10 : 16)
         .frame(maxWidth: .infinity).frame(height: Self.shelf)
-        .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
-        .glass(RoundedRectangle(cornerRadius: 34, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Skin.r(34), style: .continuous))
+        .glass(RoundedRectangle(cornerRadius: Skin.r(34), style: .continuous))
         .padding(.horizontal, 10).padding(.bottom, 4)
     }
 
@@ -396,14 +396,14 @@ struct Wardrobe: View {
                     .frame(width: 84, height: 30, alignment: .top)
             }
             .padding(.top, 6).frame(width: 92, height: 120, alignment: .top)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(on ? 0.92 : 0.12)))
+            .background(RoundedRectangle(cornerRadius: Skin.r(20), style: .continuous).fill(Color.white.opacity(on ? 0.92 : 0.12)))
             .overlay(alignment: .topTrailing) {
                 if s.key == "makeup" && on {
                     Image(systemName: "checkmark.circle.fill").font(.subheadline).foregroundStyle(.black)
                         .padding(8).accessibilityHidden(true)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Skin.r(20), style: .continuous))
         }
         .buttonStyle(PressStyle())
         .id(s.key + "." + key)

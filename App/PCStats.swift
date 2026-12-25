@@ -137,7 +137,7 @@ struct PCStatsView: View {
             .padding(.bottom, 28)
         }
         .background(PCLook.ground)
-        .navigationTitle("Screen time")
+        .navigationTitle("Screen time").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
     }
@@ -218,8 +218,8 @@ struct PCStatsView: View {
             }
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.06))
-                    Capsule().fill(PCLook.screen.opacity(0.85)).frame(width: max(4, g.size.width * CGFloat(width)))
+                    Pill().fill(Color.primary.opacity(0.06))
+                    Pill().fill(PCLook.screen.opacity(0.85)).frame(width: max(4, g.size.width * CGFloat(width)))
                 }
             }
             .frame(height: 5)
@@ -247,7 +247,7 @@ struct PCStatsView: View {
                 }
             }
             .frame(height: 12)
-            .clipShape(Capsule())
+            .clipShape(Pill())
             .padding(.top, 14)
             .accessibilityHidden(true)
             HStack(spacing: 0) {

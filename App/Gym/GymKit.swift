@@ -6,13 +6,15 @@ enum GymLook {
     static var acc: Color { accent.color }
     static var light: Color { accent.bright }
     static var tint: Color { accent.color.opacity(0.13) }
-    static let page = Color(uiColor: .systemGroupedBackground)
-    static let card = Paper.card
-    static let well = Color(uiColor: UIColor { t in
+    static var page: Color { Skin.v2 ? Skin.page : Color(uiColor: .systemGroupedBackground) }
+    static var card: Color { Paper.card }
+    static var well: Color { Skin.v2 ? Skin.soft2 : classicWell }
+    private static let classicWell = Color(uiColor: UIColor { t in
         t.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.08) : UIColor(red: 0.949, green: 0.949, blue: 0.969, alpha: 1)
     })
-    static let rule = Paper.line
-    static let resting = Color(.sRGB, red: 0.949, green: 0.639, blue: 0.227)
+    static var rule: Color { Skin.v2 ? Skin.hair : Paper.line }
+    static var resting: Color { Skin.v2 ? Skin.mut : classicResting }
+    private static let classicResting = Color(.sRGB, red: 0.949, green: 0.639, blue: 0.227)
     static let dark = Color(.sRGB, red: 0.110, green: 0.110, blue: 0.118)
     static let dark2 = Color(.sRGB, red: 0.173, green: 0.173, blue: 0.180)
     static let dark3 = Color(.sRGB, red: 0.227, green: 0.227, blue: 0.235)
@@ -23,7 +25,7 @@ extension View {
     func gymCard(_ pad: CGFloat = 16, radius: CGFloat = 18) -> some View {
         padding(pad)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(GymLook.card))
+            .background(RoundedRectangle(cornerRadius: Skin.r(radius), style: .continuous).fill(GymLook.card))
     }
 }
 
@@ -48,7 +50,7 @@ struct GymChip: View {
             .strikethrough(off)
             .foregroundStyle(on ? Color(uiColor: .systemBackground) : off || dim ? Color.secondary.opacity(off ? 0.6 : 1) : Color.primary)
             .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? Color.primary : GymLook.well))
+            .background(RoundedRectangle(cornerRadius: Skin.r(10), style: .continuous).fill(on ? Color.primary : GymLook.well))
     }
 }
 
@@ -59,7 +61,7 @@ struct GymPill: View {
         Text(text).font(.system(size: quiet ? 13 : 15, weight: .semibold)).lineLimit(1)
             .foregroundStyle(quiet ? Color.secondary : GymLook.acc)
             .padding(.horizontal, quiet ? 10 : 14).padding(.vertical, quiet ? 5 : 7)
-            .background(Capsule().fill(quiet ? GymLook.well : GymLook.tint))
+            .background(Pill().fill(quiet ? GymLook.well : GymLook.tint))
     }
 }
 
@@ -121,7 +123,7 @@ struct GymStartBar: View {
                 LinearGradient(colors: [a.deep, a.deep], startPoint: .leading, endPoint: .trailing)
                     .overlay(LinearGradient(colors: [.clear, Color.black.opacity(0.34)], startPoint: .leading, endPoint: .trailing))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous))
             .opacity(off ? 0.45 : 1)
         }
         .buttonStyle(ToolPress())
@@ -173,8 +175,8 @@ struct GymBar: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(GymLook.well)
-                Capsule().fill(fill ?? GymLook.acc)
+                Pill().fill(GymLook.well)
+                Pill().fill(fill ?? GymLook.acc)
                     .frame(width: max(value > 0 ? height : 0, g.size.width * CGFloat(min(1, max(0, value)))))
             }
         }

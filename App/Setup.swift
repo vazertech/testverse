@@ -8,6 +8,7 @@ struct SetupView: View {
     @ObservedObject private var health = HealthSync.shared
     @ObservedObject private var pulse = PulseStore.shared
     @ObservedObject private var look = Look.shared
+    @ObservedObject private var design = Design.shared
     @State private var picking = false
     @State private var editing: Places.Place?
     @State private var code = ""
@@ -20,6 +21,11 @@ struct SetupView: View {
             List {
                 pairSection
                 Section {
+                    DesignPicker()
+                } header: { Text("Design") } footer: {
+                    Text("Changes the whole app at once. You can go back any time; nothing else changes.")
+                }
+                if !design.v2 { Section {
                     AccentPicker()
                     ForEach(Look.tabNames, id: \.key) { t in
                         VStack(alignment: .leading, spacing: 0) {
@@ -30,6 +36,7 @@ struct SetupView: View {
                 } header: { Text("Look") } footer: {
                     Text("The first row is Chats and the app's colour: the + button, unread times and counts, the badges. Health, Activity and You each have their own; Money is lime and black.")
                 }
+                }
                 Section("Quick actions") {
                     NavigationLink("Shortcuts and connections") { ConnectionsView() }
                 }
@@ -37,12 +44,13 @@ struct SetupView: View {
                 SlackSetupSection()
                 GmailSetupSection()
                 ClaudeSetupSection()
+                MarketsSetupSection()
                 placeSection
                 healthSection
                 permSection
                 Section("Tests") {
                     NavigationLink("Mic test") {
-                        WebPage(path: "/mictest.html").navigationTitle("Mic test").navigationBarTitleDisplayMode(.inline)
+                        WebPage(path: "/mictest.html").navigationTitle("Mic test").v2Bar().navigationBarTitleDisplayMode(.inline)
                     }
                     NavigationLink("Alarm test") { AlarmTestView() }
                 }
@@ -60,7 +68,7 @@ struct SetupView: View {
                 }
             }
             .paperList()
-            .navigationTitle("Setup")
+            .navigationTitle("Setup").v2Bar()
             .refreshable { perms.check(); await link.refresh() }
             .sheet(isPresented: $picking) { PlacePicker() }
             .navigationDestination(item: $editing) { PlaceForm(place: $0) }
@@ -78,7 +86,7 @@ struct SetupView: View {
                 .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .onSubmit { link.saveAddress() }
             if link.paired {
-                Label("Paired", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+                Label("Paired", systemImage: "checkmark.seal.fill").foregroundStyle(Skin.c(.green))
                 Button("Unpair this phone", role: .destructive) { link.unpair() }
             } else {
                 TextField("Login code (ABCD-EFGH)", text: $code)
@@ -86,7 +94,7 @@ struct SetupView: View {
                 Button(link.busy ? "Pairing…" : "Pair") { Task { await link.pair(code: code); code = "" } }
                     .disabled(link.busy || code.filter { $0.isLetter || $0.isNumber }.count != 8 || link.origin == nil)
             }
-            if !link.problem.isEmpty { Text(link.problem).font(.footnote).foregroundStyle(.orange) }
+            if !link.problem.isEmpty { Text(link.problem).font(.footnote).foregroundStyle(Skin.c(.orange)) }
             if link.paired { Text(link.reachLine).font(.footnote).foregroundStyle(.secondary) }
             if link.paired { Text(PicStore.line).font(.footnote).foregroundStyle(.secondary) }
         } header: { Text("Pairing") } footer: {
@@ -153,7 +161,7 @@ struct SetupView: View {
             }
             if !health.note.isEmpty { Text(health.note).font(.footnote).foregroundStyle(.secondary) }
             Text(health.status).font(.footnote).foregroundStyle(.secondary)
-            if HealthSync.entitled == false { Text(health.why).font(.footnote).foregroundStyle(.orange) }
+            if HealthSync.entitled == false { Text(health.why).font(.footnote).foregroundStyle(Skin.c(.orange)) }
         } header: { Text("Health") } footer: {
             Text("Moo reads sleep, steps, walking distance, active energy, exercise, flights, resting heart rate, HRV, weight and workouts, and shows them on her Health tab. She never writes to Apple Health. To change what she reads: Settings › Health › Data Access & Devices › Kosmos.")
         }
@@ -177,7 +185,7 @@ struct SetupView: View {
             Label(name, systemImage: icon)
             Spacer()
             if g == .yes {
-                Text(g.rawValue).foregroundStyle(.green)
+                Text(g.rawValue).foregroundStyle(Skin.c(.green))
             } else {
                 Button(g == .no ? "Settings" : (g == .part ? "Always…" : "Allow")) {
                     g == .no ? perms.openSettings() : ask()

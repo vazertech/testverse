@@ -96,7 +96,7 @@ struct ConnectionsView: View {
                     }
                 }
             }
-        }.navigationTitle("Connections")
+        }.navigationTitle("Connections").v2Bar()
         .sheet(item:$bank) { row in BankReview(row:row) }
     }
     private func summary(_ text:String) {
@@ -123,7 +123,7 @@ private struct BankReview: View {
                         saved = MoneyStore.shared.addMessage(row.subject + " " + row.snippet, received:Date(timeIntervalSince1970:row.at)).line
                     }
                 } else { Text(saved) }
-            }.navigationTitle("Check payment")
+            }.navigationTitle("Check payment").v2Bar()
             .task {
                 if LocalReader.ready {
                     note = await LocalReader.read(row.subject + " " + row.snippet, task:"Describe the transaction, payee and direction in one sentence. Omit account numbers.")

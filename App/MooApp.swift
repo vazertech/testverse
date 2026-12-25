@@ -17,7 +17,7 @@ struct MooApp: App {
         UNUserNotificationCenter.current().setNotificationCategories([PlannedCalls.categories()])
         _ = CallRing.shared
         LiveTimer.gymDone = { GymBook.shared.tickNext() }
-        LiveTimer.dayAct = { tag, more in await RoutineStore.shared.liveButton(tag, more: more) }
+        LiveTimer.dayAct = { tag, act in await RoutineStore.shared.liveButton(tag, act) }
     }
     var body: some Scene { WindowGroup { first } }
 
@@ -148,6 +148,12 @@ final class TabState: ObservableObject {
     }
 
     @Published var story = false
+    @Published var webOpened = false
+    @Published var webSheet = false
+    @Published var webPage: String?
+    @Published var webAway = false
+    static let native: Set<String> = ["updates", "health", "you"]
+    var nativePage: Bool { Skin.v2 && Self.native.contains(tab) && bar && webPage != tab && !webOpened && !webSheet && !webAway && !inCall && !gymFull }
     @Published var gymFull = false
     @Published var tool: String?
     @Published var pulse = false
@@ -157,6 +163,7 @@ final class TabState: ObservableObject {
     var instaShown: Bool { insta && tab == "chats" && bar && !pc && !pulse && !money && !inCall }
     @Published var pcFocus: String?
     @Published var money = false
+    @Published var moneyOpened = false
     @Published var gym = false
     @Published var chats = ""
     @Published var updates = ""
@@ -177,6 +184,12 @@ final class TabState: ObservableObject {
             link.tab = "moo"
         }
         UISelectionFeedbackGenerator().selectionChanged()
+        if Skin.v2 {
+            V2Bar.shared.set(false)
+            V2Web.close()
+            if key == lit { NotificationCenter.default.post(name: .v2Top, object: nil) }
+            if webAway, let w = web, let home = URL(string: "/", relativeTo: w.url)?.absoluteURL { w.load(URLRequest(url: home)) }
+        }
         if gym {
             withAnimation(.snappy(duration: 0.25)) { gym = false }
             if key == "health" && lit == "health" { return }
@@ -289,7 +302,7 @@ final class TabState: ObservableObject {
             chats = (t["chats"] as? String) ?? ""
             updates = PulseStore.shared.badge ?? ((t["updates"] as? String) ?? "")
         }
-        if let c = d["call"] as? Bool { inCall = c; if c { pc = false } }
+        if let c = d["call"] as? Bool { inCall = c; if c { pc = false; StoryStage.drop() } }
         if let s = d["me"] as? String {
             if let i = s.range(of: "base64,"), let data = Data(base64Encoded: String(s[i.upperBound...])),
                let img = UIImage(data: data) {
@@ -308,6 +321,7 @@ struct Root: View {
     @ObservedObject private var bar = TabState.shared
     @ObservedObject private var pulse = PulseStore.shared
     @ObservedObject private var look = Look.shared
+    @ObservedObject private var design = Design.shared
     @ObservedObject private var gym = GymBook.shared
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
@@ -322,15 +336,27 @@ struct Root: View {
                 .overlay(alignment: .bottom) {
                     if showBar && gym.live != nil {
                         if link.tab != "gymlive" && link.tab != "gymstart" {
-                            GymMiniBar().padding(.bottom, 12).onAppear { bar.pill("gym", true) }.onDisappear { bar.pill("gym", false) }
+                            GymMiniBar().padding(.bottom, 12 + under).onAppear { bar.pill("gym", true) }.onDisappear { bar.pill("gym", false) }
                         }
                     } else if showBar {
-                        RtMiniBar(activity: bar.lit == "updates", gymPage: bar.gym && bar.lit == "health").padding(.bottom, 12)
+                        RtMiniBar(activity: bar.lit == "updates", gymPage: bar.gym && bar.lit == "health").padding(.bottom, 12 + under)
                     }
                 }
-            if showBar { MooTabBar(state: bar) }
+            if showBar && !design.v2 { MooTabBar(state: bar) }
         }
-        .background(Color.black.ignoresSafeArea())
+        .overlay(alignment: .bottom) {
+            if design.v2 {
+                ZStack {
+                    if showBar { V2TabBar(state: bar).transition(.move(edge: .bottom).combined(with: .opacity)) }
+                }
+                .animation(.snappy(duration: 0.25), value: showBar)
+                .ignoresSafeArea(.container, edges: .bottom)
+            }
+        }
+        .background { base.ignoresSafeArea() }
+        .onAppear { clock() }
+        .onChange(of: darkClock) { _, _ in clock() }
+        .onChange(of: link.tab) { _, _ in clock() }
         .tint(bar.lit == "money" ? Color.primary : look.accent(for: bar.lit).color)
         .onChange(of: bar.lit) { _, _ in look.push() }
         .sheet(isPresented: cover("pc")) { PCView().presentationDragIndicator(.visible) }
@@ -364,6 +390,7 @@ struct Root: View {
                 let waiting = RoutineStore.shared.toAnswer().filter { $0.start + 15 <= RTime.nowRel() }
                 if waiting.count >= 2 { Attention.check("alarms",RTime.today() + waiting[0].key, Date(),"") }
             } else { PulseStore.shared.stop() }
+            if p == .active { MarketsStory.wake(); StoryDay.shared.wake() }
             if p == .active { SlackStore.shared.start() } else if p == .background { SlackStore.shared.stop() }
             if p == .active { GmailStore.shared.foreground() }
             if p == .background { Background.schedule() }
@@ -427,7 +454,28 @@ struct Root: View {
     }
     private func open(_ url: URL) { MooRoute.open(url) }
 
-    private var room: CGFloat { bar.pilled && showBar ? 76 : 0 }
+    private var under: CGFloat { design.v2 && showBar ? V2.room - 6 : 0 }
+
+    private var opened: Bool {
+        if bar.pc || bar.gym && bar.tab == "health" { return true }
+        if bar.money { return bar.moneyOpened }
+        if bar.pulse && bar.tab == "chats" || bar.instaShown { return false }
+        return bar.webOpened || bar.webPage == bar.tab
+    }
+
+    private var base: Color {
+        guard design.v2 else { return .black }
+        return bar.inCall || bar.story ? .black : opened ? Skin.red : Skin.page
+    }
+
+    private var darkClock: Bool {
+        design.v2 && scheme == .light && !opened && !bar.inCall && !bar.story
+            && !["pulsechat", "gmailchat", "reels", "video", "gymstart", "gymlive"].contains(link.tab)
+    }
+
+    private func clock() { StatusBar.base(dark: darkClock) }
+
+    private var room: CGFloat { (bar.pilled && showBar ? 76 : 0) + (design.v2 && showBar ? V2.room : 0) }
 
     private var content: some View {
         ZStack {
@@ -435,26 +483,32 @@ struct Root: View {
                 WebPage(path: "/")
                     .ignoresSafeArea(.container, edges: edges)
             }
-            if bar.pulse && bar.tab == "chats" && !bar.pc && !bar.inCall { PulseView().safeAreaPadding(.bottom, room).transition(.opacity) }
+            if design.v2 { V2WebTop(bar: bar); V2Pages(bar: bar, room: room) }
+            if bar.pulse && bar.tab == "chats" && !bar.pc && !bar.inCall { PulseView().environment(\.topKind, .tab).id(design.v2).safeAreaPadding(.bottom, room).transition(.opacity) }
             if bar.instaShown { InstaView().transition(.opacity) }
-            if bar.pc && !bar.inCall { PCView(inTab: true).safeAreaPadding(.bottom, room).transition(.opacity) }
-            if bar.money && !bar.pc && !bar.inCall { NavigationStack { MoneyTool(inTab: true) }.safeAreaPadding(.bottom, room).transition(.opacity) }
-            if bar.gym && bar.tab == "health" && !bar.pc && !bar.money && !bar.inCall { GymHome().safeAreaPadding(.bottom, room).transition(.opacity) }
+            if bar.pc && !bar.inCall { PCView(inTab: true).id(design.v2).safeAreaPadding(.bottom, room).transition(.opacity) }
+            if bar.money && !bar.pc && !bar.inCall { NavigationStack { money }.id(design.v2).safeAreaPadding(.bottom, room).transition(.opacity) }
+            if bar.gym && bar.tab == "health" && !bar.pc && !bar.money && !bar.inCall { GymHome().id(design.v2).safeAreaPadding(.bottom, room).transition(.opacity) }
         }
+    }
+
+    @ViewBuilder private var money: some View {
+        if design.v2 { V2Money() } else { MoneyTool(inTab: true) }
     }
 
     private var blackTop: Bool { !bar.inCall && !(bar.instaShown && bar.instaCover) }
 
     private var window: some View {
-        let r: CGFloat = showBar ? 32 : 0
-        let t: CGFloat = blackTop ? 24 : 0
+        let v2 = design.v2
+        let r: CGFloat = showBar && !v2 ? 32 : 0
+        let t: CGFloat = blackTop && !v2 ? 24 : 0
         let shape = UnevenRoundedRectangle(topLeadingRadius: t, bottomLeadingRadius: r, bottomTrailingRadius: r,
                                            topTrailingRadius: t, style: .continuous)
         return content
-            .background(Color(uiColor: .systemBackground))
-            .mask { shape.padding(.top, blackTop ? 0 : -600).padding(.bottom, showBar ? 0 : -200) }
+            .background(v2 ? base : Color(uiColor: .systemBackground))
+            .mask { shape.padding(.top, blackTop && !v2 ? 0 : -600).padding(.bottom, showBar && !v2 ? 0 : -200) }
             .overlay {
-                if showBar && scheme == .dark {
+                if showBar && !v2 && scheme == .dark {
                     shape.stroke(Color.white.opacity(0.16), lineWidth: 1)
                         .mask(VStack(spacing: 0) { Spacer(minLength: 0); Rectangle().frame(height: r + 4) })
                         .allowsHitTesting(false)
@@ -465,7 +519,7 @@ struct Root: View {
     private var edges: Edge.Set {
         var e: Edge.Set = []
         if !blackTop { e.insert(.top) }
-        if !showBar { e.insert(.bottom) }
+        if !showBar || design.v2 { e.insert(.bottom) }
         return e
     }
 
@@ -485,6 +539,11 @@ struct Root: View {
 @MainActor
 enum StatusBar {
     static func hide(_ on: Bool) { UIApplication.shared.isStatusBarHidden = on }
+
+    private static var dark = false
+    static func base(dark on: Bool) { dark = on; back() }
+    static func light() { UIApplication.shared.statusBarStyle = .lightContent }
+    static func back() { UIApplication.shared.statusBarStyle = dark ? .darkContent : .lightContent }
 }
 
 @MainActor
@@ -497,6 +556,7 @@ enum MooRoute {
     }
 
     static func open(_ what: String) {
+        StoryStage.drop()
         let link = MooLink.shared, bar = TabState.shared
         let parts = what.split(separator: "/").map(String.init)
         guard let key = parts.first, free.contains(link.tab) else { return }
@@ -524,7 +584,9 @@ enum MooRoute {
         case "routine":
             if parts.count > 3, parts[3] == "start", RoutineStore.shared.startNow(parts[1], id: parts[2]) { return }
             if parts.count > 3, parts[3] == "more" { RoutineStore.shared.more(parts[1], id: parts[2]); return }
-            if parts.count > 3, parts[3] == "done", RoutineStore.shared.doneNow(parts[1], id: parts[2]) { return }
+            if parts.count > 3, parts[3] == "cancel", let b = RoutineStore.shared.blocks(parts[1]).first(where: { $0.id == parts[2] }),
+               !RoutineStore.shared.drop(parts[1], b) { return }
+
             if parts.count == 3, let b = RoutineStore.shared.blocks(parts[1]).first(where: { $0.id == parts[2] }), GymRoom.opens(parts[1], b) {
                 GymStart.openGymPage()
                 return
@@ -568,6 +630,7 @@ enum MooRoute {
             bar.pc = false
             bar.pulse = false
             withAnimation(.snappy(duration: 0.25)) { bar.money = true }
+            if parts.count > 1, parts[1] == "markets" { Markets.shared.wanted = true }
         case "pulse":
             guard link.paired else { return }
             if parts.count > 1 {
@@ -769,7 +832,7 @@ struct MooTabBar: View {
         if !n.isEmpty {
             Text(n).font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
                 .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
-                .background(Capsule().fill(look.accent.deep))
+                .background(Pill().fill(look.accent.deep))
                 .fixedSize()
                 .offset(x: 12, y: -6)
         }
@@ -803,12 +866,15 @@ struct VideoCall: View {
     @State private var drawer: Bool
     @State private var dressing = false
 
+    @State private var since: Date?
+    @State private var lasted: TimeInterval?
+
     init(drawer: Bool = false) { _drawer = State(initialValue: drawer) }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            WebPage(path: "/desk?call=1").ignoresSafeArea()
+            if lasted == nil { WebPage(path: "/desk?call=1").ignoresSafeArea() }
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     top("waveform", desk.hearing == "listening" ? "Listening" : desk.hearing == "ready" ? "Waiting for Momo" : "Momo",
@@ -827,11 +893,11 @@ struct VideoCall: View {
                       systemImage: muted ? "mic.slash.fill" : desk.drive ? "waveform" : "mic.fill")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 20).frame(height: 46)
-                    .glass(Capsule(), tint: holding || desk.drive ? Color.blue : nil,
+                    .glass(Pill(), tint: holding || desk.drive ? Color.blue : nil,
                            fallback: holding || desk.drive ? Color.blue.opacity(0.55) : Color.white.opacity(0.18))
                     .scaleEffect(holding ? 0.95 : 1)
                     .animation(.easeOut(duration: 0.12), value: holding)
-                    .contentShape(Capsule())
+                    .contentShape(Pill())
                     .gesture(DragGesture(minimumDistance: 0)
                         .onChanged { _ in if !holding && !muted { holding = true; desk.talk("pointerdown") } }
                         .onEnded { _ in if holding { holding = false; desk.talk("pointerup") } })
@@ -845,7 +911,7 @@ struct VideoCall: View {
                         if muted { mute(false) }
                         desk.setDrive(!desk.drive)
                     }
-                    round("phone.down.fill", "End", Color.red) { link.tab = "moo" }
+                    round("phone.down.fill", "End", Color.red) { hangUp() }
                 }
                 .padding(.bottom, 24)
             }
@@ -856,6 +922,7 @@ struct VideoCall: View {
             if dressing { Wardrobe { dress(false) }.zIndex(2).transition(.opacity) }
         }
         .environment(\.colorScheme, .dark)
+        .overlay { if Skin.v2 { ends } }
         .sheet(isPresented: $drawer) {
             CallDrawer {
                 drawer = false
@@ -875,6 +942,25 @@ struct VideoCall: View {
     }
 
     private var aside: Bool { desk.prefsOpen || dressing }
+
+    @ViewBuilder private var ends: some View {
+        if let lasted {
+            V2CallEnd(seconds: lasted, again: { since = nil; self.lasted = nil; desk.feel(true) }, close: { link.tab = "moo" })
+        } else {
+            V2CallStart(end: { link.tab = "moo" }, retry: { desk.callAgain() },
+                        voice: { link.switchCall(drive: false) }, picked: { since = Date() })
+        }
+    }
+
+    private func hangUp() {
+        guard Skin.v2, let since else { link.tab = "moo"; return }
+        if holding { holding = false; desk.talk("pointercancel") }
+        if muted { mute(false) }
+        desk.drive = false
+        desk.face = CallFace()
+        desk.feel(false)
+        withAnimation(.easeOut(duration: 0.25)) { lasted = Date().timeIntervalSince(since) }
+    }
 
     private func dress(_ on: Bool) {
         if on {
@@ -1158,6 +1244,7 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
 
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
         (w as? MooWebView)?.retell(); showChat(); showRoute(); runPending()
+        if TabState.shared.web === w { TabState.shared.webAway = !["", "/"].contains(w.url?.path ?? "/") }
         TabState.shared.tellDeadlines()
         RoutineStore.shared.tellPage()
         TabState.shared.tellGoal()
@@ -1206,6 +1293,7 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         if let p = d["thumbs"] as? [String: String] { DeskPage.shared.take(pictures: p) }
         if d["tabs"] != nil || d["call"] != nil || d["me"] != nil { TabState.shared.take(d) }
         if let p = d["pulse"] as? [String: Any] { PulseStore.shared.handle(p) }
+        if let t = d["tales"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" { StoryBridge.handle(t) }
         if let s = d["slack"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" {
             SlackStore.shared.handle(s)
         }
@@ -1214,6 +1302,13 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         }
         if let l = d["log"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" {
             HealthLog.handle(l)
+        }
+        if let k = d["kv"] as? [String: Any] {
+            if let on = k["opened"] as? Bool, TabState.shared.webOpened != on { TabState.shared.webOpened = on }
+            if let small = k["small"] as? Bool, !TabState.shared.nativePage { V2Bar.shared.set(small) }
+            if let up = k["sheet"] as? Bool, TabState.shared.webSheet != up { TabState.shared.webSheet = up }
+            if let l = k["hers"] as? [[String: Any]] { V2Highlights.shared.take(l) }
+            if let l = k["notes"] as? [[String: Any]] { V2Notes.shared.take(l) }
         }
         if let s = d["story"] as? Bool {
             if !s { TabState.shared.article = nil }
@@ -1416,6 +1511,15 @@ enum Bridge {
         const sjs = document.createElement("script");
         sjs.src = "/ios/slack.js";
         document.head.appendChild(sjs);
+        const kcss = document.createElement("link");
+        kcss.rel = "stylesheet"; kcss.href = "/ios/kv2.css";
+        document.head.appendChild(kcss);
+        const kjs = document.createElement("script");
+        kjs.src = "/ios/kv2.js";
+        document.head.appendChild(kjs);
+        const tjs = document.createElement("script");
+        tjs.src = "/ios/stories.js";
+        document.head.appendChild(tjs);
         const body = document.body;
         let on = body.classList.contains("in-call");
         new MutationObserver(() => {

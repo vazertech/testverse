@@ -149,7 +149,7 @@ struct RtFoodPicker: View {
                         Image(systemName: "xmark").font(.caption.weight(.semibold))
                     }
                     .font(.subheadline.weight(.medium)).foregroundStyle(Paper.page)
-                    .padding(.horizontal, 14).frame(height: 38).background(Capsule().fill(Color.primary))
+                    .padding(.horizontal, 14).frame(height: 38).background(Pill().fill(Color.primary))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove " + t)
@@ -168,7 +168,7 @@ struct RtFoodPicker: View {
             }
         }
         .padding(.horizontal, 16).frame(height: 48)
-        .background(Capsule().fill(RtFill.card))
+        .background(Pill().fill(RtFill.card))
     }
 
     private var kinds: some View {
@@ -259,7 +259,7 @@ struct SleepStars: View {
             ForEach(Routine.sleepStars, id: \.0) { s in row(s.stars, s.name) }
         }
         .padding(4)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(RtFill.card))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(RtFill.card))
     }
 
     private func row(_ stars: Int, _ name: String) -> some View {
@@ -269,7 +269,7 @@ struct SleepStars: View {
                 HStack(spacing: 2) {
                     ForEach(1...5, id: \.self) { i in
                         Image(systemName: i <= stars ? "star.fill" : "star").font(.system(size: 12))
-                            .foregroundStyle(i <= stars ? Color.orange : Color.secondary.opacity(0.35))
+                            .foregroundStyle(i <= stars ? Skin.c(.orange) : Color.secondary.opacity(0.35))
                     }
                 }
                 Text(name).font(on ? Font.subheadline.weight(.semibold) : Font.subheadline)
@@ -278,7 +278,7 @@ struct SleepStars: View {
                 if on { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Color.primary) }
             }
             .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 44)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(on ? RtFill.chip : Color.clear))
+            .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(on ? RtFill.chip : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -45,7 +45,7 @@ struct GymHome: View {
                     await book.sync()
                 }
             }
-            .background(Color.black)
+            .background(TopBar.ground)
             .overlay(alignment: .bottom) {
                 if starting {
                     GymStartBar { link.tab = "gymstart" }
@@ -118,7 +118,7 @@ struct GymHome: View {
         .frame(height: 44)
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .background(Color.black)
+        .background(TopBar.ground)
     }
 
     private var week: some View {
@@ -269,7 +269,7 @@ struct GymHome: View {
         .padding(.leading, 16)
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(GymLook.card))
+        .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(GymLook.card))
     }
 
     private func tile(_ g: GymGroup) -> some View {
@@ -278,7 +278,7 @@ struct GymHome: View {
                 .padding(6)
                 .frame(width: 86, height: 104)
                 .background(GymLook.well)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Skin.r(14), style: .continuous))
             Text(g.name).font(.system(size: 15, weight: .semibold)).lineLimit(1).padding(.top, 7)
             Text("\(book.routine(g.id).count) exercises").font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
         }
@@ -359,7 +359,7 @@ struct GymHome: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(GymLook.card))
+            .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(GymLook.card))
             if book.waiting > 0 {
                 Text(link.on ? (book.syncing ? "Sending to Moo…" : "Goes to Moo in a moment.")
                      : "Saved on this phone: it goes to Moo by itself when she's on.")
@@ -419,7 +419,7 @@ struct GymPartView: View {
             .padding(.bottom, 28)
         }
         .background(GymLook.page)
-        .navigationTitle(g?.name ?? "")
+        .navigationTitle(g?.name ?? "").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .blackBar()
@@ -438,7 +438,7 @@ struct GymPartView: View {
                 .padding(6)
                 .frame(width: 96, height: 120)
                 .background(GymLook.well)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Skin.r(14), style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 Text(g.name).font(.system(size: 22, weight: .semibold))
                 Text(book.lastTrained(g.id).map { "Last trained " + GymBook.ago($0) } ?? "Not trained yet")
@@ -490,7 +490,7 @@ struct GymPartView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(GymLook.card))
+        .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(GymLook.card))
     }
 
     private func move(_ i: Int, _ by: Int) {
@@ -533,7 +533,7 @@ struct GymPartView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(GymLook.card))
+        .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(GymLook.card))
     }
 
     private func row(_ l: GymLift, line: String, mine: Bool, open: @escaping () -> Void) -> some View {
@@ -608,7 +608,7 @@ struct GymHistoryView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(GymLook.card))
+                    .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(GymLook.card))
                 }
             }
             .padding(.horizontal, 12)
@@ -616,7 +616,7 @@ struct GymHistoryView: View {
             .padding(.bottom, 28)
         }
         .background(GymLook.page)
-        .navigationTitle("All workouts")
+        .navigationTitle("All workouts").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .blackBar()
@@ -652,7 +652,7 @@ struct GymTargetsSheet: View {
                                         .frame(height: 110)
                                         .frame(maxWidth: .infinity)
                                         .background(GymLook.well)
-                                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                        .clipShape(RoundedRectangle(cornerRadius: Skin.r(14), style: .continuous))
                                     HStack(spacing: 5) {
                                         Image(systemName: on ? "checkmark.circle.fill" : "circle")
                                             .foregroundStyle(on ? GymLook.acc : Color.secondary)
@@ -660,7 +660,7 @@ struct GymTargetsSheet: View {
                                     }
                                 }
                                 .padding(10)
-                                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(GymLook.card))
+                                .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(GymLook.card))
                             }
                             .buttonStyle(.plain)
                             .accessibilityValue(on ? "In" : "Out")
@@ -670,7 +670,7 @@ struct GymTargetsSheet: View {
                 .padding(16)
             }
             .background(GymLook.page)
-            .navigationTitle("Target Muscles")
+            .navigationTitle("Target Muscles").v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
@@ -731,7 +731,7 @@ struct GymParamsSheet: View {
                 }
             }
             .tint(GymLook.acc)
-            .navigationTitle("Goal and session")
+            .navigationTitle("Goal and session").v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
@@ -773,7 +773,7 @@ struct GymLiftSheet: View {
                     ExercisePicture(lib: lift.id)
                         .frame(height: 230).frame(maxWidth: .infinity)
                         .padding(12)
-                        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white))
+                        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(Color.white))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(lift.title).font(.title2.weight(.semibold))
                         Text(GymText.tags(lift)).font(.subheadline).foregroundStyle(.secondary)

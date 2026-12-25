@@ -21,14 +21,15 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "1.13"
-        CFBundleVersion: "113"
+        CFBundleShortVersionString: "1.15"
+        CFBundleVersion: "115"
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleURLTypes:
           - CFBundleURLName: app.moo.phone.open
             CFBundleURLSchemes: [mooapp]
         LSApplicationQueriesSchemes: [comgooglemaps]
+        CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen: {}
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UIViewControllerBasedStatusBarAppearance: false
@@ -67,8 +68,8 @@ targets:
       path: Widget/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "1.13"
-        CFBundleVersion: "113"
+        CFBundleShortVersionString: "1.15"
+        CFBundleVersion: "115"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
@@ -89,8 +90,8 @@ targets:
       path: Share/Info.plist
       properties:
         CFBundleDisplayName: Kosmos
-        CFBundleShortVersionString: "1.13"
-        CFBundleVersion: "113"
+        CFBundleShortVersionString: "1.15"
+        CFBundleVersion: "115"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareController

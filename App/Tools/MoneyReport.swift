@@ -97,7 +97,7 @@ struct MoneyReport: View {
         .background(Paper.page)
         .blackBar()
         .onSideSwipe { go($0) }
-        .navigationTitle("Report")
+        .navigationTitle("Report").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -308,7 +308,7 @@ struct MoneyReport: View {
             ReportAmount(value: abs(net), size: 24, weight: .semibold)
         } visual: {
             HStack(spacing: 10) {
-                ReportRing(value: st.earned > 0 ? abs(share) : 0, color: net >= 0 ? Color.primary : Color.red,
+                ReportRing(value: st.earned > 0 ? abs(share) : 0, color: net >= 0 ? Color.primary : Skin.c(.red),
                            text: st.earned > 0 ? "\(abs(pct))%" : "–")
                     .frame(width: 40, height: 40)
                 Text(net >= 0 ? "saved" : "past what came in").font(.caption).foregroundStyle(.secondary)
@@ -459,12 +459,12 @@ struct MoneyReport: View {
                 ReportAmount(value: st.over ? st.spent - st.budget : st.budget - st.spent, size: 24, weight: .semibold)
                     .padding(.top, 6)
                 Text(st.over ? "over the \(MoneyFmt.rupees(st.budget)) for the month" : "left of \(MoneyFmt.rupees(st.budget)) for the month")
-                    .font(.footnote).foregroundStyle(st.over ? Color.red : Color.secondary)
+                    .font(.footnote).foregroundStyle(st.over ? Skin.c(.red) : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 2)
                 if isNow {
                     Text(pace > st.budget ? "At this pace about \(MoneyFmt.short(pace)) by the end" : "On pace for about \(MoneyFmt.short(pace))")
-                        .font(.footnote).foregroundStyle(pace > st.budget ? Color.red : Color.secondary)
+                        .font(.footnote).foregroundStyle(pace > st.budget ? Skin.c(.red) : Color.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 8)
                     if left > 0 && !st.over {
@@ -476,13 +476,13 @@ struct MoneyReport: View {
                 }
             }
             Spacer(minLength: 8)
-            ReportRing(value: min(used, 1), color: st.over ? Color.red : Color.primary,
+            ReportRing(value: min(used, 1), color: st.over ? Skin.c(.red) : Color.primary,
                        text: "\(Int((used * 100).rounded()))%", line: 7, textSize: 15)
                 .frame(width: 76, height: 76)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
     }
 
     @ViewBuilder private func flowCard(_ st: MoneyStats) -> some View {
@@ -622,8 +622,8 @@ struct MoneyReport: View {
                     Spacer(minLength: 8)
                     ReportAmount(value: used)
                 }
-                SlimBar(value: plan > 0 ? min(used / plan, 1) : used / max(spent, 1), color: over ? Color.red : Color.primary, height: 6)
-                Text(sub).font(.footnote).foregroundStyle(over ? Color.red : Color.secondary).lineLimit(1)
+                SlimBar(value: plan > 0 ? min(used / plan, 1) : used / max(spent, 1), color: over ? Skin.c(.red) : Color.primary, height: 6)
+                Text(sub).font(.footnote).foregroundStyle(over ? Skin.c(.red) : Color.secondary).lineLimit(1)
             }
         }
         .padding(.vertical, 8)
@@ -656,9 +656,9 @@ struct MoneyReport: View {
                     Spacer(minLength: 8)
                     ReportAmount(value: s.amount)
                 }
-                SlimBar(value: lim > 0 ? min(s.amount / lim, 1) : share, color: over ? Color.red : Color.primary, height: 6)
+                SlimBar(value: lim > 0 ? min(s.amount / lim, 1) : share, color: over ? Skin.c(.red) : Color.primary, height: 6)
                 Text(kindLine(n: n, share: share, amount: s.amount, limit: lim))
-                    .font(.footnote).foregroundStyle(over ? Color.red : Color.secondary).lineLimit(1)
+                    .font(.footnote).foregroundStyle(over ? Skin.c(.red) : Color.secondary).lineLimit(1)
             }
         }
         .padding(.vertical, 8)
@@ -909,7 +909,7 @@ struct MoneyReport: View {
         let rest = g.list.count - shown.count
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Capsule().fill(Color.primary.opacity(ReportSplit.shade(i))).frame(width: 14, height: 8)
+                Pill().fill(Color.primary.opacity(ReportSplit.shade(i))).frame(width: 14, height: 8)
                 Text(g.source.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                 Text("\(pct)%").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                 Spacer(minLength: 8)
@@ -1010,7 +1010,7 @@ struct MoneyReport: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
     }
 
     private func row(_ icon: String, _ title: String, sub: String = "", value: Double, sign: String = "",
@@ -1117,8 +1117,8 @@ private struct ReportCard<Value: View, Visual: View>: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 172, maxHeight: 172, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
-        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
+        .contentShape(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
@@ -1153,7 +1153,7 @@ private struct ReportBlock<Trailing: View, Content: View>: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
     }
 }
 
@@ -1206,11 +1206,11 @@ private struct ReportSplit: View {
             HStack(spacing: gap) {
                 if total > 0 {
                     ForEach(parts.indices, id: \.self) { i in
-                        Capsule().fill(Color.primary.opacity(ReportSplit.shade(i)))
+                        Pill().fill(Color.primary.opacity(ReportSplit.shade(i)))
                             .frame(width: max(3, room * CGFloat(parts[i] / total)))
                     }
                 } else {
-                    Capsule().fill(Color.primary.opacity(0.08))
+                    Pill().fill(Color.primary.opacity(0.08))
                 }
             }
         }
@@ -1351,7 +1351,7 @@ private struct ReportDays: View {
             Haptic.tap()
         } label: {
             ZStack(alignment: .bottom) {
-                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(back)
+                RoundedRectangle(cornerRadius: Skin.r(8), style: .continuous).fill(back)
                 Text("\(d + 1)").font(.system(size: 11, weight: isToday ? .semibold : .regular)).monospacedDigit()
                     .foregroundStyle(ink)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

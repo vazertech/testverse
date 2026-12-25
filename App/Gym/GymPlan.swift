@@ -223,7 +223,7 @@ struct GymPlanView: View {
                     Text(book.onPlan ? "Pick body parts myself instead" : "Follow this plan")
                         .font(.system(size: 16, weight: .semibold)).foregroundStyle(GymLook.acc)
                         .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Capsule().fill(GymLook.tint))
+                        .background(Pill().fill(GymLook.tint))
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 8)
@@ -233,7 +233,7 @@ struct GymPlanView: View {
             .padding(.bottom, 28)
         }
         .background(GymLook.page)
-        .navigationTitle("Your gym plan")
+        .navigationTitle("Your gym plan").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .blackBar()
@@ -263,7 +263,7 @@ struct GymPlanView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12).padding(.vertical, 10)
-                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(i == 0 ? GymLook.tint : GymLook.well))
+                        .background(RoundedRectangle(cornerRadius: Skin.r(14), style: .continuous).fill(i == 0 ? GymLook.tint : GymLook.well))
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(n.when + ", " + n.day.name)
                     }

@@ -40,7 +40,7 @@ struct RtWeekRules: View {
             Section { NavigationLink("Usual meals") { RtMeals() } }
         }
         .paperList()
-        .navigationTitle("Weekday rules")
+        .navigationTitle("Weekday rules").v2Bar()
         .toolbar {
             if close { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
@@ -121,7 +121,7 @@ private struct RtWeekEditor: View {
             }
         }
         .paperList()
-        .navigationTitle(existing ? "Edit rule" : "New rule")
+        .navigationTitle(existing ? "Edit rule" : "New rule").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

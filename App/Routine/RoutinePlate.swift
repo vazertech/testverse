@@ -200,7 +200,7 @@ extension RoutineStore {
     func parts(_ day: String, _ b: RBlock) -> [RtPart] { Self.foodKeys(b).flatMap { RtPlan.parts(food(day, $0), meal: $0) } }
 
     func menu(_ day: String, _ b: RBlock) -> [RtPart] {
-        guard let a = answers(day)[b.key], a.choice == "planned" || a.choice == "other" else { return RtPlan.marked(parts(day, b), false) }
+        guard let a = answers(day)[b.key], a.choice == "planned" || a.choice == "other" else { return RtPlan.marked(parts(day, b), true) }
         let had = ate(day, b), there = Set(had.map { $0.food?.key ?? $0.typed })
         let usual: [RtPart] = Self.foodKeys(b).flatMap { RtPlan.parts(defaultFood(day, $0), meal: $0) }
         return had + RtPlan.marked(usual.filter { !there.contains($0.food?.key ?? $0.typed) }, false)
@@ -337,7 +337,7 @@ struct RtDiet: View {
         if !where_.isEmpty || !s.open.isEmpty {
             VStack(alignment: .leading, spacing: 3) {
                 if !where_.isEmpty { Text(where_).foregroundStyle(.secondary) }
-                if !s.open.isEmpty { Text("Not answered yet: " + s.open.joined(separator: ", ")).foregroundStyle(Color.orange) }
+                if !s.open.isEmpty { Text("Not answered yet: " + s.open.joined(separator: ", ")).foregroundStyle(Skin.c(.orange)) }
             }
             .font(.footnote.monospacedDigit()).fixedSize(horizontal: false, vertical: true)
         }
@@ -548,7 +548,7 @@ struct RtSwap: View {
             }
         }
         .padding(.horizontal, 16).frame(height: 48)
-        .background(Capsule().fill(RtFill.card))
+        .background(Pill().fill(RtFill.card))
     }
 
     private func option(_ p: RtPart) -> some View {
@@ -600,6 +600,6 @@ struct RtMeals: View {
             .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24)
         }
         .background(Paper.page)
-        .navigationTitle("Meals")
+        .navigationTitle("Meals").v2Bar()
     }
 }

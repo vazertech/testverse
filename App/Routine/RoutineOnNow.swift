@@ -9,15 +9,15 @@ struct RtOnFace: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { c in
-            let open = !on.open.isEmpty, over = on.over(c.date)
-            let left = open ? c.date.timeIntervalSince(on.start) : on.end.timeIntervalSince(c.date)
-            let tone: Color = over ? Color.orange : look.accent.color
+            let open = !on.open.isEmpty || on.long(c.date)
+            let left = open ? c.date.timeIntervalSince(on.start) : on.to.timeIntervalSince(c.date)
+            let tone = look.accent.color
             if compact {
-                RtNowTop(word: Self.word(on, over), tone: tone, title: on.title, time: (over ? "+" : "") + LiveTimer.clock(abs(left), up: over || open), late: over,
+                RtNowTop(word: Self.word(on), tone: tone, title: on.title, time: LiveTimer.clock(max(0, left), up: open),
                          part: open ? nil : Self.part(on, c.date), sub: !lined ? on.note : on.note.isEmpty ? on.line : on.note + "\n" + on.line)
             } else {
             VStack(alignment: .leading, spacing: 12) {
-                Text(Self.word(on, over)).font(.subheadline.weight(.semibold)).foregroundStyle(tone)
+                Text(Self.word(on)).font(.subheadline.weight(.semibold)).foregroundStyle(tone)
                 if titled {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(on.title).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
@@ -25,10 +25,9 @@ struct RtOnFace: View {
                     }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(LiveTimer.clock(abs(left), up: over || open)).font(.system(size: 50, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(over ? Color.orange : Color.primary)
+                    Text(LiveTimer.clock(max(0, left), up: open)).font(.system(size: 50, weight: .semibold).monospacedDigit())
                         .lineLimit(1).minimumScaleFactor(0.7)
-                    Text(over ? "over" : open ? "so far" : "left").font(.title3).foregroundStyle(.secondary)
+                    Text(open ? "so far" : "left").font(.title3).foregroundStyle(.secondary)
                 }
                 if !open { RtBar(part: Self.part(on, c.date), tone: tone) }
                 Text(on.line).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
@@ -39,13 +38,10 @@ struct RtOnFace: View {
         }
     }
 
-    static func word(_ on: RoutineOn, _ over: Bool) -> String {
-        if over { return "Time's up" }
-        return ["out": "Out", "call": "On the call", "game": "Playing"][on.open] ?? "On now"
-    }
+    static func word(_ on: RoutineOn) -> String { ["out": "Out", "call": "On the call", "game": "Playing"][on.open] ?? "On now" }
 
     static func part(_ on: RoutineOn, _ now: Date) -> Double {
-        min(1, max(0, now.timeIntervalSince(on.start) / max(60, on.end.timeIntervalSince(on.start))))
+        min(1, max(0, now.timeIntervalSince(on.start) / max(60, on.to.timeIntervalSince(on.start))))
     }
 }
 
@@ -56,8 +52,8 @@ struct RtBar: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(RtFill.chip)
-                if !empty { Capsule().fill(tone).frame(width: max(6, g.size.width * part)) }
+                Pill().fill(RtFill.chip)
+                if !empty { Pill().fill(tone).frame(width: max(6, g.size.width * part)) }
             }
         }
         .frame(height: 6)

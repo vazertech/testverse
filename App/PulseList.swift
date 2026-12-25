@@ -25,7 +25,7 @@ struct PulseProjectAvatar: View {
     var size: CGFloat = 46
 
     static func tint(_ key: String, ticket: Bool) -> Color {
-        ticket ? Color(red: 0.56, green: 0.36, blue: 0.97) : PulseLook.color(key.components(separatedBy: "-").first ?? key)
+        ticket ? Skin.c(Color(red: 0.56, green: 0.36, blue: 0.97)) : PulseLook.color(key.components(separatedBy: "-").first ?? key)
     }
 
     var body: some View {
@@ -120,7 +120,7 @@ struct PulseChatRow: View {
             .foregroundStyle(lit ? Color.white : Color.secondary)
             .padding(.horizontal, 7)
             .frame(minWidth: 24, minHeight: 20)
-            .background(Capsule().fill(lit ? look.accent.color : FilterLook.off))
+            .background(Pill().fill(lit ? look.accent.color : FilterLook.off))
         }
     }
 
@@ -433,14 +433,14 @@ struct PulseBadge: View {
                     .monospacedDigit()
                     .padding(.horizontal, 6)
                     .frame(minWidth: 20, minHeight: 18)
-                    .background(Capsule().fill(on ? Color(.systemBackground).opacity(0.22) : Color.primary.opacity(0.07)))
+                    .background(Pill().fill(on ? Color(.systemBackground).opacity(0.22) : Color.primary.opacity(0.07)))
             }
             .foregroundStyle(on ? Color(.systemBackground) : Color.primary)
             .padding(.leading, 14)
             .padding(.trailing, 8)
             .frame(height: FilterLook.height)
-            .background(Capsule().fill(on ? Color.primary : FilterLook.off))
-            .contentShape(Capsule())
+            .background(Pill().fill(on ? Color.primary : FilterLook.off))
+            .contentShape(Pill())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title), \(count)\(dot ? ", unread" : "")")

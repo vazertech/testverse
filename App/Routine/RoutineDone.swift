@@ -6,7 +6,7 @@ struct RtRows<Content: View>: View {
         VStack(spacing: 0) { content() }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(RtFill.card))
+            .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(RtFill.card))
     }
 }
 
@@ -55,15 +55,15 @@ struct RtPick<Value: Hashable>: View {
                         .foregroundStyle(value == o.0 ? Paper.page : Color.primary)
                         .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity, minHeight: 40)
-                        .background(Capsule().fill(value == o.0 ? Color.primary : Color.clear))
-                        .contentShape(Capsule())
+                        .background(Pill().fill(value == o.0 ? Color.primary : Color.clear))
+                        .contentShape(Pill())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(value == o.0 ? .isSelected : [])
             }
         }
         .padding(4)
-        .background(Capsule().fill(RtFill.chip))
+        .background(Pill().fill(RtFill.chip))
     }
 }
 
@@ -266,7 +266,7 @@ struct RtStarLine: View {
         HStack(spacing: 3) {
             ForEach(1...5, id: \.self) { i in
                 Image(systemName: i <= stars ? "star.fill" : "star").font(.footnote)
-                    .foregroundStyle(i <= stars ? Color.orange : Color.secondary.opacity(0.35))
+                    .foregroundStyle(i <= stars ? Skin.c(.orange) : Color.secondary.opacity(0.35))
             }
         }
         .accessibilityElement(children: .ignore)

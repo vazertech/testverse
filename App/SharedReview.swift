@@ -52,7 +52,7 @@ struct SharedReview: View {
                     }.disabled(busy)
                     Button("Review later") { dismiss() }.disabled(busy)
                 }
-            }.navigationTitle("Shared with Kosmos").interactiveDismissDisabled(busy)
+            }.navigationTitle("Shared with Kosmos").v2Bar().interactiveDismissDisabled(busy)
             .task { if item.type == "text/plain" { text = String(decoding:item.data,as:UTF8.self) } }
             .onChange(of:mode) { _,new in
                 if item.type != "text/plain" { text = "" }

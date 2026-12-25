@@ -150,7 +150,7 @@ struct AlarmTestView: View {
             }
         }
         .paperList()
-        .navigationTitle("Alarm test")
+        .navigationTitle("Alarm test").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -176,7 +176,7 @@ struct AlarmAnswerSheet: View {
                 }
             }
             .paperList()
-            .navigationTitle("Breakfast: did you eat?")
+            .navigationTitle("Breakfast: did you eat?").v2Bar()
             .navigationBarTitleDisplayMode(.inline)
         }
     }

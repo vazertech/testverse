@@ -74,10 +74,10 @@ struct RtKeepRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle("Answering on the PC stops this phone", isOn: Binding(get: { keep.on }, set: { keep.on = $0 })).tint(.green)
+            Toggle("Answering on the PC stops this phone", isOn: Binding(get: { keep.on }, set: { keep.on = $0 })).tint(Skin.on)
             Text(keep.allowed || !keep.on ? "Keeps Kosmos awake in the background, which uses some battery. It rests once your PC has been off for a while."
                  : "This needs Location set to Always for Kosmos. It only keeps the app awake; your location isn't saved or sent.")
-                .font(.subheadline).foregroundStyle(keep.allowed || !keep.on ? Color.secondary : Color.orange)
+                .font(.subheadline).foregroundStyle(keep.allowed || !keep.on ? Color.secondary : Skin.c(.orange))
                 .fixedSize(horizontal: false, vertical: true)
             if keep.on && !keep.allowed, let u = URL(string: UIApplication.openSettingsURLString) {
                 Button("Open Settings") { UIApplication.shared.open(u) }.font(.subheadline.weight(.semibold))

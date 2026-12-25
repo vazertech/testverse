@@ -153,13 +153,13 @@ struct ReelsShot: View {
 }
 
 struct LockShot: View {
-    let n: DayNow
+    let cards: [DayNow]
     @ObservedObject private var look = Look.shared
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         VStack(spacing: 16) {
-            ForEach([false, true], id: \.self) { over in
-                DayFace(n: over ? late : n, over: over, acc: look.accent.color)
+            ForEach(cards.indices, id: \.self) { i in
+                DayFace(n: cards[i], over: cards[i].end <= Date(), acc: look.accent.color)
                     .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(scheme == .dark ? Color.black : Color.white))
             }
             Spacer()
@@ -168,7 +168,7 @@ struct LockShot: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.gray.opacity(0.35).ignoresSafeArea())
     }
-    private var late: DayNow {
+    static func late(_ n: DayNow) -> DayNow {
         var x = n
         x.start = Date().addingTimeInterval(-6000)
         x.end = Date().addingTimeInterval(-400)
@@ -261,6 +261,8 @@ struct ShotView: View {
     @MainActor private func make() -> AnyView {
         if Shots.name.hasPrefix("gym") || Shots.name.hasPrefix("room") { return gym() }
         if Shots.name.hasPrefix("story") { return AnyView(StoryShot()) }
+        if Shots.name.hasPrefix("mkt") { return MarketsShots.view(Shots.name) }
+        if Shots.name.hasPrefix("tale") { return AnyView(TaleShot()) }
         if Shots.name.hasPrefix("wardrobe") {
             let tab = Shots.name == "wardrobe" ? "emotes" : "tops"
             return AnyView(ZStack {
@@ -287,6 +289,7 @@ struct ShotView: View {
         let lunch = find("lunch"), focus = find("f1"), bed = find("bed"), wake = store.blocks(RTime.add(day, 1)).first { $0.id == "wake" } ?? lunch
         let next = RTime.add(day, 1)
         func nav<V: View>(_ v: V) -> AnyView { AnyView(NavigationStack { v }) }
+        if let v = V2Shots.view(Shots.name) { return v }
         switch Shots.name {
         case "call": return AnyView(VideoCall(drawer: true))
         case "callfile":
@@ -324,7 +327,7 @@ struct ShotView: View {
             store.move(day, find("game"), to: RTime.clock(cur - (on ? 50 : 100)), every: false, push: false)
             RoutinePlay.shared.pretend([RoutinePlay.Sitting(from: ago(on ? 43 : 93), to: ago(on ? 0 : 14))])
             store.played()
-            if Shots.name == "playlock", let o = store.on().first { return AnyView(LockShot(n: store.liveCard(o))) }
+            if Shots.name == "playlock", let o = store.on().first { return AnyView(LockShot(cards: [store.liveCard(o)])) }
             return Shots.name == "playsheet" ? AnyView(BlockSheet(day: day, block: find("game"), full: true)) : AnyView(RoutinePage())
         case "ticks", "tickday", "ticksheet":
             for id in ["brk1", "lunch"] { if let a = store.answers(day)[id] { store.undo(a) } }
@@ -373,17 +376,24 @@ struct ShotView: View {
             if Shots.name == "workwhy" { return nav(RtWhy(day: day, block: find("f1")) {}) }
             if Shots.name == "laterpick" { return nav(RtWhy(day: day, block: find("f1"), pick: 30) {}) }
             return Shots.name.hasSuffix("day") ? AnyView(RoutinePage()) : AnyView(BlockSheet(day: day, block: find("f1"), full: true))
-        case "on", "onsheet", "onover", "onoversheet", "onwait", "onlist", "ondone", "onlock", "oninstead":
-            store.answer(day, lunch, "planned", at: lunch.at)
-            let over = Shots.name.hasPrefix("onover"), from = over ? cur - 96 : cur - 34
-            store.move(day, focus, to: RTime.clock(max(0, from - 4)), every: false, push: false)
-            store.start(day, id: "f1", at: RTime.moment(day, RTime.clock(from)) ?? Date())
+        case "on", "onsheet", "onover", "onoversheet", "onwait", "onlist", "onlock", "oninstead", "swiping", "onelse", "cancelled":
+            working(store, day, cur, Shots.name.hasPrefix("onover") ? 96 : 34, lunch: Shots.name == "onwait" ? -6 : 25)
             if Shots.name == "oninstead" { store.answer(day, find("f1"), "other", note: "Fixing the server") }
-            if Shots.name == "onwait", let snack = store.blocks(day).first(where: { $0.id == "snack" }) {
-                store.move(day, snack, to: RTime.clock(cur - 6), every: false, push: false)
+            if Shots.name == "onlock", let o = store.on().first {
+                let n = store.liveCard(o)
+                return AnyView(LockShot(cards: [n, LockShot.late(n)] + (store.upcoming().map { [store.waitCard($0, nil)] } ?? [])))
             }
-            if Shots.name == "ondone" { store.finish(day, find("f1")) }
-            if Shots.name == "onlock", let o = store.on().first { return AnyView(LockShot(n: store.liveCard(o))) }
+            if Shots.name == "onelse" { return nav(RtEventForm(day: day, starts: true) {}) }
+            if Shots.name == "swiping" {
+                let ahead = store.blocks(day).filter { $0.start > cur }
+                if let a = ahead.first { RoutinePage.held[a.id] = 70 }
+                if ahead.count > 1 { RoutinePage.held[ahead[1].id] = -70 }
+                return AnyView(RoutinePage().defaultScrollAnchor(.center))
+            }
+            if Shots.name == "cancelled", let b = store.blocks(day).first(where: { $0.start > cur }) {
+                _ = store.drop(day, b)
+                return nav(RtCancel(day: day, block: b) {})
+            }
             if Shots.name == "onlist" { return AnyView(RoutinePage().defaultScrollAnchor(.center)) }
             return ["on", "onover", "onwait"].contains(Shots.name) ? AnyView(RoutinePage()) : AnyView(BlockSheet(day: day, block: find("f1"), full: true))
         case "onmeal", "onmealsheet":
@@ -401,12 +411,9 @@ struct ShotView: View {
             return nav(RtSwap(part: RtPlan.parts(words, meal: "lunch").first, scopes: true) { _, _ in })
         case "swapadd": return nav(RtSwap(part: nil, scopes: true) { _, _ in })
         case "meals": return nav(RtMeals())
-        case "details", "instead", "insteadpick", "insteadon", "insteadday", "detailsdone":
-            store.answer(day, lunch, "planned", at: lunch.at)
-            store.move(day, focus, to: RTime.clock(max(0, cur - 38)), every: false, push: false)
-            store.start(day, id: "f1", at: RTime.moment(day, RTime.clock(cur - 34)) ?? Date())
+        case "details", "instead", "insteadpick", "insteadon", "insteadday":
+            working(store, day, cur, 34)
             if Shots.name.hasPrefix("details") { store.setNote(day, find("f1"), "Export bug fixed, now the tests") }
-            if Shots.name == "detailsdone" { store.finish(day, find("f1")) }
             if Shots.name == "instead" { return AnyView(BlockSheet(day: day, block: find("f1"), full: true, picking: RtOther())) }
             if Shots.name == "insteadpick" { return AnyView(BlockSheet(day: day, block: find("f1"), full: true, picking: RtOther(work: "Team time", project: "Website"))) }
             if Shots.name == "insteadday" || Shots.name == "insteadon" { store.instead(day, find("f1"), RtOther(work: "Team time", project: "Website", typed: "client call")) }
@@ -420,10 +427,7 @@ struct ShotView: View {
         case "overbath": return AnyView(BlockSheet(day: day, block: find("bath"), full: true))
         case "pillwait": return pill()
         case "pillon", "pillover":
-            store.answer(day, lunch, "planned", at: lunch.at)
-            let ago = Shots.name == "pillover" ? 96 : 34
-            store.move(day, focus, to: RTime.clock(max(0, cur - ago - 4)), every: false, push: false)
-            store.start(day, id: "f1", at: RTime.moment(day, RTime.clock(cur - ago)) ?? Date())
+            working(store, day, cur, Shots.name == "pillover" ? 96 : 34)
             return pill()
         case "placegym": return nav(RtGymPlace())
             store.endDay(day, from: lunch, reason: "unwell", note: "", keep: true)
@@ -433,6 +437,22 @@ struct ShotView: View {
             return AnyView(RoutinePage())
         default: return AnyView(RoutinePage())
         }
+    }
+
+    @MainActor private func working(_ store: RoutineStore, _ day: String, _ cur: Int, _ ago: Int, lunch: Int = 25) {
+        let from = cur - ago
+        func at(_ id: String, _ m: Int) {
+            guard let b = store.blocks(day).first(where: { $0.id == id }) else { return }
+            store.move(day, b, to: RTime.clock(max(0, m)), every: false, push: false)
+        }
+        for b in store.blocks(day) where b.start >= from - 4 && b.start < cur - 2 && b.of.isEmpty && !["f1", "lunch", "brk1"].contains(b.id) {
+            let m = from - 6 - b.mins
+            at(b.id, m)
+            store.answer(day, b, Routine.choices[b.kind]?.first?.0 ?? "done", project: b.project, rating: b.rate.isEmpty ? nil : 4, at: RTime.clock(m))
+        }
+        at("lunch", cur + lunch)
+        at("f1", from - 4)
+        store.start(day, id: "f1", at: RTime.moment(day, RTime.clock(from)) ?? Date())
     }
 
     @MainActor private func full(_ store: RoutineStore, _ day: String, _ cur: Int) -> AnyView {

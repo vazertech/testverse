@@ -308,7 +308,7 @@ struct LevelTool: View {
     private func line(_ edge: Double, _ level: Bool) -> some View {
         ZStack {
             Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 300, height: 1)
-            Capsule().fill(level ? look.accent.color : look.accent.color.opacity(0.55)).frame(width: 250, height: 8)
+            Pill().fill(level ? look.accent.color : look.accent.color.opacity(0.55)).frame(width: 250, height: 8)
                 .rotationEffect(.degrees(-nearest(edge)))
         }
     }
@@ -446,7 +446,7 @@ struct SoundTool: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 6)
                     Text(Self.label(meter.db)).font(.headline)
-                        .foregroundStyle(meter.db >= 85 ? Color.orange : look.accent.color)
+                        .foregroundStyle(meter.db >= 85 ? Skin.c(.orange) : look.accent.color)
                         .frame(maxWidth: .infinity)
                     DotMeter(value: meter.db / 120, count: 24).padding(.top, 4)
                     SoundTrace(values: meter.history, acc: look.accent.color).frame(height: 90)
@@ -680,7 +680,7 @@ struct HereTool: View {
                 }
                 .mapControls { MapCompass() }
                 .frame(height: 220)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous))
                 ToolCard(title: "Where you are") {
                     if !address.isEmpty { Text(address).font(.headline).fixedSize(horizontal: false, vertical: true) }
                     copyRow("Coordinates", ll)
@@ -700,7 +700,7 @@ struct HereTool: View {
                             .font(.headline)
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .foregroundStyle(.white)
-                            .background(Capsule().fill(look.accent.color))
+                            .background(Pill().fill(look.accent.color))
                     }
                 }
                 ToolFootnote(text: "The Plus Code is worked out on the phone and works in Google Maps, even where there's no street address.")
@@ -1120,7 +1120,7 @@ struct CodeResult: View {
                         .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .foregroundStyle(.primary)
-                        .background(Capsule().fill(Color(uiColor: .tertiarySystemFill)))
+                        .background(Pill().fill(Color(uiColor: .tertiarySystemFill)))
                 }
             }
             WideButton(title: "Scan another", icon: "qrcode.viewfinder") { again() }
@@ -1188,7 +1188,7 @@ struct QRTool: View {
                     Haptic.done()
                 }
                 .frame(height: 320)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous))
                 .overlay(ScanCorners(acc: look.accent.color).padding(44))
             }
             Text("Point at a QR code or a barcode: UPI, Wi-Fi, links and products read straight away.")
@@ -1220,14 +1220,14 @@ struct QRTool: View {
                 Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
                     .frame(width: 220, height: 220)
                     .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white))
+                    .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(Color.white))
                     .frame(maxWidth: .infinity)
                 ShareLink(item: Image(uiImage: img), preview: SharePreview("QR code", image: Image(uiImage: img))) {
                     Label("Share the code", systemImage: "square.and.arrow.up")
                         .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .foregroundStyle(.white)
-                        .background(Capsule().fill(look.accent.color))
+                        .background(Pill().fill(look.accent.color))
                 }
             }
         }

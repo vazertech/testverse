@@ -1,0 +1,177 @@
+
+html.v2.ios-app[data-look="v2"] {
+  --kv: #E60023; --kv-act: #E60023; --kv-mut: #666666; --kv-hair: #E4E4E4; --kv-soft: #F2F2F2; --kv-soft2: #E5E5E5; --kv-btn: #E2E2E2;
+  --bg: #FFFFFF; --side: #FFFFFF; --ground: #FFFFFF; --card: #FFFFFF; --ink: #000000; --ink-2: #333333; --muted: #666666;
+  --fill: #F2F2F2; --hover: #E5E5E5; --bubble: #F2F2F2; --line: #E4E4E4; --line-2: #D6D6D6; --soft: #F2F2F2; --soft-2: #E5E5E5;
+  --accent: var(--kv); --accent-ink: #FFFFFF; --accent-soft: #F2F2F2; --chip: #F2F2F2; --chip-line: transparent;
+  --her: #F2F2F2; --his: #000000; --his-ink: #FFFFFF; --danger: var(--kv-act);
+  --a-lt: #E60023; --a-dk: #FF3B55; --a-hl: #F2F2F2; --a-hd: #1A1A1A; --a-ond: #FFFFFF; --ios-blue: var(--kv-act);
+  --top-bg: #FFFFFF; --top-ink: #000000; --top-dim: #666666; --top-btn: #F2F2F2; --sheet-r: 0px; --ios-r: 6px;
+  --hk-bg: #FFFFFF; --hk-card: #F2F2F2; --hk-dim: #666666; --hk-chev: #999999; --hk-ink: #000000;
+  --ios-chat: #FFFFFF; --ios-wall: #F1F1F1; --ios-doodle: rgba(0, 0, 0, .085); --her-wall: #FFFFFF;
+  --mx-miss: var(--kv-act); --kv-foot: 96px;
+}
+html.v2.ios-app[data-look="v2"][data-theme="dark"] {
+  --kv: #D10020; --kv-act: #FF3B55; --kv-mut: #A0A0A0; --kv-hair: #2A2A2A; --kv-soft: #1A1A1A; --kv-soft2: #272727; --kv-btn: #2E2E2E;
+  --bg: #000000; --side: #000000; --ground: #000000; --card: #1A1A1A; --ink: #FFFFFF; --ink-2: #E2E2E2; --muted: #A0A0A0;
+  --fill: #1A1A1A; --hover: #272727; --bubble: #1A1A1A; --line: #2A2A2A; --line-2: #3A3A3A; --soft: #1A1A1A; --soft-2: #272727;
+  --accent-soft: #1A1A1A; --chip: #1A1A1A; --her: #222222; --his: #FFFFFF; --his-ink: #000000;
+  --top-bg: #000000; --top-ink: #FFFFFF; --top-dim: #A0A0A0; --top-btn: #1A1A1A;
+  --hk-bg: #000000; --hk-card: #1A1A1A; --hk-dim: #A0A0A0; --hk-chev: #777777; --hk-ink: #FFFFFF;
+  --ios-chat: #000000; --ios-wall: #0D0D0D; --ios-doodle: rgba(255, 255, 255, .07); --her-wall: #222222;
+}
+@media (prefers-color-scheme: dark) {
+  html.v2.ios-app[data-look="v2"]:not([data-theme="light"]) {
+    --kv: #D10020; --kv-act: #FF3B55; --kv-mut: #A0A0A0; --kv-hair: #2A2A2A; --kv-soft: #1A1A1A; --kv-soft2: #272727; --kv-btn: #2E2E2E;
+    --bg: #000000; --side: #000000; --ground: #000000; --card: #1A1A1A; --ink: #FFFFFF; --ink-2: #E2E2E2; --muted: #A0A0A0;
+    --fill: #1A1A1A; --hover: #272727; --bubble: #1A1A1A; --line: #2A2A2A; --line-2: #3A3A3A; --soft: #1A1A1A; --soft-2: #272727;
+    --accent-soft: #1A1A1A; --chip: #1A1A1A; --her: #222222; --his: #FFFFFF; --his-ink: #000000;
+    --top-bg: #000000; --top-ink: #FFFFFF; --top-dim: #A0A0A0; --top-btn: #1A1A1A;
+    --hk-bg: #000000; --hk-card: #1A1A1A; --hk-dim: #A0A0A0; --hk-chev: #777777; --hk-ink: #FFFFFF;
+    --ios-chat: #000000; --ios-wall: #0D0D0D; --ios-doodle: rgba(255, 255, 255, .07); --her-wall: #222222;
+  }
+}
+
+html.v2.ios-app[data-look="v2"]::after { display: none !important; }
+
+html.v2.ios-app[data-look="v2"] .side { padding-bottom: 0 !important; }
+html.v2.ios-app[data-look="v2"] #uiHead { padding: 6px 6px 8px !important; }
+html.v2.ios-app[data-look="v2"] #uiHead::after { display: none; }
+html.v2.ios-app[data-look="v2"] .ios-seg { gap: 18px; }
+html.v2.ios-app[data-look="v2"] .ios-seg button, html.v2.ios-app[data-look="v2"] .ios-seg button.on { font: 600 26px/44px var(--sans); letter-spacing: -.5px; }
+html.v2.ios-app[data-look="v2"] #uiCompose { width: 40px; height: 40px; border-radius: 13px; background: var(--kv) !important; color: #FFFFFF !important; }
+html.v2.ios-app[data-look="v2"] .side-search { height: 44px; margin: 0 6px 10px !important; border-radius: 13px !important; background: var(--soft) !important;
+  box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.v2.ios-app[data-look="v2"] .ios-chips { gap: 7px; padding: 1px 20px; margin-bottom: 8px; }
+html.v2.ios-app[data-look="v2"] .ios-chips button { height: 40px; padding: 0 14px; border-radius: 13px; background: var(--soft); color: var(--ink); font: 600 16px/1 var(--sans); }
+html.v2.ios-app[data-look="v2"] .ios-chips button.on { background: var(--ink); color: var(--bg); font-weight: 600; }
+html.v2.ios-app[data-look="v2"] .ios-chips button small { font: 500 16px/1 var(--sans); opacity: .6; }
+html.v2.ios-app[data-look="v2"] #chatList { padding-bottom: var(--kv-foot) !important; }
+html.v2.ios-app[data-look="v2"] .chat-li.v2-row { padding: 11px 20px !important; gap: 14px; min-height: 78px; }
+html.v2.ios-app[data-look="v2"] .chat-li.v2-row::after { left: 86px; right: 20px; height: 1px; background: var(--kv-hair); }
+html.v2.ios-app[data-look="v2"] .chat-li.v2-row .t { font-size: 17px; font-weight: 500; letter-spacing: -.2px; }
+html.v2.ios-app[data-look="v2"] .chat-li.v2-row .p { font-size: 15.5px; }
+html.v2.ios-app[data-look="v2"] .chat-li.v2-row .w { font-size: 14px; }
+html.v2.ios-app[data-look="v2"] .chat-li.unread .t { font-weight: 600; }
+html.v2.ios-app[data-look="v2"] .chat-li.unread .p { color: var(--ink); }
+html.v2.ios-app[data-look="v2"] .chat-li.unread .w { color: var(--kv-act) !important; font-weight: 600; }
+html.v2.ios-app[data-look="v2"] .v2-pill { background: var(--kv-act) !important; color: #FFFFFF !important; font-weight: 600; }
+
+html.v2.ios-app[data-look="v2"] .chat-li .mav:not(:has(img)), html.v2.ios-app[data-look="v2"] .sk-av:not(.photo),
+html.v2.ios-app[data-look="v2"] .team-pulse { background: var(--kv-soft2) !important; color: var(--ink) !important; }
+html.v2.ios-app[data-look="v2"] .chat-li .mav:not(:has(img)) svg { color: var(--ink) !important; }
+html.v2.ios-app[data-look="v2"] .sk-mark { background: #333333; }
+html.v2.ios-app[data-look="v2"] .ios-swpin { background: var(--ink); color: var(--bg); }
+html.v2.ios-app[data-look="v2"] .ios-swact { background: var(--kv); }
+
+html.v2.ios-app[data-look="v2"] .v2-page { background: var(--bg) !important; }
+html.v2.ios-app[data-look="v2"] .v2-page > .v2-ph { padding: 6px 4px 8px !important; }
+html.v2.ios-app[data-look="v2"] .v2-page > .v2-ph h1, html.v2.ios-app[data-look="v2"] .v2-page > .v2-ph .v2-h1 { font: 600 26px/44px var(--sans); letter-spacing: -.5px; }
+html.v2.ios-app[data-look="v2"] .v2-page > .v2-stack { padding: 8px 20px var(--kv-foot); }
+html.v2.ios-app[data-look="v2"] .v2-ph .ios-hplus { width: 40px; height: 40px; margin: 0 0 0 auto; border-radius: 13px; background: var(--kv); color: #FFFFFF; }
+html.v2.ios-app[data-look="v2"] #iosNav { font-size: 19px; }
+html.v2.ios-app[data-look="v2"] .v2-sec, html.v2.ios-app[data-look="v2"] .side-label { font: 600 19px/1.3 var(--sans) !important; letter-spacing: -.3px !important; margin: 24px 0 10px !important; }
+
+html.v2.ios-app[data-look="v2"] .v2-stack :is(.v2-card, .mx-card, .v2-group) { margin-left: -20px; margin-right: -20px; width: auto; border-radius: 0 !important; border: 0 !important;
+  padding-left: 20px; padding-right: 20px; }
+html.v2.ios-app[data-look="v2"] .v2-stack :is(.v2-card, .mx-card, .v2-group) :is(.v2-card, .mx-card, .v2-group) { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; }
+html.v2.ios-app[data-look="v2"] .v2-stack :is(.v2-tile2, .mx-tile) { border-radius: 6px !important; }
+html.v2.ios-app[data-look="v2"] .v2-stack .mx-card + .mx-card, html.v2.ios-app[data-look="v2"] .v2-stack .v2-card + .mx-card,
+html.v2.ios-app[data-look="v2"] .v2-stack .mx-card + .v2-card { margin-top: 0; background-color: var(--kv-soft2) !important; }
+html.v2.ios-app[data-look="v2"] .mx-chip, html.v2.ios-app[data-look="v2"] .v2-tag, html.v2.ios-app[data-look="v2"] .v2-pillf { border-radius: 9px; }
+html.v2.ios-app[data-look="v2"] button.mx-btn, html.v2.ios-app[data-look="v2"] .v2-acts button { min-height: 44px; border-radius: 14px; background: var(--kv); color: #FFFFFF; font-weight: 600; }
+html.v2.ios-app[data-look="v2"] button.mx-btn.ghost, html.v2.ios-app[data-look="v2"] .v2-acts button ~ button { background: var(--kv-btn); color: var(--ink); }
+html.v2.ios-app[data-look="v2"] :is(input, textarea, select):not([type="range"]):not([type="checkbox"]) { border-radius: 12px; }
+
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-tiles > :nth-child(n) { --hk-c: var(--ink); }
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-tiles > :nth-child(1) { --hk-c: var(--kv-act); }
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-tiles { grid-template-columns: 1fr 1fr !important; gap: 0 !important; margin: 0 -20px; }
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-tiles::before { padding: 0 20px 10px; font: 600 19px/1.3 var(--sans); letter-spacing: -.3px; }
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-tile2 { grid-template-columns: 1fr; border-radius: 0 !important; min-height: 116px; padding: 14px 16px 14px 20px !important; }
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-tile2:nth-child(4n+2), html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-tile2:nth-child(4n+3) { background: var(--kv-soft2) !important; }
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-tile2::before, html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-tile2::after { display: none; }
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-tile2 > strong { margin: 12px 0 0; font: 600 26px/1.1 var(--sans) !important; letter-spacing: -.7px; }
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-tile2 > .v2-bar { grid-column: 1; grid-row: 3; margin: 8px 0 0; background: var(--bg); }
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-tile2 > em { grid-row: 4; }
+html.v2.ios-app[data-look="v2"][data-tab="health"] :is(.mx-pair .mx-kick, .mx-card .mx-kick) { color: var(--ink); }
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-stack > .v2-sec { font: 600 19px/1.3 var(--sans) !important; letter-spacing: -.3px; margin: 24px 0 10px !important; }
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-stack { background: var(--bg) !important; }
+
+html.v2.ios-app[data-look="v2"].kv-sub .v2-page { background: var(--bg) !important; isolation: isolate; overflow-x: hidden; }
+html.v2.ios-app[data-look="v2"].kv-sub .v2-page > .v2-ph { position: relative; }
+html.v2.ios-app[data-look="v2"].kv-sub .v2-page > .v2-ph::before { content: ""; position: absolute; z-index: -1; left: -16px; right: -16px; top: -600px; bottom: 0; background: var(--kv); }
+html.v2.ios-app[data-look="v2"].kv-sub .v2-page > .v2-ph h1 { color: #FFFFFF; font-size: 20px; letter-spacing: -.3px; }
+html.v2.ios-app[data-look="v2"].kv-sub .v2-page > .v2-ph p { color: rgba(255, 255, 255, .8); }
+html.v2.ios-app[data-look="v2"].kv-sub .v2-page > .v2-ph .v2-pback { background: none !important; color: #FFFFFF; }
+html.v2.ios-app[data-look="v2"].kv-sub .v2-ph .ios-hplus { background: rgba(255, 255, 255, .2); }
+html.v2.ios-app[data-look="v2"].kv-sub .v2-page > .v2-stack { position: relative; background: var(--bg) !important; }
+html.v2.ios-app[data-look="v2"].kv-sub #iosNav { background: var(--kv); color: #FFFFFF; }
+html.v2.ios-app[data-look="v2"].kv-sub #iosNav .ios-navback { color: #FFFFFF; }
+
+html.v2.ios-app[data-look="v2"] .top, html.v2.ios-app[data-look="v2"] .sk-chat > .sk-top, html.v2.ios-app[data-look="v2"] .sk-thread > .sk-top,
+html.v2.ios-app[data-look="v2"] .sk-side > .sk-top { background: var(--kv) !important; color: #FFFFFF; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.v2.ios-app[data-look="v2"] .top { min-height: 56px; padding-bottom: 8px; }
+html.v2.ios-app[data-look="v2"] .top :is(#uiBack, .ios-cap, .icon-btn, #chatTitle, .v2-presence, #uiBackN), html.v2.ios-app[data-look="v2"] .sk-top :is(.sk-back, .sk-who, .sk-ht small, .sk-t2, button) {
+  color: #FFFFFF !important; background: none !important; }
+html.v2.ios-app[data-look="v2"] .top :is(#uiBack, .ios-cap) { -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none !important; }
+html.v2.ios-app[data-look="v2"] .top .v2-presence, html.v2.ios-app[data-look="v2"] .sk-ht small { opacity: .82; font-size: 13px; }
+html.v2.ios-app[data-look="v2"] #chatTitle, html.v2.ios-app[data-look="v2"] .sk-ht b { font: 600 20px/1.2 var(--sans); letter-spacing: -.3px; }
+html.v2.ios-app[data-look="v2"] .row.me .bubble, html.v2.ios-app[data-look="v2"] .row.moo > .body.v2-b, html.v2.ios-app[data-look="v2"] .row.moo > .body.v2-b.voice,
+html.v2.ios-app[data-look="v2"] .sk-b { border-radius: 14px !important; }
+html.v2.ios-app[data-look="v2"] .row.me.r-last .bubble, html.v2.ios-app[data-look="v2"] .row.moo.r-last > .body.v2-b, html.v2.ios-app[data-look="v2"] .sk-m.last .sk-b { border-radius: 14px !important; }
+html.v2.ios-app[data-look="v2"] .messages .row.r-first { margin-top: 14px; }
+html.v2.ios-app[data-look="v2"] .messages .row:not(.r-first) { margin-top: 5px; }
+html.v2.ios-app[data-look="v2"] .sk-m { margin-top: 5px; }
+html.v2.ios-app[data-look="v2"] .sk-m.first { margin-top: 14px; }
+html.v2.ios-app[data-look="v2"] :is(.as-img, .gif-wrap) { border-radius: 11px !important; }
+html.v2.ios-app[data-look="v2"] .ios-reply { border-radius: 12px; }
+html.v2.ios-app[data-look="v2"] .ios-rq { border-left-color: var(--kv-act); }
+
+html.v2.ios-app[data-look="v2"] .composer-wrap { padding: 0 0 max(env(safe-area-inset-bottom), var(--ios-sab, 0px)) !important; background: var(--bg) !important; }
+html.v2.ios-app[data-look="v2"] #composer { min-height: 64px; margin: 0 !important; max-width: none; padding: 0 0 0 10px !important; border: 0 !important; border-radius: 0 !important;
+  background: var(--bg) !important; align-items: stretch; overflow: hidden; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none !important; }
+html.v2.ios-app[data-look="v2"] #composer textarea { align-self: center; border-radius: 0; background: none; }
+html.v2.ios-app[data-look="v2"] #composer .tool { align-self: center; }
+html.v2.ios-app[data-look="v2"] #composer :is(#micBtn, #sendBtn) { align-self: stretch; width: 72px; height: auto; min-height: 64px; margin: 0; border-radius: 0 !important;
+  background-color: var(--kv) !important; color: #FFFFFF !important; }
+html.v2.ios-app[data-look="v2"] .sk-box { border-radius: 14px; }
+html.v2.ios-app[data-look="v2"] .sk-send { width: 40px; height: 40px; border-radius: 13px; background: var(--kv); color: #FFFFFF; }
+
+html.v2.ios-app[data-look="v2"] :is(#sheet, .sheet, .v2-sheet) { border-radius: 14px 14px 0 0 !important; }
+html.v2.ios-app[data-look="v2"] .v2-note { border-radius: 14px !important; background: #111111 !important; color: #FFFFFF !important; }
+html.v2.ios-app[data-look="v2"] #call { background: var(--kv) !important; }
+html.v2.ios-app[data-look="v2"] .call-ico { border-radius: 16px !important; }
+
+html.v2.ios-app[data-look="v2"] .mav:not(:has(img)) { background: var(--kv-soft2) !important; color: var(--ink) !important; }
+html.v2.ios-app[data-look="v2"] :is(.v2-kb, .v2-tl), html.v2.ios-app[data-look="v2"] :is(.v2-kb, .v2-tl) :is(svg, .ph) { color: var(--ink) !important; }
+html.v2.ios-app[data-look="v2"] .v2-ring .mav svg { color: var(--ink) !important; }
+
+html.v2.ios-app[data-look="v2"] .row.moo.r-first > .body.v2-b::before, html.v2.ios-app[data-look="v2"] .row.me.r-first.t-in .bubble::before { line-height: 1.35 !important; margin-top: -2px; }
+
+html.v2.ios-app[data-look="v2"] .v2-page > .v2-group { margin: 0 -16px !important; padding: 0 4px; border: 0 !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; }
+html.v2.ios-app[data-look="v2"] .v2-page > .v2-group ul { border-radius: 0; background: none; }
+html.v2.ios-app[data-look="v2"] .v2-page > .v2-group li + li::before { content: ""; position: absolute; z-index: 1; left: 16px; right: 16px; top: 0; height: 1px; background: var(--kv-hair); }
+html.v2.ios-app[data-look="v2"] .v2-page > .v2-group li { position: relative; }
+html.v2.ios-app[data-look="v2"] .v2-page > .v2-sec { padding: 0 4px; }
+
+html.v2.ios-app[data-look="v2"] :is(.v2-kb, .lf-kb, .v2-sti) { background: var(--kv-soft2) !important; }
+html.v2.ios-app[data-look="v2"] :is(.mx-rkb, .mx-rkk) i { background: var(--ink) !important; }
+
+html.v2.ios-app[data-look="v2"] .messages .row.moo > .av { display: none; }
+
+html.v2.ios-app[data-look="v2"] .v2-stack .mx-pair { margin: 0 -20px; gap: 0; }
+html.v2.ios-app[data-look="v2"] .v2-stack .mx-pair > * { border-radius: 0 !important; }
+html.v2.ios-app[data-look="v2"] .v2-stack .mx-pair > * + * { background: var(--kv-soft2) !important; }
+
+html.v2.ios-app[data-look="v2"] .v2-kinds button { background: var(--soft) !important; color: var(--ink) !important; border-color: transparent !important; }
+html.v2.ios-app[data-look="v2"] .v2-kinds button[aria-pressed="true"] { background: var(--ink) !important; color: var(--bg) !important; }
+html.v2.ios-app[data-look="v2"] .v2-totl button { background: var(--kv) !important; color: #FFFFFF !important; }
+
+html.v2.ios-app[data-look="v2"] :is(.v2-rh, .act.showtext, .act.showtext span) { color: var(--kv-act) !important; }
+
+html.v2.ios-app[data-look="v2"].kv-page .v2-page:not(:has(> .v2-ph.v2-sub)) { padding-top: calc(max(env(safe-area-inset-top), var(--ios-sat, 0px)) + 56px) !important; }
+html.v2.ios-app[data-look="v2"].kv-page .v2-page > .v2-ph:not(.v2-sub), html.v2.ios-app[data-look="v2"].kv-page:not(.kv-sub) #iosNav { display: none !important; }
+html.v2.ios-app[data-look="v2"] .v2-stack .mx-strip { width: calc(100% + 40px) !important; max-width: none; justify-self: stretch; }
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-stack .mx-pair { gap: 0 !important; }
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-stack .mx-pair::before { padding: 24px 20px 10px !important; font: 600 19px/1.3 var(--sans) !important; letter-spacing: -.3px; }
+html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-stack .mx-pair > * { padding: 14px 20px 12px !important; }

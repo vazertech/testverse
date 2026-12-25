@@ -1,12 +1,15 @@
 import SwiftUI
 
 enum TopBar {
-    static let ink = Color.white
-    static let dim = Color(.sRGB, red: 110 / 255, green: 110 / 255, blue: 115 / 255)
-    static let button = Color(.sRGB, red: 35 / 255, green: 35 / 255, blue: 38 / 255)
+    static let ink = TopStyle(part: .ink)
+    static let ground = TopStyle(part: .ground)
+    static let dim = TopStyle(part: .dim)
+    static let button = TopStyle(part: .button)
     static let title = Font.system(size: 28, weight: .semibold)
-    static let sheet = UnevenRoundedRectangle(topLeadingRadius: 24, bottomLeadingRadius: 0, bottomTrailingRadius: 0,
-                                              topTrailingRadius: 24, style: .continuous)
+    static var sheet: UnevenRoundedRectangle {
+        let r: CGFloat = Skin.v2 ? 0 : 24
+        return UnevenRoundedRectangle(topLeadingRadius: r, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: r, style: .continuous)
+    }
 }
 
 struct TopTitle<Trailing: View>: View {
@@ -37,7 +40,7 @@ struct TopTitle<Trailing: View>: View {
         .frame(height: 44)
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .background(Color.black)
+        .background(TopBar.ground)
     }
 }
 
@@ -61,7 +64,8 @@ struct TopButton: View {
 
     static func face(_ icon: String) -> some View {
         Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(TopBar.ink)
-            .frame(width: 36, height: 36).background(Circle().fill(TopBar.button))
+            .frame(width: Skin.v2 ? 40 : 36, height: Skin.v2 ? 40 : 36)
+            .background(RoundedRectangle(cornerRadius: Skin.v2 ? 13 : 18, style: .continuous).fill(TopBar.button))
     }
 }
 
@@ -72,8 +76,8 @@ extension View {
 
     func blackBar() -> some View {
         mask(alignment: .top) { TopBar.sheet.padding(.bottom, -600) }
-            .background(Color.black)
-            .toolbarBackground(Color.black, for: .navigationBar)
+            .background(TopBar.ground)
+            .toolbarBackground(TopBar.ground, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
     }
@@ -266,7 +270,7 @@ struct ArcGauge: View {
                 .stroke(Color.primary.opacity(0.08), style: StrokeStyle(lineWidth: width, lineCap: .round))
                 .rotationEffect(.degrees(135))
             Circle().trim(from: 0, to: 0.75 * min(1, v))
-                .stroke(v > 1 ? Color.red : color, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                .stroke(v > 1 ? Skin.c(.red) : color, style: StrokeStyle(lineWidth: width, lineCap: .round))
                 .rotationEffect(.degrees(135))
         }
         .padding(width / 2)
@@ -285,15 +289,15 @@ struct SlimBar: View {
         GeometryReader { g in
             let w = g.size.width
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.08))
+                Pill().fill(Color.primary.opacity(0.08))
                 if v > 1 {
-                    Capsule().fill(Color.red.opacity(0.85))
+                    Pill().fill(Skin.c(.red).opacity(0.85))
                     Hatch(color: Color.white.opacity(0.55), gap: 4, width: 1)
                         .frame(width: w * CGFloat(1 - 1 / v))
                         .frame(maxWidth: .infinity, alignment: .trailing)
-                        .clipShape(Capsule())
+                        .clipShape(Pill())
                 } else if v > 0 {
-                    Capsule().fill(color).frame(width: max(height, w * CGFloat(v)))
+                    Pill().fill(color).frame(width: max(height, w * CGFloat(v)))
                 }
             }
         }
@@ -315,10 +319,10 @@ struct FlowBar: View {
             let w = g.size.width, total = o + i
             HStack(spacing: total > 0 && o > 0 && i > 0 ? 3 : 0) {
                 if total <= 0 {
-                    Capsule().fill(Color.primary.opacity(0.08))
+                    Pill().fill(Color.primary.opacity(0.08))
                 } else {
-                    if o > 0 { Capsule().fill(Color.primary.opacity(0.82)).frame(width: i > 0 ? max(height, (w - 3) * CGFloat(o / total)) : w) }
-                    if i > 0 { Capsule().fill(color) }
+                    if o > 0 { Pill().fill(Color.primary.opacity(0.82)).frame(width: i > 0 ? max(height, (w - 3) * CGFloat(o / total)) : w) }
+                    if i > 0 { Pill().fill(color) }
                 }
             }
         }
@@ -416,7 +420,7 @@ struct HeatMonth: View {
         let step = v <= 0 ? 0 : f > 0.6 ? 3 : f > 0.25 ? 2 : 1
         let future = today.map { d > $0 } ?? false
         let on = picked == d
-        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Skin.r(7), style: .continuous)
         let shades: [Double] = [0, 0.22, 0.52, 0.95]
         return Button {
             picked = on ? nil : d
@@ -516,8 +520,8 @@ struct FilterPill: View {
             .foregroundStyle(on ? Color(.systemBackground) : Color.primary)
             .padding(.horizontal, 14)
             .frame(height: FilterLook.height)
-            .background(Capsule().fill(on ? Color.primary : FilterLook.off))
-            .contentShape(Capsule())
+            .background(Pill().fill(on ? Color.primary : FilterLook.off))
+            .contentShape(Pill())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -546,8 +550,8 @@ struct FilterMore: View {
         .padding(.horizontal, count > 0 ? 12 : 0)
         .frame(minWidth: FilterLook.height)
         .frame(height: FilterLook.height)
-        .background(Capsule().fill(count > 0 ? Color.primary : FilterLook.off))
-        .contentShape(Capsule())
+        .background(Pill().fill(count > 0 ? Color.primary : FilterLook.off))
+        .contentShape(Pill())
     }
 }
 
@@ -576,8 +580,8 @@ struct FilterMenu<Items: View>: View {
             .foregroundStyle(on ? Color(.systemBackground) : Color.primary)
             .padding(.horizontal, 14)
             .frame(height: FilterLook.height)
-            .background(Capsule().fill(on ? Color.primary : FilterLook.off))
-            .contentShape(Capsule())
+            .background(Pill().fill(on ? Color.primary : FilterLook.off))
+            .contentShape(Pill())
         }
         .buttonStyle(.plain)
     }

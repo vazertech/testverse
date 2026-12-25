@@ -110,7 +110,7 @@ struct GymSessionSetup: View {
             .clipShape(TopBar.sheet)
             .safeAreaInset(edge: .bottom, spacing: 0) { startBar }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(TopBar.ground)
         .onAppear(perform: load)
         .onChange(of: picked) { _, _ in rebuild() }
         .onChange(of: count) { _, _ in recount() }
@@ -154,7 +154,7 @@ struct GymSessionSetup: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(Color.black)
+        .background(TopBar.ground)
     }
 
     private var dayChips: some View {
@@ -269,7 +269,7 @@ struct GymSessionSetup: View {
                                 Text(e.name).font(.system(size: 15, weight: .medium)).lineLimit(1)
                             }
                             .padding(8)
-                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(GymLook.card))
+                            .background(RoundedRectangle(cornerRadius: Skin.r(14), style: .continuous).fill(GymLook.card))
                         }
                         .dropDestination(for: String.self) { ids, _ in moveTo(ids.first, e.id) }
                 } else {
@@ -596,7 +596,7 @@ struct GymPickSheet: View {
             }
             .background(GymLook.page)
             .searchable(text: $q, prompt: "Find an exercise")
-            .navigationTitle(title)
+            .navigationTitle(title).v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } }
@@ -625,7 +625,7 @@ struct GymPickSheet: View {
                         Spacer(minLength: 4)
                         if l.id == slot?.lib {
                             Text("Plan").font(.system(size: 13, weight: .semibold)).foregroundStyle(GymLook.acc)
-                                .padding(.horizontal, 10).frame(height: 26).background(Capsule().fill(GymLook.tint))
+                                .padding(.horizontal, 10).frame(height: 26).background(Pill().fill(GymLook.tint))
                         } else if slot == nil && book.inRoutine(group, l.id) {
                             Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(GymLook.acc)
                                 .frame(width: 26, height: 26).background(Circle().fill(GymLook.tint))
@@ -640,7 +640,7 @@ struct GymPickSheet: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(GymLook.card))
+        .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(GymLook.card))
     }
 }
 
@@ -698,7 +698,7 @@ struct GymDoneView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(GymLook.card))
+                    .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(GymLook.card))
                     Text(syncLine(s))
                         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4).padding(.top, 4)
                 }
@@ -714,7 +714,7 @@ struct GymDoneView: View {
                     .background(GymLook.page)
             }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(TopBar.ground)
     }
 
     private func syncLine(_ s: GymSession) -> String {
@@ -768,7 +768,7 @@ struct GymMiniBar: View {
                 .padding(.leading, 18)
                 .padding(.trailing, 7)
                 .frame(height: 64)
-                .background(Capsule().fill(GymLook.card).shadow(color: Color.black.opacity(0.16), radius: 18, x: 0, y: 8))
+                .background(Pill().fill(GymLook.card).shadow(color: Color.black.opacity(0.16), radius: 18, x: 0, y: 8))
                 .padding(.horizontal, 14)
             }
             .buttonStyle(ToolPress())

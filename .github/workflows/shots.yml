@@ -7,20 +7,14 @@ permissions:
   contents: read
 jobs:
   shots:
+    strategy: { fail-fast: false, matrix: { part: [1, 2] } }
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
-      - name: The day laid out as Moo does
-        run: |
-          swiftc -o parity App/Routine/RoutineModel.swift App/Routine/RoutinePlan.swift tools/parity/main.swift
-          ./parity tools/parity/cases.json
-          swiftc -o weekdays App/Routine/RoutineModel.swift App/Routine/RoutinePlan.swift App/Routine/RoutineWeekRule.swift tools/parity/week/main.swift
-          ./weekdays
-          swiftc -o gymparity App/Gym/GymLoad.swift tools/parity/gym/main.swift
-          ./gymparity tools/parity/gym_cases.json
       - name: The alarm sounds, and what AlarmKit says about its buttons
+        if: matrix.part == 1
         run: |
           for f in App/Sounds/*.caf; do afinfo "$f" | grep -E "File:|Data format|estimated duration"; done
           find "$(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks/AlarmKit.framework" -name "*.swiftinterface" | head -1 \
@@ -32,6 +26,7 @@ jobs:
           -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build
           ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
       - name: Take the pictures
+        env: { PART: "${{ matrix.part }}" }
         run: |
           dev=$(xcrun simctl list devices available -j | python3 -c "
           import json, sys
@@ -45,12 +40,18 @@ jobs:
           xcrun simctl install "$dev" "$app"
           id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
           mkdir shots
+          ONLY=""
+          LOOK=""
+          parts=" "; n=0
           shoot() {
+            if [ "$ONLY" != "v2" ]; then case "$1" in "$ONLY"*) ;; *) return 0 ;; esac; fi
+            case "$parts" in *" $1="*) ;; *) n=$((n + 1)); parts="$parts$1=$((n % 2 + 1)) " ;; esac
+            case "$parts" in *" $1=$PART "*) ;; *) return 0 ;; esac
             h=$((10#$(date -u +%H))); off=$((${4:-13} - h))
             if [ $off -lt -12 ]; then off=$((off + 24)); fi
             if [ $off -ge 0 ]; then tz="Etc/GMT-$off"; else tz="Etc/GMT+$((-off))"; fi
             xcrun simctl terminate "$dev" "$id" >/dev/null 2>&1 || true
-            SIMCTL_CHILD_MOO_SHOT="$1" SIMCTL_CHILD_TZ="$tz" xcrun simctl launch "$dev" "$id"
+            SIMCTL_CHILD_MOO_LOOK="$LOOK" SIMCTL_CHILD_MOO_SHOT="$1" SIMCTL_CHILD_TZ="$tz" xcrun simctl launch "$dev" "$id"
             sleep "${3:-5}"
             xcrun simctl io "$dev" screenshot "shots/$2.png"
             for again in 1 2 3; do
@@ -67,13 +68,27 @@ jobs:
           xcrun simctl ui "$dev" appearance light
           SIMCTL_CHILD_MOO_SHOT=day xcrun simctl launch "$dev" "$id" || true
           sleep 75
+          V2="v2root-chats v2root-pulse v2root-health v2root-updates v2root-money v2root-you v2root-pc v2setup v2sheet v2today v2todayon v2todaynone v2todayday v2todaylow v2todayswipe v2todaylow2 v2health v2healthlow v2weight v2weightlow v2targets v2targetsweek v2weightlist v2weightlog v2targetsone v2money v2moneylow v2moneyempty v2you v2youlow v2ring v2ringjoin v2ringfail v2callend day answer onsheet alarms gymhome gymplan gymwork plate mktlist mktboard mktstock mktswing mktmap mktcurve mktpaper"
+          TALE="talerow talemarket talemarketmid talemarketopen talemarketread taledollar taledollaropen taleshare taleshareopen talenews talenewsopen talenewsfull taletopic taletopicopen talemoney talemoneyopen talemorning talemorningopen taleworkout taleworkoutopen talework taleworkopen talepulse talepulseopen talehers talehersopen talewait talepicture taleside taledown"
+          LOOK=v2
+          for s in $V2; do shoot $s $s-v2 6; done
+          for s in $TALE; do shoot $s $s 6; done
+          xcrun simctl ui "$dev" appearance dark
+          for s in $V2; do shoot $s $s-v2-dark 6; done
+          for s in $TALE; do shoot $s $s-dark 6; done
+          LOOK=""
+          xcrun simctl ui "$dev" appearance light
+          if [ "$ONLY" = "v2" ]; then exit 0; fi
+          MKT="mktlist mktlistlow mktstocklow mkttools mktcompare mktpast mktswing mktbeta mktmonths mktdrops mktaccounts mktworth mktideas mktcrowd mktmap mktmovers mktscreen mkttogether mktcalendar mktimpact mktcurve mktmoney mktbond mktmix mktalerts"
+          for s in $MKT; do shoot $s $s; done
+          for s in mktimpactday mktimpactlow; do shoot $s $s 14; done
           shoot day day 12
-          for s in answer bath week settings late why whypicked waits alarms ringing start started startday startedday workwhy laterpick food on onsheet onover onoversheet onwait onlist ondone onlock oninstead onmeal onmealsheet; do shoot $s $s; done
+          for s in answer bath week settings late why whypicked waits alarms ringing start started startday startedday workwhy laterpick food on onsheet onover onoversheet onwait onlist onlock oninstead swiping onelse cancelled onmeal onmealsheet; do shoot $s $s; done
           for s in gymhome gymplan gymplanb gymsetup gymwork gymfirst gymlast gymorder gymlift gympick gympickown gymdone; do shoot $s $s; done
           for s in roomwait roomsoon roomout roomdone pillwait pillon pillover nextmeal overask overbath; do shoot $s $s; done
           for s in pillnight pillslept; do shoot $s $s 5 3; done
           shoot pillbed pillbed 5 0
-          for s in plate platepicked plateswapped swap swappaneer swapegg swapadd meals details detailsdone instead insteadpick insteadon insteadday pcon; do shoot $s $s; done
+          for s in plate platepicked plateswapped swap swappaneer swapegg swapadd meals details instead insteadpick insteadon insteadday pcon; do shoot $s $s; done
           for s in cancel event placegym story storyask wardrobe wardrobetops; do shoot $s $s; done
           for s in reelsgrid reelsphoto reelswide reelsauto reelsstory reelsreel; do shoot $s $s 9; done
           for s in seenwork seenmeal seensleep seenlist seengym seenother seenoff seenplan; do shoot $s $s 5 22; done
@@ -85,15 +100,27 @@ jobs:
           for s in ticks tickday ticksheet; do shoot $s $s 5 16; done
           for s in up upplain lastbed slept quick quickday; do shoot $s $s 5 11; done
           xcrun simctl ui "$dev" appearance dark
-          for s in late start waits why on onsheet onlock gymhome gymplan plate platepicked swap details insteadpick; do shoot $s $s-dark; done
+          for s in $MKT; do shoot $s $s-dark; done
+          for s in late start waits why on onsheet onlock swiping gymhome gymplan plate platepicked swap details insteadpick; do shoot $s $s-dark; done
           for s in seenwork editwork editgym offwhy swipeday; do shoot $s $s-dark 5 22; done
           for s in night pillnight; do shoot $s $s-dark 5 3; done
           for s in day roomout pillon onover onmealsheet nextmeal; do shoot $s $s-dark; done
           shoot ticks ticks-dark 5 16
           shoot up up-dark 5 11
+      - name: The day laid out as Moo does
+        if: always() && matrix.part == 1
+        run: |
+          swiftc -o parity App/Routine/RoutineModel.swift App/Routine/RoutinePlan.swift tools/parity/main.swift
+          ./parity tools/parity/cases.json
+          swiftc -o weekdays App/Routine/RoutineModel.swift App/Routine/RoutinePlan.swift App/Routine/RoutineWeekRule.swift tools/parity/week/main.swift
+          ./weekdays
+          swiftc -o gymparity App/Gym/GymLoad.swift tools/parity/gym/main.swift
+          ./gymparity tools/parity/gym_cases.json
+          swiftc -swift-version 5 -O -o markets $(ls App/Tools/Markets{Engine,Clock,Hours,Data,News,Companies,IPO,Facts,Rules,Text,Reports,Span,Made,Sums,Study,Books,Economy,Impact}.swift) tools/parity/markets/*.swift
+          for p in engine rest india us; do ./markets $p; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots
+          name: shots-${{ matrix.part }}
           path: shots
           retention-days: 3

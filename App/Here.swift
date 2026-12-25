@@ -164,7 +164,7 @@ struct HereSheet: View {
                 }
             }
             .frame(height: 280)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Skin.r(20), style: .continuous))
 
             HStack(alignment: .center, spacing: 12) {
                 Image(systemName: Places.icon(saved?.kindID ?? (typed.isEmpty ? "here" : kind)))
@@ -197,7 +197,7 @@ struct HereSheet: View {
                 .foregroundStyle(.secondary)
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(MoneyLook.soft))
+        .background(RoundedRectangle(cornerRadius: Skin.r(26), style: .continuous).fill(MoneyLook.soft))
     }
 
     private var nameCard: some View {
@@ -210,7 +210,7 @@ struct HereSheet: View {
                 .onSubmit { if canSave { save() } }
                 .padding(.horizontal, 14)
                 .frame(height: 50)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Paper.page))
+                .background(RoundedRectangle(cornerRadius: Skin.r(14), style: .continuous).fill(Paper.page))
             HStack(spacing: 8) {
                 ForEach(Places.kinds) { k in
                     FilterPill(title: k.label, on: kind == k.id) { kind = k.id }
@@ -224,7 +224,7 @@ struct HereSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(MoneyLook.soft))
+        .background(RoundedRectangle(cornerRadius: Skin.r(26), style: .continuous).fill(MoneyLook.soft))
     }
 
     private var noteLine: some View {

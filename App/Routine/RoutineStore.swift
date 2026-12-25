@@ -165,6 +165,11 @@ final class RoutineStore: ObservableObject {
         }
     }
 
+    func waiting(_ now: Date = Date(), bed: Bool = false) -> RBlock? {
+        let day = RTime.today(now)
+        return toAnswer(now).last { (bed || $0.id != "bed") && phase(day, $0, now) == .start }
+    }
+
     func next(_ now: Date = Date()) -> RBlock? {
         let day = RTime.today(now), cur = RTime.nowRel(now), ans = answers(day)
         return effectiveToday(now).first { b in b.end > cur && !isOff(b, day) && ans[b.key] == nil && !begun(day, b) }
@@ -257,8 +262,7 @@ final class RoutineStore: ObservableObject {
     func answer(_ day: String, _ asked: RBlock, _ choice: String, project: String = "", rating: Int? = nil,
                 items: [String] = [], note: String = "", at: String? = nil, reason: String = "", asleep: Int? = nil, filed: Bool = false, gymTarget: String? = nil) {
         if asked.kind == "meal" && choice == "planned" {
-            guard !food(day, asked).isEmpty else { return }
-            keepMeal(day, asked)
+            if !food(day, asked).isEmpty { keepMeal(day, asked) }
         }
         let when = at ?? RTime.hhmm(Calendar.current.component(.hour, from: Date()) * 60 + Calendar.current.component(.minute, from: Date()))
         let fresh = !filed && day == RTime.today() && Routine.starts(asked.kind, choice) && phase(day, asked) != .over && startedAt(day, asked) == nil
@@ -390,10 +394,8 @@ final class RoutineStore: ObservableObject {
         switch b.kind {
         case "bed": toBed(day, b, at: at)
         case "gym": answer(day, b, "going", at: at)
-        case "wake", "meal":
-            change(day) { $0.started = ($0.started ?? [:]).merging([b.id: at]) { $1 } }
-            countOnTime(day, b, at: at)
-            write()
+        case "wake": answer(day, b, "up", at: at)
+        case "meal": answer(day, b, "planned", at: at)
         default:
             guard !begun(day, b) else { return }
             change(day) { d in
@@ -410,13 +412,24 @@ final class RoutineStore: ObservableObject {
 
     private func retime(_ day: String, _ b: RBlock, at: String) -> RBlock {
         guard day == RTime.today(), answers(day)[b.key] == nil,
-              !blocks(day).contains(where: { $0.key == b.key && $0.id != b.id }), let to = Routine.lateTo(b, at: RTime.rel(at)) else { return b }
+              !blocks(day).contains(where: { $0.key == b.key && $0.id != b.id }) else { return b }
+        if let to = Routine.earlyTo(b, at: RTime.rel(at)) { return early(day, b, to: to) }
+        guard let to = Routine.lateTo(b, at: RTime.rel(at)) else { return b }
         let there = RTime.clock(to)
         stretchBefore(day, b, to: there)
         var p = plan(day)
         guard p.delay(b.key, to: there, reason: "", note: "", now: at) else { return b }
         take(p)
         send("/api/routine/change", ["what": "delay", "day": day, "block": b.key, "at": there, "reason": "", "note": ""])
+        return blocks(day).first { $0.id == b.id } ?? b
+    }
+
+    private func early(_ day: String, _ b: RBlock, to: Int) -> RBlock {
+        for o in on() where o.day == day && o.open.isEmpty && !RoutinePlan.isSmall(o.block) && o.block.end > to
+            && o.block.start < to && !blocks(day).contains(where: { $0.key == o.block.key && $0.id != o.block.id }) {
+            length(day, o.block, max(5, to - o.block.start), every: false)
+        }
+        move(day, b, to: RTime.clock(to), every: false, push: true)
         return blocks(day).first { $0.id == b.id } ?? b
     }
 
@@ -437,13 +450,16 @@ final class RoutineStore: ObservableObject {
             let a = ans[b.key]
             if let a, !Routine.starts(b.kind, a.choice) { continue }
             let from = RTime.rel(s), until = Routine.until(b, from: from)
-            let said = a != nil && a?.choice != "going"
             let open = openEnd(day, b, now)
-            guard !open.isEmpty || cur < until + (said ? 0 : Routine.grace(b)) || waitsForNext(day, b, until: until, cur: cur, in: p, ans) else { continue }
+            guard !open.isEmpty || (RoutinePlan.isSmall(b) ? cur < until : begunAfter(day, b, from, in: p) == nil) else { continue }
             let mine = d.details?[b.key] ?? RoutineDetail()
             var o = RoutineOn(day: day, block: b, from: from, until: until, note: [b.project, mine.note].filter { !$0.isEmpty }.joined(separator: ", "))
             o.open = open
             o.due = d.due(b)
+            o.then = Routine.nextUp(b, in: p) { n in
+                ans[n.key] != nil || startedAt(day, n) != nil || (d.ahead ?? []).contains(n.key)
+                    || Routine.phase(n, begun: false, cur: cur, ring: settings.ringSet) == .over
+            }
             if b.kind == "meal" { o.note = a?.choice == "planned" ? food(day, b) : a?.note ?? "" }
             if !mine.instead.isEmpty {
                 o.instead = mine.instead
@@ -463,9 +479,14 @@ final class RoutineStore: ObservableObject {
 
     func onNow(_ day: String, _ b: RBlock, _ now: Date = Date()) -> RoutineOn? { on(now).first { $0.day == day && $0.block.id == b.id } }
 
-    private func waitsForNext(_ day: String, _ b: RBlock, until: Int, cur: Int, in p: RoutinePlan, _ ans: [String: RoutineAnswer]) -> Bool {
-        guard cur >= until, let n = Routine.nextUp(b, until: until, in: p, answers: ans), n.start <= cur else { return false }
-        return ans[n.key] == nil && startedAt(day, n) == nil
+    private func begunAfter(_ day: String, _ b: RBlock, _ from: Int, in p: RoutinePlan) -> Int? {
+        let bed = answers(day)["bed"].flatMap { $0.choice == "bed" ? RTime.rel($0.at) : nil }
+        let rest = p.blocks().compactMap { n -> Int? in
+            guard n.id != b.id, n.kind != "wake", n.kind != "bed", !RoutinePlan.isSmall(n), !p.isOff(n), let s = startedAt(day, n) else { return nil }
+            let at = RTime.rel(s)
+            return (at, n.start) > (from, b.start) ? at : nil
+        }
+        return (rest + [bed].compactMap { $0 }.filter { $0 >= from }).min()
     }
 
     private func goesOn(_ day: String, _ b: RBlock) -> Bool { blocks(day).contains { $0.key == b.key && $0.start > b.start } }
@@ -505,7 +526,10 @@ final class RoutineStore: ObservableObject {
         write()
     }
 
+    func setListed(_ day: String, _ b: RBlock, _ items: [String]) { UserDefaults.standard.set([day + "|" + b.key: items], forKey: "routine.listed") }
+
     func usualItems(_ day: String, _ b: RBlock) -> [String] {
+        if !b.items.isEmpty, let own = UserDefaults.standard.dictionary(forKey: "routine.listed")?[day + "|" + b.key] as? [String] { return own }
         switch b.items {
         case "morning": return dayData(day).late?.short == true ? Routine.quickItems(settings.morning) : settings.morning
         case "night": return settings.night
@@ -515,9 +539,14 @@ final class RoutineStore: ObservableObject {
 
     private func finishOthers(_ day: String, _ b: RBlock, at: String) {
         guard !RoutinePlan.isSmall(b) else { return }
-        let was = silent
+        let was = silent, p = bare(day), ans = answers(day), d = dayData(day)
         silent = true; defer { silent = was }
-        for o in on() where o.day == day && o.block.id != b.id { finish(day, o.block, at: at) }
+        for o in p.blocks() where o.key != b.key && o.kind != "wake" && o.kind != "bed" && d.finished?[o.id] == nil && !p.isOff(o) {
+            guard let s = startedAt(day, o), ans[o.key].map({ Routine.starts(o.kind, $0.choice) }) ?? true else { continue }
+            let from = RTime.rel(s), small = RoutinePlan.isSmall(o)
+            let end = small ? min(RTime.rel(at), Routine.until(o, from: from)) : begunAfter(day, o, from, in: p) ?? RTime.rel(at)
+            finish(day, o, at: RTime.clock(max(from, end)))
+        }
     }
 
     func partly(_ day: String, _ b: RBlock) -> Bool { b.kind == "meal" && answers(day)[b.key]?.choice == "planned" && food(day, b) != usualFood(day, b) }
@@ -542,13 +571,12 @@ final class RoutineStore: ObservableObject {
         silent = true; defer { silent = was }
         lapse(day, cur, now)
         for b in blocks(day) where dayData(day).finished?[b.id] == nil && !isOff(b, day) {
-            guard ans[b.key] == nil || ans[b.key]?.choice == "going", let s = startedAt(day, b) else { continue }
-            let until = Routine.until(b, from: RTime.rel(s))
-            guard cur >= until + Routine.grace(b) else { continue }
+            guard b.kind != "wake", b.kind != "bed", ans[b.key] == nil || ans[b.key]?.choice == "going", let s = startedAt(day, b) else { continue }
             if !openEnd(day, b, now).isEmpty { continue }
-            if waitsForNext(day, b, until: until, cur: cur, in: bare(day), ans) { continue }
-            if b.kind == "gym" && neverLeft(day) { unstart(day, b); continue }
-            finish(day, b, at: RTime.clock(until))
+            let from = RTime.rel(s), until = Routine.until(b, from: from)
+            if b.kind == "gym" && cur >= until + Routine.grace(b) && neverLeft(day) { unstart(day, b); continue }
+            guard let end = RoutinePlan.isSmall(b) ? (cur >= until ? until : nil) : begunAfter(day, b, from, in: bare(day)) else { continue }
+            finish(day, b, at: RTime.clock(max(from, end)))
         }
     }
 
@@ -613,53 +641,63 @@ final class RoutineStore: ObservableObject {
     }
     static func asksStars(_ b: RBlock) -> Bool { b.rate == "focus" || b.rate == "workout" }
 
-    func doneNow(_ day: String, id: String) -> Bool {
-        closeOver()
-        guard let o = on().first(where: { $0.day == day && $0.block.id == id }) else { return true }
-        finish(day, o.block)
-        return !Self.asksStars(o.block) || answers(day)[o.block.key]?.choice != "done"
-    }
-
     func live() {
         #if targetEnvironment(simulator)
         if Shots.on { return }
         #endif
         let keep = UserDefaults.standard
-        guard let o = on().first else {
+        let o = on().first
+        guard let n = waiting(bed: true).map({ waitCard($0, o) }) ?? o.map({ liveCard($0) }) else {
             if keep.data(forKey: LiveTimer.dayKey) != nil {
                 keep.removeObject(forKey: LiveTimer.dayKey)
                 LiveTimer.show("day", start: false)
             }
             return
         }
-        guard let data = try? JSONEncoder().encode(liveCard(o)) else { return }
+        guard let data = try? JSONEncoder().encode(n) else { return }
         keep.set(data, forKey: LiveTimer.dayKey)
-        LiveTimer.show("day", start: keep.string(forKey: LiveTimer.dayShown) != o.tag)
+        LiveTimer.show("day", start: keep.string(forKey: LiveTimer.dayShown) != n.tag)
     }
     func liveCard(_ o: RoutineOn) -> DayNow {
-        let n = upcoming(), to = RTime.clock(o.until)
-        let then = n.map { "then " + Self.low($0.title) }
+        let next = o.then.map { wait(o.day, $0, o) }
         if !o.open.isEmpty {
             return DayNow(tag: o.tag, title: o.title, icon: Routine.icon(o.block), line: o.open == "out" ? "Ends when you're back home" : o.open == "game" ? "Ends when you stop" : "Ends when you hang up",
-                          over: "", more: false, gym: o.block.kind == "gym", start: o.start,
-                          end: o.start.addingTimeInterval(Double(Routine.longest) * 60), open: o.open)
+                          more: false, gym: o.block.kind == "gym", start: o.start,
+                          end: o.start.addingTimeInterval(Double(Routine.longest) * 60), open: o.open, next: next)
         }
-        return DayNow(tag: o.tag, title: o.title, icon: Routine.icon(o.block), line: "Until " + to + (then.map { ", " + $0 } ?? ""),
-                      over: "Was until " + to + (then.map { ", " + $0 } ?? ""), more: canAdd(o), gym: o.block.kind == "gym",
-                      start: o.start, end: o.end)
+        let then = o.then.map { "then " + Self.low($0.title) }
+        return DayNow(tag: o.tag, title: o.title, icon: Routine.icon(o.block), line: "Until " + RTime.clock(o.last) + (then.map { ", " + $0 } ?? ""),
+                      more: canAdd(o), gym: o.block.kind == "gym", start: o.start, end: o.to, next: next)
     }
-    func thenLine(_ o: RoutineOn) -> String {
-        upcoming().map { "Then " + Self.low($0.title) + " at " + $0.at } ?? "Nothing after it today"
+    func waitCard(_ b: RBlock, _ o: RoutineOn?) -> DayNow {
+        let day = RTime.today(), w = wait(day, b, o), at = RTime.moment(day, b.at) ?? Date()
+        return DayNow(tag: w.tag, title: w.title, icon: w.icon, line: w.line, more: false, gym: false, start: at,
+                      end: at.addingTimeInterval(Double(Routine.longest) * 60), wait: w)
     }
+    private func wait(_ day: String, _ b: RBlock, _ o: RoutineOn?) -> DayWait {
+        let eats = b.kind == "meal" ? food(day, b) : ""
+        return DayWait(tag: day + "|" + b.id, title: b.bare, icon: Routine.icon(b), line: !eats.isEmpty ? eats : o.map { $0.title + " is still on" } ?? "Until " + b.endClock,
+                       at: b.at, yes: Routine.press(b.kind).text, early: startWord(b))
+    }
+    func startWord(_ b: RBlock) -> String { b.kind == "bed" ? Routine.press(b.kind).text : "Start " + Self.low(b.bare) }
     static func low(_ title: String) -> String {
         let t = title.components(separatedBy: " · ")[0]
         return t.hasPrefix("PC ") ? t : t.prefix(1).lowercased() + t.dropFirst()
     }
 
-    func liveButton(_ tag: String, more: Bool) async {
+    func liveButton(_ tag: String, _ act: String) async {
         closeOver()
-        if let o = on().first(where: { $0.tag == tag }) {
-            if more { self.more(o.day, id: o.block.id) } else { finish(o.day, o.block) }
+        let p = tag.split(separator: "|").map(String.init)
+        if p.count > 1, p[0] == RTime.today(), let b = blocks(p[0]).first(where: { $0.id == p[1] }) {
+            switch act {
+            case "more": if on().contains(where: { $0.tag == tag }) { more(p[0], id: b.id) }
+            case "start": start(p[0], id: b.id)
+            case "cancel" where answers(p[0])[b.key] == nil:
+                cancel(p[0], b)
+                if answers(p[0])[b.key] != nil { askWhy(p[0], b) }
+            default: break
+            }
+            Task { await RoutineSync.shared.hush(p[0], b.key) }
         }
         live()
         await RoutineAlarms.shared.apply()
@@ -728,15 +766,15 @@ final class RoutineStore: ObservableObject {
         if day != today { return day < today ? .over : .start }
         if startedAt(day, b) != nil, onNow(day, b, now) != nil { return .on }
         if b.kind == "bed" || b.kind == "wake" { return .start }
-        if dayData(day).finished?[b.id] != nil { return .over }
-        return Routine.phase(b, begun: begun(day, b) || answers(day)[b.key]?.choice == "going", cur: RTime.nowRel(now), ring: settings.ringSet)
+        if dayData(day).finished?[b.id] != nil || startedAt(day, b) != nil { return .over }
+        return Routine.phase(b, begun: false, cur: RTime.nowRel(now), ring: settings.ringSet)
     }
 
     func step(_ day: String, _ b: RBlock, _ now: Date = Date()) -> (title: String, direct: Bool) {
         let p = phase(day, b, now)
-        if p == .over && b.kind != "bed" && b.kind != "wake" { return ("Answer", false) }
-        if p == .on { return (onNow(day, b, now)?.over(now) ?? true ? "Done" : "Add details", false) }
-        return b.kind == "bed" ? (Routine.press(b.kind).text, false) : (Routine.press(b.kind).text, !Routine.press(b.kind).opens)
+        if p == .over && b.kind != "bed" && b.kind != "wake" { return ("Log it", false) }
+        if p == .on { return ("Details", false) }
+        return (Routine.press(b.kind).text, b.kind != "bed")
     }
 
     func explain(_ day: String, _ b: RBlock, reason: String, note: String) {
@@ -845,8 +883,24 @@ final class RoutineStore: ObservableObject {
     }
 
     func cancel(_ day: String, _ block: RBlock, reason: String = "", note: String = "") {
-        if block.kind == "event" { removeEvent(day, block.id); return }
+        if block.kind == "event" && offTheDay(day, block) { removeEvent(day, block.id); return }
         answer(day, block, Routine.cancelChoice(block.kind), note: note, reason: reason)
+    }
+    func offTheDay(_ day: String, _ b: RBlock) -> Bool {
+        guard b.kind == "event", answers(day)[b.key] == nil, phase(day, b) != .over, let e = (dayData(day).events ?? []).first(where: { $0.id == b.id }) else { return false }
+        return day != RTime.today() || b.start > RTime.nowRel() || !e.covers.isEmpty || (dayData(day).pauses ?? [:]).contains { $0.value.by == e.id }
+    }
+    func drop(_ day: String, _ b: RBlock) -> Bool {
+        let a = answers(day)[b.key]
+        if a == nil || a?.choice == "going" || onNow(day, b) != nil { withAnimation { cancel(day, b) } }
+        Task { await RoutineSync.shared.hush(day, b.key) }
+        return answers(day)[b.key] != nil
+    }
+    func askWhy(_ day: String, _ b: RBlock) {
+        askDay = day
+        askBlock = b.id
+        askWhat = "cancel"
+        MooLink.shared.tab = "routineask"
     }
 
     func saveEvent(_ day: String, _ ev: RoutineEvent) {

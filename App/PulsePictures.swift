@@ -77,14 +77,14 @@ private struct PulseThumb: View {
                     .resizable()
                     .scaledToFill()
                     .frame(width: width, height: h)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: Skin.r(12), style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: Skin.r(12), style: .continuous))
                     .onTapGesture(perform: tap)
                     .accessibilityLabel("Photo")
                     .accessibilityAddTraits(.isButton)
                     .accessibilityHint("Opens it full screen")
             } else {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: Skin.r(12), style: .continuous)
                     .fill(Color(uiColor: .tertiarySystemFill))
                     .frame(width: width, height: width * 0.66)
                     .overlay {
@@ -98,7 +98,7 @@ private struct PulseThumb: View {
                             ProgressView()
                         }
                     }
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: Skin.r(12), style: .continuous))
                     .onTapGesture { if failed { Task { await get() } } }
                     .accessibilityLabel(failed ? "Photo didn't load. Tap to try again" : "Photo loading")
             }

@@ -242,8 +242,8 @@ struct StillPage: View {
             if auto, active {
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.3))
-                        Capsule().fill(Color.white).frame(width: max(1, g.size.width) * min(1, at / Self.stay))
+                        Pill().fill(Color.white.opacity(0.3))
+                        Pill().fill(Color.white).frame(width: max(1, g.size.width) * min(1, at / Self.stay))
                     }
                     .frame(height: 2)
                     .frame(maxHeight: .infinity)

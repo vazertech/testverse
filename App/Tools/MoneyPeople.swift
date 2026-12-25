@@ -43,7 +43,7 @@ struct MoneyPeople: View {
         .scrollContentBackground(.hidden)
         .background(Paper.page)
         .blackBar()
-        .navigationTitle("People")
+        .navigationTitle("People").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
     }

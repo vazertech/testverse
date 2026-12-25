@@ -97,6 +97,7 @@ struct MoneyTool: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("tools.money.connect") private var connectOpen = true
     var inTab = false
+    var bankOnly = false
     @State private var month = MoneyMath.monthStart(Date())
     @State private var bucketOpen: BucketOpen?
     @State private var editing: MoneyEditTarget?
@@ -113,6 +114,21 @@ struct MoneyTool: View {
     private var isThisMonth: Bool { Calendar.current.isDate(month, equalTo: Date(), toGranularity: .month) }
 
     var body: some View {
+        if bankOnly { bankAlone } else { page }
+    }
+
+    private var bankAlone: some View {
+        bankPage
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText, .plainText, .text]) { importCSV($0) }
+            .alert("CSV import", isPresented: Binding(get: { importNote != nil }, set: { if !$0 { importNote = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(importNote ?? "")
+            }
+            .navigationDestination(isPresented: $showReport) { MoneyReport(month: month) }
+    }
+
+    @ViewBuilder private var page: some View {
         let st = MoneyStats(book: store.book, month: month)
         let sp = MoneyMonthSplit(stats: st, book: store.book)
         VStack(spacing: 0) {
@@ -133,9 +149,10 @@ struct MoneyTool: View {
             }
             .onSheet()
         }
-        .background(Color.black)
+        .background(TopBar.ground)
         .scrollDismissesKeyboard(.interactively)
         .toolbar(.hidden, for: .navigationBar)
+        .modifier(MarketsDoor())
         .sheet(item: $editing) { t in
             MoneyEditor(target: t) { e in delete(e) }
         }
@@ -241,8 +258,8 @@ struct MoneyTool: View {
             .foregroundStyle(solid ? MoneyLook.onSolid : Color.primary)
             .frame(maxWidth: .infinity)
             .frame(height: 64)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(solid ? MoneyLook.solid : MoneyLook.soft))
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(solid ? MoneyLook.solid : MoneyLook.soft))
+            .contentShape(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -317,7 +334,7 @@ struct MoneyTool: View {
             VStack(alignment: .leading, spacing: 10) {
                 spentVsSaved(sp)
                 MoneySplitBar(parts: parts)
-                Text(splitLine(sp)).font(.footnote).foregroundStyle(over ? Color.red : Color.secondary)
+                Text(splitLine(sp)).font(.footnote).foregroundStyle(over ? Skin.c(.red) : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !middle.isEmpty {
@@ -330,12 +347,12 @@ struct MoneyTool: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
     }
 
     private func spentVsSaved(_ sp: MoneyMonthSplit) -> some View {
         let hasIn: Bool = sp.earned > 0
-        let savedInk: Color = hasIn && sp.saved < 0 ? Color.red : MoneyLook.inInk
+        let savedInk: Color = hasIn && sp.saved < 0 ? Skin.c(.red) : MoneyLook.inInk
         let savedText: String = hasIn ? MoneySaving.signed(sp.saved) : "–"
         return HStack(alignment: .bottom) {
             Button {
@@ -410,7 +427,7 @@ struct MoneyTool: View {
                 Circle().fill(p.color).frame(width: 10, height: 10)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(p.name).font(.system(size: 16, weight: .medium)).lineLimit(1)
-                    Text(sub).font(.footnote).foregroundStyle(over ? Color.red : Color.secondary).lineLimit(1)
+                    Text(sub).font(.footnote).foregroundStyle(over ? Skin.c(.red) : Color.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 Text(MoneyFmt.short(p.amount)).font(.system(size: 16, weight: .semibold)).monospacedDigit()
@@ -432,13 +449,13 @@ struct MoneyTool: View {
                 ZStack {
                     Circle().stroke(Color.primary.opacity(0.08), lineWidth: 7)
                     Circle().trim(from: 0, to: plan > 0 ? min(1, spent / plan) : 0)
-                        .stroke(spent > plan && plan > 0 ? Color.red : Color.primary, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        .stroke(spent > plan && plan > 0 ? Skin.c(.red) : Color.primary, style: StrokeStyle(lineWidth: 7, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
                 .frame(width: 46, height: 46)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Monthly budget").font(.system(size: 16, weight: .semibold))
-                    Text(budgetWords(spent, plan)).font(.subheadline).foregroundStyle(spent > plan && plan > 0 ? Color.red : Color.secondary)
+                    Text(budgetWords(spent, plan)).font(.subheadline).foregroundStyle(spent > plan && plan > 0 ? Skin.c(.red) : Color.secondary)
                         .lineLimit(2)
                 }
                 Spacer(minLength: 6)
@@ -452,7 +469,7 @@ struct MoneyTool: View {
                 }
             }
             .padding(16)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+            .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(plan > 0 ? "Change the monthly budget" : "Set a monthly budget")
@@ -484,7 +501,7 @@ struct MoneyTool: View {
                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                 }
                 .padding(14)
-                .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+                .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
             }
             .buttonStyle(.plain)
         }
@@ -523,11 +540,16 @@ struct MoneyTool: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
     }
 
     private var moreRows: some View {
         VStack(spacing: 0) {
+            NavigationLink { MarketsHome() } label: {
+                moreLabel("Markets", "chart.line.uptrend.xyaxis", "India and US prices, news, new issues, paper money")
+            }
+            .buttonStyle(.plain)
+            Divider().padding(.leading, 50)
             moreLink("Report", "chart.bar", "Months, kinds, who got the most") { showReport = true }
             Divider().padding(.leading, 50)
             NavigationLink { MoneyPeople() } label: {
@@ -545,7 +567,7 @@ struct MoneyTool: View {
             }
             .buttonStyle(.plain)
         }
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
     }
 
     private var bankPage: some View {
@@ -559,7 +581,7 @@ struct MoneyTool: View {
         .background(Paper.page)
         .blackBar()
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Bank messages")
+        .navigationTitle("Bank messages").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
@@ -708,7 +730,7 @@ struct MoneyTool: View {
                 Button { addPasted() } label: {
                     Text("Add it").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 20).padding(.vertical, 9)
-                        .background(Capsule().fill(acc))
+                        .background(Pill().fill(acc))
                 }
                 .buttonStyle(ToolPress())
                 .disabled(empty)
@@ -823,8 +845,8 @@ struct MoneyTool: View {
             .foregroundStyle(acc)
         }
         .padding(.horizontal, 18).padding(.vertical, 13)
-        .background(Capsule().fill(Paper.card))
-        .overlay(Capsule().strokeBorder(Paper.line, lineWidth: 1))
+        .background(Pill().fill(Paper.card))
+        .overlay(Pill().strokeBorder(Paper.line, lineWidth: 1))
         .shadow(color: .black.opacity(0.08), radius: 14, y: 4)
         .padding(.horizontal, 16).padding(.bottom, 8)
         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -866,7 +888,7 @@ struct MoneyRing: View {
             Circle().stroke(Color.primary.opacity(0.08), lineWidth: 10)
             Circle()
                 .trim(from: 0, to: min(1, v))
-                .stroke(v > 1 ? Color.red : color, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                .stroke(v > 1 ? Skin.c(.red) : color, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             VStack(spacing: 0) {
                 Text("\(Int((v * 100).rounded()))%").font(.system(size: 19, weight: .semibold)).monospacedDigit()
@@ -1000,9 +1022,9 @@ struct MoneyEditor: View {
                             onDelete(target.entry)
                             dismiss()
                         } label: {
-                            Label("Delete", systemImage: "trash").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.red)
+                            Label("Delete", systemImage: "trash").font(.system(size: 16, weight: .semibold)).foregroundStyle(Skin.c(.red))
                                 .frame(maxWidth: .infinity, minHeight: 50)
-                                .background(Capsule().fill(Color.red.opacity(0.1)))
+                                .background(Pill().fill(Skin.c(.red).opacity(0.1)))
                         }
                         .buttonStyle(ToolPress())
                     }
@@ -1011,7 +1033,7 @@ struct MoneyEditor: View {
             }
             .background(Paper.page)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(title)
+            .navigationTitle(title).v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -1071,7 +1093,7 @@ struct MoneyEditor: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
     }
 
     private var amountCard: some View {
@@ -1113,7 +1135,7 @@ struct MoneyEditor: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 11)
-                    .background(Capsule().fill(acc.opacity(0.1)))
+                    .background(Pill().fill(acc.opacity(0.1)))
                 }
                 .buttonStyle(ToolPress())
             }
@@ -1197,7 +1219,7 @@ struct MoneyEditor: View {
                 Text(abs(rest) < 0.005 ? "All of it split"
                      : rest > 0 ? "\(MoneyFmt.rupees(rest)) left in \(MoneyKind.of(e.category).name)"
                      : "\(MoneyFmt.rupees(-rest)) more than the payment")
-                    .font(.footnote).foregroundStyle(rest < -0.005 ? Color.red : Color.secondary)
+                    .font(.footnote).foregroundStyle(rest < -0.005 ? Skin.c(.red) : Color.secondary)
             }
         }
         .padding(16)

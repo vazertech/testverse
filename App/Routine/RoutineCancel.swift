@@ -13,10 +13,9 @@ struct RtCancel: View {
     @State private var note = ""
     @State private var ready = false
 
-    private var mine: RoutineEvent? {
-        guard store.answers(day)[block.key] == nil, store.phase(day, block) != .over else { return nil }
-        return (store.dayData(day).events ?? []).first { $0.id == block.id }
-    }
+    private var mine: RoutineEvent? { store.offTheDay(day, block) ? (store.dayData(day).events ?? []).first { $0.id == block.id } : nil }
+    private var gone: RoutineAnswer? { store.answers(day)[block.key].flatMap { RtDone.off($0) ? $0 : nil } }
+    private var said: Bool { picking || reason != (gone?.reason ?? "") || words != (gone?.note ?? "") }
     private var isToday: Bool { day == RTime.today() }
     private var words: String { note.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -24,7 +23,7 @@ struct RtCancel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Cancel " + RoutineStore.low(block.title)).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    Text(gone == nil ? "Cancel " + RoutineStore.low(block.title) : block.bare + " is cancelled").font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                     Text(block.at + " to " + block.endClock).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 if let e = mine {
@@ -36,7 +35,7 @@ struct RtCancel: View {
                     .buttonStyle(.plain)
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
-                        RtHeading(text: "Why?")
+                        RtHeading(text: gone == nil ? "Why?" : "Why? Only if you like.")
                         RtWhyNot(day: day, block: block, reason: Binding(get: { picking ? "" : reason }, set: { reason = $0; picking = false }),
                                  picking: Binding(get: { picking }, set: { on in withAnimation { picking = on }; if on { reason = "" } }))
                     }
@@ -56,16 +55,26 @@ struct RtCancel: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Paper.page)
         .safeAreaInset(edge: .bottom) {
-            RtButton(title: picking ? "Save" : mine == nil ? "Mark as cancelled" : "Take it off the day", sub: picking ? other.words : "", action: save)
-                .disabled(picking && other.isEmpty)
-                .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 12)
-                .background(Paper.page)
+            RtDuo {
+                RtButton(title: picking ? "Save" : gone != nil ? (said ? "Save" : "OK") : mine == nil ? "Mark as cancelled" : "Take it off the day", sub: picking ? other.words : "", action: save)
+                    .disabled(picking && other.isEmpty)
+                if let a = gone, !picking {
+                    RtButton(title: "Undo", strong: false) {
+                        withAnimation { store.undo(a) }
+                        Haptic.tap()
+                        done()
+                    }
+                }
+            }
+            .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 12)
+            .background(Paper.page)
         }
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard !ready else { return }
             ready = true
-            if start == "else" { picking = true; other = picked ?? RtOther() } else { reason = start }
+            if start == "else" { picking = true; other = picked ?? RtOther() } else { reason = start.isEmpty ? gone?.reason ?? "" : start }
+            note = gone?.note ?? ""
         }
     }
 
@@ -89,7 +98,8 @@ struct RtCancel: View {
     }
 
     private func save() {
-        let was = store.answers(day)[block.key], settled = was != nil && was?.choice != "going" && store.onNow(day, block) == nil
+        if gone != nil && !said { done(); return }
+        let was = store.answers(day)[block.key], settled = was != nil && gone == nil && was?.choice != "going" && store.onNow(day, block) == nil
         if mine != nil { store.removeEvent(day, block.id); Haptic.done() } else if picking {
             let ahead = store.onNow(day, block) == nil && block.start > RTime.nowRel()
             if settled || !isToday || ahead {

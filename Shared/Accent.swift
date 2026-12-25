@@ -2,6 +2,8 @@ import SwiftUI
 
 enum Accent: String, CaseIterable, Identifiable {
     case green, blue, purple, pink, orange, teal
+    case red
+    static let allCases: [Accent] = [.green, .blue, .purple, .pink, .orange, .teal]
     var id: String { rawValue }
     var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
     var color: Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? Self.ui(bright: self) : Self.ui(deep: self) }) }
@@ -16,6 +18,7 @@ enum Accent: String, CaseIterable, Identifiable {
         case .pink: return hex(0xFF377E)
         case .orange: return hex(0xFF9500)
         case .teal: return hex(0x12B5A6)
+        case .red: return hex(0xFF3B55)
         }
     }
 
@@ -27,6 +30,7 @@ enum Accent: String, CaseIterable, Identifiable {
         case .pink: return hex(0xD61F63)
         case .orange: return hex(0xB85600)
         case .teal: return hex(0x0E8077)
+        case .red: return hex(0xE60023)
         }
     }
 
@@ -35,6 +39,7 @@ enum Accent: String, CaseIterable, Identifiable {
     }
 
     static var current: Accent {
-        Accent(rawValue: (MooGroup.defaults ?? .standard).string(forKey: "moo.accent") ?? "") ?? .green
+        if Skin.saved { return .red }
+        return Accent(rawValue: (MooGroup.defaults ?? .standard).string(forKey: "moo.accent") ?? "") ?? .green
     }
 }

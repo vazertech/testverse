@@ -8,7 +8,7 @@ struct PlanDate: View {
             get: { RTime.date(day) ?? Date() },
             set: { day = RTime.iso.string(from: $0); dismiss() }
         ), displayedComponents: .date)
-        .datePickerStyle(.graphical).padding().navigationTitle("Plan a date")
+        .datePickerStyle(.graphical).padding().navigationTitle("Plan a date").v2Bar()
     }
 }
 
@@ -33,7 +33,7 @@ struct GymDaysEditor: View {
                     }.accessibilityValue(days.contains(key) ? "Gym" : "Rest")
                 }
             } footer: { Text("Choose at least one day. Days already started or moved keep their plan.") }
-        }.navigationTitle("Gym days")
+        }.navigationTitle("Gym days").v2Bar()
         .toolbar {
             Button("Save") {
                 saving = true
@@ -68,7 +68,7 @@ struct GymDestination: View {
                 done()
             }.buttonStyle(.borderedProminent).disabled(conflict != nil)
             Spacer()
-        }.padding().navigationTitle("Move gym")
+        }.padding().navigationTitle("Move gym").v2Bar()
         .onAppear {
             for n in 1...14 {
                 date = RTime.date(RTime.add(max(day, RTime.today()), n)) ?? Date()

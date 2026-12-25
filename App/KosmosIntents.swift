@@ -3,10 +3,10 @@ import Foundation
 import SwiftUI
 
 enum RoutineCommand: String, AppEnum {
-    case start, finish, delay, bedtime, next, deficit
+    case start, cancel, delay, bedtime, next, deficit
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Routine action"
     static var caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-        .start: "Start", .finish: "Finish", .delay: "Delay", .bedtime: "Going to bed", .next: "What’s next", .deficit: "My deficit"]
+        .start: "Start", .cancel: "Cancel", .delay: "Delay", .bedtime: "Going to bed", .next: "What’s next", .deficit: "My deficit"]
 }
 
 struct DayAction: AppIntent {
@@ -42,14 +42,10 @@ struct DayAction: AppIntent {
                 s.start(day, id: b.id)
                 line = "Started \(b.bare)."
             }
-        case .finish:
-            if let b = running {
-                if ["wake","meal"].contains(b.kind), s.answers(day)[b.key] == nil {
-                    line = "Open the activity to confirm the details."
-                } else {
-                    s.finish(day,b)
-                    line = "Finished \(b.bare)."
-                }
+        case .cancel:
+            if let b = due {
+                _ = s.drop(day, b)
+                line = "Cancelled \(b.bare)."
             }
         case .delay:
             if let b = due {
@@ -175,7 +171,7 @@ struct KosmosPhrases: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: DayAction(.next), phrases: ["What’s next in \(.applicationName)"], shortTitle: "What’s next", systemImageName: "clock")
         AppShortcut(intent: DayAction(.start), phrases: ["Start my block in \(.applicationName)"], shortTitle: "Start activity", systemImageName: "play")
-        AppShortcut(intent: DayAction(.finish), phrases: ["Finish my block in \(.applicationName)"], shortTitle: "Finish activity", systemImageName: "checkmark")
+        AppShortcut(intent: DayAction(.cancel), phrases: ["Cancel my block in \(.applicationName)"], shortTitle: "Cancel activity", systemImageName: "xmark")
         AppShortcut(intent: DayAction(.delay), phrases: ["Delay my block in \(.applicationName)"], shortTitle: "Delay activity", systemImageName: "clock.arrow.circlepath")
         AppShortcut(intent: DayAction(.bedtime), phrases: ["Going to bed with \(.applicationName)"], shortTitle: "Going to bed", systemImageName: "moon")
         AppShortcut(intent: DayAction(.deficit), phrases: ["My deficit in \(.applicationName)"], shortTitle: "My deficit", systemImageName: "fork.knife")

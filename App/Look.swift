@@ -5,11 +5,15 @@ import WidgetKit
 @MainActor
 final class Look: ObservableObject {
     static let shared = Look()
-    @Published var accent: Accent = Accent(rawValue: UserDefaults.standard.string(forKey: "moo.accent") ?? "") ?? .green {
+    var accent: Accent {
+        get { Skin.v2 ? .red : picked }
+        set { picked = newValue }
+    }
+    @Published private var picked: Accent = Accent(rawValue: UserDefaults.standard.string(forKey: "moo.accent") ?? "") ?? .green {
         didSet {
-            UserDefaults.standard.set(accent.rawValue, forKey: "moo.accent")
+            UserDefaults.standard.set(picked.rawValue, forKey: "moo.accent")
             push()
-            MooGroup.defaults?.set(accent.rawValue, forKey: "moo.accent")
+            MooGroup.defaults?.set(picked.rawValue, forKey: "moo.accent")
             WidgetCenter.shared.reloadAllTimelines()
         }
     }
@@ -26,16 +30,16 @@ final class Look: ObservableObject {
     static let tabNames: [(key: String, name: String)] = [("health", "Health"), ("updates", "Activity"), ("you", "You")]
 
     init() {
-        if MooGroup.defaults?.string(forKey: "moo.accent") != accent.rawValue { MooGroup.defaults?.set(accent.rawValue, forKey: "moo.accent") }
+        if MooGroup.defaults?.string(forKey: "moo.accent") != picked.rawValue { MooGroup.defaults?.set(picked.rawValue, forKey: "moo.accent") }
     }
 
-    func accent(for tab: String) -> Accent { tab == "chats" ? accent : tabs[tab] ?? Self.tabDefaults[tab] ?? accent }
+    func accent(for tab: String) -> Accent { Skin.v2 ? .red : tab == "chats" ? accent : tabs[tab] ?? Self.tabDefaults[tab] ?? accent }
 
     func push() {
         TabState.shared.web?.evaluateJavaScript("window.MooIOS && window.MooIOS.accent('\(accent(for: TabState.shared.lit).rawValue)')")
     }
 
-    static var js: String { "window.__mooAccent = '\(shared.accent(for: TabState.shared.lit).rawValue)';" }
+    static var js: String { "window.__mooAccent = '\(shared.accent(for: TabState.shared.lit).rawValue)';" + Design.js }
 }
 
 struct AccentPicker: View {

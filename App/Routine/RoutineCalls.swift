@@ -73,7 +73,7 @@ struct RtCallRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle("Wait while I'm on a call", isOn: Binding(get: { calls.enabled }, set: { calls.enabled = $0 })).tint(.green)
+            Toggle("Wait while I'm on a call", isOn: Binding(get: { calls.enabled }, set: { calls.enabled = $0 })).tint(Skin.on)
             Text("What comes due vibrates once and rings when you hang up.")
                 .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }

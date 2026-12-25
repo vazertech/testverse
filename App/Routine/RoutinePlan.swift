@@ -336,6 +336,12 @@ extension Routine {
         b.kind == "brk" && b.of.isEmpty && !RoutinePlan.travel.contains(b.id) && b.mins <= brief && cur >= max(b.start, rang ?? 0) + b.mins
     }
 
+    static func earlyTo(_ b: RBlock, at: Int) -> Int? {
+        guard ["bath", "meal", "work", "brk", "game", "gym", "call", "wind", "event"].contains(b.kind), b.of.isEmpty, b.group != "sun",
+              b.start - at > onTime else { return nil }
+        return at / 5 * 5
+    }
+
     static func lateTo(_ b: RBlock, at: Int) -> Int? {
         guard ["bath", "meal", "work", "brk", "game", "gym", "call"].contains(b.kind), b.of.isEmpty, at - b.start > onTime else { return nil }
         return at / 5 * 5
@@ -455,15 +461,9 @@ extension Routine {
             return (r.day, r.b, at)
         }
     }
-    static func nextUp(_ b: RBlock, until: Int, in p: RoutinePlan, answers: [String: RoutineAnswer]) -> RBlock? {
+    static func nextUp(_ b: RBlock, in p: RoutinePlan, gone: (RBlock) -> Bool) -> RBlock? {
         guard !RoutinePlan.isSmall(b) else { return nil }
-        let next = p.blocks().first { n in
-            guard n.start > b.start, n.key != b.key, !RoutinePlan.isSmall(n), !p.isOff(n) else { return false }
-            if let a = answers[n.key], ["none", "skip", "tomorrow"].contains(a.choice) { return false }
-            return true
-        }
-        guard let n = next, n.start <= until + onTime else { return nil }
-        return n
+        return p.blocks().first { $0.start > b.start && $0.key != b.key && !RoutinePlan.isSmall($0) && !p.isOff($0) && !gone($0) }
     }
     static func stretch(_ on: [RoutineOn], next: RBlock, to: Int) -> [(block: RBlock, mins: Int)] {
         guard !RoutinePlan.isSmall(next), !fixed.contains(next.kind) else { return [] }

@@ -58,8 +58,8 @@ struct PCView: View {
             .onChange(of: tabs.pcFocus) { _, _ in focus(proxy) }
             }
             .background(PCLook.ground)
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius: inTab ? 24 : 0, bottomLeadingRadius: 0, bottomTrailingRadius: 0,
-                                              topTrailingRadius: inTab ? 24 : 0, style: .continuous))
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: inTab && !Skin.v2 ? 24 : 0, bottomLeadingRadius: 0, bottomTrailingRadius: 0,
+                                              topTrailingRadius: inTab && !Skin.v2 ? 24 : 0, style: .continuous))
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 0) }
             .refreshable {
@@ -71,7 +71,7 @@ struct PCView: View {
             .task(id: day) { await loadPast() }
             .task { await fillWeeks() }
             }
-            .background(inTab ? Color.black : Paper.page)
+            .background(inTab ? AnyShapeStyle(TopBar.ground) : AnyShapeStyle(Paper.page))
         }
     }
 
@@ -93,7 +93,7 @@ struct PCView: View {
 
     private var stateDot: Color? {
         guard link.paired, link.status != nil else { return nil }
-        return sleepIn > 0 ? Color.orange : link.on ? Color.green : Color.gray
+        return sleepIn > 0 ? Skin.c(.orange) : link.on ? Skin.c(.green) : Color.gray
     }
 
     @ViewBuilder private var notesLine: some View {
@@ -101,7 +101,7 @@ struct PCView: View {
         if !lines.isEmpty || !link.problem.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(lines, id: \.self) { Text($0) }
-                if !link.problem.isEmpty { Text(link.problem).foregroundStyle(.orange) }
+                if !link.problem.isEmpty { Text(link.problem).foregroundStyle(Skin.c(.orange)) }
             }
             .font(.footnote).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -137,7 +137,7 @@ struct PCView: View {
                 }
             } label: {
                 ZStack {
-                    Circle().fill(sleepIn > 0 ? Color.orange : away ? look.accent.color : Color.white.opacity(0.14))
+                    Circle().fill(sleepIn > 0 ? Skin.c(.orange) : away ? look.accent.color : Color.white.opacity(0.14))
                     if link.busy {
                         ProgressView().tint(.white)
                     } else if sleepIn > 0 {
@@ -542,7 +542,7 @@ struct PCView: View {
             }
         }
         .frame(height: 10)
-        .clipShape(Capsule())
+        .clipShape(Pill())
         .accessibilityHidden(true)
     }
 
@@ -643,7 +643,7 @@ struct PCView: View {
                 .padding(.bottom, 24)
         }
         .background(PCLook.ground)
-        .navigationTitle(title)
+        .navigationTitle(title).v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
     }
@@ -725,7 +725,7 @@ struct PCView: View {
             }
             .foregroundStyle(Color.primary)
             .healthCard()
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title + ", " + sub)
@@ -798,11 +798,11 @@ extension Today {
 }
 
 enum PCLook {
-    static let ground = Color(uiColor: .systemGroupedBackground)
-    static let work = Color.blue
-    static let screen = Color.indigo
-    static let keys = Color.teal
-    static let busy = Color.orange
+    static var ground: Color { Skin.v2 ? Skin.page : Color(uiColor: .systemGroupedBackground) }
+    static var work: Color { Skin.c(.blue) }
+    static var screen: Color { Skin.c(.indigo) }
+    static var keys: Color { Skin.c(.teal) }
+    static var busy: Color { Skin.c(.orange) }
 }
 
 private enum PCWeeks {
@@ -837,6 +837,6 @@ extension View {
         padding(.horizontal, pad)
             .padding(.vertical, pad == 0 ? 0 : 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Paper.card))
+            .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(Paper.card))
     }
 }

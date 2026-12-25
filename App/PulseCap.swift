@@ -49,7 +49,7 @@ struct PulseCapVideo: View {
                     cover
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Skin.r(14), style: .continuous))
             .contextMenu {
                 if let u = PulseCap.page(id) {
                     Button { openURL(u) } label: { Label("Open in Cap", systemImage: "safari") }
@@ -77,7 +77,7 @@ struct PulseCapVideo: View {
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(Capsule().fill(Color.black.opacity(0.55)))
+                        .background(Pill().fill(Color.black.opacity(0.55)))
                     Spacer(minLength: 0)
                 }
             }

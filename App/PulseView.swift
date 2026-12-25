@@ -9,6 +9,7 @@ enum PulseLook {
     ]
 
     static func color(_ s: String) -> Color {
+        if Skin.v2 { return Skin.mut }
         var h: UInt32 = 5381
         for b in s.utf8 { h = (h &* 33) &+ UInt32(b) }
         return palette[Int(h % UInt32(palette.count))]
@@ -50,6 +51,7 @@ enum PulseLook {
     }
 
     static func stateColor(_ s: String) -> Color {
+        if Skin.v2 { return s == "blocked" ? Skin.act : s == "in_progress" || s == "in_review" ? Skin.ink : Skin.mut }
         switch s {
         case "in_progress": return Color(red: 0.18, green: 0.53, blue: 0.88)
         case "in_review": return Color(red: 0.95, green: 0.44, blue: 0.11)
@@ -65,6 +67,7 @@ enum PulseLook {
     static func prioName(_ p: String) -> String { p.isEmpty || p == "none" ? "No priority" : p.capitalized }
 
     static func prioColor(_ p: String) -> Color {
+        if Skin.v2 { return p == "urgent" ? Skin.act : p == "high" ? Skin.ink : Skin.mut }
         switch p {
         case "urgent": return Color(red: 0.9, green: 0.28, blue: 0.3)
         case "high": return Color(red: 0.94, green: 0.55, blue: 0)
@@ -110,7 +113,7 @@ struct PulseKeyChip: View {
     var ticket = false
 
     var body: some View {
-        let c = ticket ? Color(red: 0.56, green: 0.36, blue: 0.97) : PulseLook.color(key.components(separatedBy: "-").first ?? key)
+        let c = ticket ? Skin.c(Color(red: 0.56, green: 0.36, blue: 0.97)) : PulseLook.color(key.components(separatedBy: "-").first ?? key)
         HStack(spacing: 3) {
             if ticket { Image(systemName: "ticket").font(.system(size: 9, weight: .semibold)) }
             Text(key).font(.caption2.weight(.semibold)).monospacedDigit()
@@ -118,7 +121,7 @@ struct PulseKeyChip: View {
         .foregroundStyle(c)
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
-        .background(Capsule().fill(c.opacity(0.13)))
+        .background(Pill().fill(c.opacity(0.13)))
     }
 }
 
@@ -245,7 +248,7 @@ struct PulseView: View {
             }
             .onSheet()
         }
-        .background(Color.black)
+        .background(TopBar.ground)
         .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
         .overlay(alignment: .bottom) { toastView }
         .sheet(item: $open) { PulseThreadSheet(open: $0) }
@@ -295,7 +298,7 @@ struct PulseView: View {
         .frame(height: 44)
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .background(Color.black)
+        .background(TopBar.ground)
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 30).onEnded { v in
             if v.translation.width > 80 && abs(v.translation.height) < 60 { close() }
@@ -329,7 +332,7 @@ struct PulseView: View {
         .font(.subheadline)
         .padding(.horizontal, 12)
         .frame(height: 38)
-        .background(Capsule().fill(FilterLook.off))
+        .background(Pill().fill(FilterLook.off))
     }
 
     private var badges: some View {
@@ -452,7 +455,7 @@ struct PulseView: View {
             } label: {
                 Text("Open Setup").font(.subheadline.weight(.semibold)).foregroundStyle(Paper.page)
                     .padding(.horizontal, 22).padding(.vertical, 11)
-                    .background(Capsule().fill(Color.primary))
+                    .background(Pill().fill(Color.primary))
             }
             .buttonStyle(.plain)
             Spacer()
@@ -483,7 +486,7 @@ struct PulseView: View {
                 .foregroundStyle(Paper.page)
                 .lineLimit(2)
                 .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(Capsule().fill(Color.primary))
+                .background(Pill().fill(Color.primary))
                 .padding(.horizontal, 24)
                 .padding(.bottom, (quick == nil ? PulseLook.tabRoom : 150) + 12)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -846,7 +849,7 @@ struct PulseView: View {
                 .lineLimit(2)
         }
         .font(.caption)
-        .foregroundStyle(problem.isEmpty ? Color.secondary : Color.orange)
+        .foregroundStyle(problem.isEmpty ? Color.secondary : Skin.c(.orange))
         .frame(maxWidth: .infinity)
         .padding(.vertical, 16)
         .listRowSeparator(.hidden)
@@ -1158,12 +1161,12 @@ struct PulseThreadSheet: View {
                 if !toast.isEmpty {
                     Text(toast).font(.footnote.weight(.semibold)).foregroundStyle(Paper.page)
                         .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(Capsule().fill(Color.primary))
+                        .background(Pill().fill(Color.primary))
                         .padding(.top, 6)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
-            .navigationTitle(open.key)
+            .navigationTitle(open.key).v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1338,7 +1341,7 @@ struct PulseThreadSheet: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(PulseLook.prioColor(t.priority))
                     .padding(.horizontal, 9).padding(.vertical, 5)
-                    .background(Capsule().fill(Color(uiColor: .tertiarySystemFill)))
+                    .background(Pill().fill(Color(uiColor: .tertiarySystemFill)))
                 }
                 if !t.assignee.isEmpty { fact(t.assignee, "person", .secondary) }
                 if !t.due.isEmpty { fact("Due " + t.due, "calendar", .secondary) }
@@ -1382,7 +1385,7 @@ struct PulseThreadSheet: View {
             .foregroundStyle(tint == .secondary ? Color.primary : tint)
             .lineLimit(1)
             .padding(.horizontal, 9).padding(.vertical, 5)
-            .background(Capsule().fill(Color(uiColor: .tertiarySystemFill)))
+            .background(Pill().fill(Color(uiColor: .tertiarySystemFill)))
     }
 
     private func bodyCard(_ t: PulseThread) -> some View {
@@ -1488,7 +1491,7 @@ struct PulseThreadSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if !parts.quote.isEmpty {
                         HStack(alignment: .top, spacing: 7) {
-                            Capsule().fill(Color.secondary.opacity(0.45)).frame(width: 3)
+                            Pill().fill(Color.secondary.opacity(0.45)).frame(width: 3)
                             Text(parts.quote).font(.footnote).foregroundStyle(.secondary).lineLimit(4)
                         }
                         .fixedSize(horizontal: false, vertical: true)
@@ -1504,7 +1507,7 @@ struct PulseThreadSheet: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(fill))
+                .background(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous).fill(fill))
             }
             if !n.mine { Spacer(minLength: 28) }
         }
@@ -1524,48 +1527,70 @@ struct PulseDrag: ViewModifier {
     var left: (() -> Void)?
     var rightIcon = "arrowshape.turn.up.left.fill"
     var leftIcon = "envelope.open.fill"
+    var rightWord = ""
+    var leftWord = ""
+    var hold: CGFloat = 0
     @State private var dx: CGFloat = 0
     @State private var armed = false
 
-    private static let limit: CGFloat = 76
-    private static let fire: CGFloat = 58
+    private var wide: Bool { Skin.v2 && !(rightWord + leftWord).isEmpty }
+    private var limit: CGFloat { wide ? 128 : 76 }
+    private var fire: CGFloat { wide ? 84 : 58 }
 
     @ViewBuilder func body(content: Content) -> some View {
         if right == nil && left == nil {
             content
         } else {
             content
-                .offset(x: dx)
-                .background(alignment: .leading) { cue(rightIcon, dx) }
-                .background(alignment: .trailing) { cue(leftIcon, -dx) }
+                .offset(x: dx + hold)
+                .background(alignment: .leading) { if wide { panel(rightIcon, rightWord, dx + hold, main: true) } else { cue(rightIcon, rightWord, dx + hold) } }
+                .background(alignment: .trailing) { if wide { panel(leftIcon, leftWord, -dx - hold, main: false) } else { cue(leftIcon, leftWord, -dx - hold) } }
                 .modifier(PulsePan(right: right != nil, left: left != nil, moved: move, ended: end))
         }
     }
 
-    private func cue(_ icon: String, _ d: CGFloat) -> some View {
-        let k = Double(min(max(d, 0) / Self.fire, 1))
+    private func cue(_ icon: String, _ word: String, _ d: CGFloat) -> some View {
+        let k = Double(min(max(d, 0) / fire, 1))
         let on = armed && d > 0
-        return Image(systemName: icon)
-            .font(.system(size: 14, weight: .semibold))
+        return VStack(spacing: 2) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .semibold))
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(Color(uiColor: .tertiarySystemFill)))
+            if !word.isEmpty { Text(word).font(.caption2.weight(.semibold)).fixedSize().frame(minWidth: 44) }
+        }
             .foregroundStyle(on ? Look.shared.accent.color : Color.secondary)
-            .frame(width: 32, height: 32)
-            .background(Circle().fill(Color(uiColor: .tertiarySystemFill)))
             .scaleEffect(0.6 + 0.4 * k)
             .opacity(k)
             .padding(.horizontal, 8)
             .accessibilityHidden(true)
     }
 
+    private func panel(_ icon: String, _ word: String, _ d: CGFloat, main: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold))
+            Text(word).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+        }
+        .fixedSize()
+        .foregroundStyle(main ? Color.white : Skin.ink)
+        .opacity(Double(min(max(d - 40, 0) / 44, 1)))
+        .frame(width: max(d, 0))
+        .frame(maxHeight: .infinity)
+        .background(main ? Skin.red : Skin.soft2)
+        .clipped()
+        .accessibilityHidden(true)
+    }
+
     private func move(_ x: CGFloat) {
-        var d: CGFloat = x * 0.62
+        var d: CGFloat = x * (wide ? 0.8 : 0.62)
         if right == nil { d = min(d, 0) }
         if left == nil { d = max(d, 0) }
-        d = min(max(d, -Self.limit), Self.limit)
+        d = min(max(d, -limit), limit)
         dx = d
-        if abs(d) >= Self.fire && !armed {
+        if abs(d) >= fire && !armed {
             armed = true
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        } else if armed && abs(d) < Self.fire - 8 {
+        } else if armed && abs(d) < fire - 8 {
             armed = false
         }
     }
@@ -1718,7 +1743,7 @@ struct PulseReplyBar: View {
         VStack(alignment: .leading, spacing: 8) {
             if let t = target, !t.who.isEmpty {
                 HStack(spacing: 9) {
-                    Capsule().fill(look.accent.color).frame(width: 3, height: 30)
+                    Pill().fill(look.accent.color).frame(width: 3, height: 30)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Replying to \(t.who)").font(.caption.weight(.semibold)).foregroundStyle(look.accent.color)
                         Text(PulseInboxText.snippet(t.text)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -1745,7 +1770,7 @@ struct PulseReplyBar: View {
                     .font(.subheadline)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(uiColor: .tertiarySystemFill)))
+                    .background(RoundedRectangle(cornerRadius: Skin.r(20), style: .continuous).fill(Color(uiColor: .tertiarySystemFill)))
                 if !empty || formatting {
                     Button(action: format) {
                         Group {
@@ -1784,7 +1809,7 @@ struct PulseReplyBar: View {
                 .foregroundStyle(.secondary)
             }
             if !problem.isEmpty {
-                Text(problem).font(.caption).foregroundStyle(.red)
+                Text(problem).font(.caption).foregroundStyle(Skin.c(.red))
             }
         }
         .padding(.horizontal, 16)

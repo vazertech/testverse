@@ -19,7 +19,7 @@ struct GmailChatView: View {
         case snooze([GmailRow]), doneAll(Int)
     }
 
-    private static let green = Color(red: 0.12, green: 0.66, blue: 0.33)
+    private static var green: Color { Skin.v2 ? Skin.ink : Color(red: 0.12, green: 0.66, blue: 0.33) }
 
     private var accent: Color { look.accent(for: "chats").color }
     private var visible: [GmailRow] { g.visible }
@@ -66,7 +66,7 @@ struct GmailChatView: View {
                     .background(Paper.page.ignoresSafeArea(edges: .bottom))
             }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(TopBar.ground)
         .overlay(alignment: .bottom) {
             if let t = g.toast { CardToast(text: t).padding(.bottom, selecting ? 70 : g.signedIn ? 72 : 24) }
         }
@@ -202,9 +202,9 @@ struct GmailChatView: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 48)
-        .contentShape(Capsule())
+        .contentShape(Pill())
         .onTapGesture { typing = true }
-        .glass(Capsule(), fallback: FilterLook.off)
+        .glass(Pill(), fallback: FilterLook.off)
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 8)
@@ -304,7 +304,7 @@ struct GmailChatView: View {
                     Button { g.done([r]) } label: { Label("Done", systemImage: "checkmark") }
                         .tint(Self.green)
                     Button { ask = .snooze([r]) } label: { Label("Snooze", systemImage: "clock") }
-                        .tint(.indigo)
+                        .tint(Skin.c(.indigo))
                 } else {
                     Button { g.unhide([r]) } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
                         .tint(.gray)

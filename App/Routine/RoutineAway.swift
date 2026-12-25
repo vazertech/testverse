@@ -200,7 +200,7 @@ struct RtGymPlace: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 Toggle("Go by where I am", isOn: Binding(get: { on }, set: { store.setGymPlace($0) }))
-                    .font(.body.weight(.semibold)).tint(.green).rtCard(22)
+                    .font(.body.weight(.semibold)).tint(Skin.on).rtCard(22)
                 VStack(alignment: .leading, spacing: 18) {
                     step("iphone.radiowaves.left.and.right", "Still home at gym time", "Your phone vibrates every few minutes until you leave.")
                     step("figure.walk", "You leave home", "The gym is on from that moment. The shake and dinner wait.")
@@ -220,7 +220,7 @@ struct RtGymPlace: View {
             .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
         }
         .background(Paper.page)
-        .navigationTitle("Gym by location")
+        .navigationTitle("Gym by location").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $picking) { PlacePicker() }
     }
@@ -244,7 +244,7 @@ struct RtGymPlace: View {
             }
             Spacer(minLength: 8)
             if have.isEmpty { RtChip(title: button, on: true) { go() } } else {
-                Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Color.green).accessibilityLabel("Ready")
+                Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Skin.c(.green)).accessibilityLabel("Ready")
             }
         }
         .rtCard(20)

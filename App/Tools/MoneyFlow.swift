@@ -108,7 +108,7 @@ struct MoneyFlowChart: View {
     private func legend(_ name: String, _ value: Double, _ ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
-                Capsule().fill(ink).frame(width: 12, height: 3)
+                Pill().fill(ink).frame(width: 12, height: 3)
                 Text(name).font(.caption).foregroundStyle(.secondary)
             }
             Text(MoneyFmt.short(value))

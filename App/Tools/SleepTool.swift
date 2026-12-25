@@ -70,7 +70,7 @@ struct SleepTool: View {
                             }
                             .frame(maxWidth: .infinity, minHeight: 64)
                             .foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
-                            .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .background(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous)
                                 .fill(on ? Color.primary : Color.primary.opacity(0.06)))
                         }
                         .buttonStyle(.plain)

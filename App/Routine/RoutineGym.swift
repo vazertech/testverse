@@ -63,7 +63,7 @@ struct RtGymCard: View {
         let to = b.start - RTime.nowRel(now), over = store.phase(day, b, now) == .over
         let word: String = over ? "Not answered" : to > 90 ? "Today" : to > 0 ? "In " + Routine.span(to) : to > -10 ? "Time to go" : Routine.span(-to) + " late"
         let sub: String = over ? "It was " + b.at + " to " + b.endClock : store.gymPlace ? "Starts by itself when you leave home, until " + b.endClock + "." : "Until " + b.endClock
-        return RtNowTop(word: word, tone: over || to <= -10 ? Color.orange : to <= 0 ? look.accent.color : Color.secondary, title: "Gym", time: over ? "" : b.at, sub: sub)
+        return RtNowTop(word: word, tone: over || to <= -10 ? Skin.c(.orange) : to <= 0 ? look.accent.color : Color.secondary, title: "Gym", time: over ? "" : b.at, sub: sub)
     }
 
     private func track(_ day: String, _ b: RBlock) -> some View {
@@ -87,7 +87,7 @@ struct RtGymCard: View {
                 .background(alignment: .leading) {
                     if let line {
                         GeometryReader { g in
-                            Capsule().fill(line ? tone : GymLook.well).frame(width: max(0, g.size.width - 46), height: 3)
+                            Pill().fill(line ? tone : GymLook.well).frame(width: max(0, g.size.width - 46), height: 3)
                                 .position(x: 0, y: g.size.height / 2)
                         }
                     }
@@ -98,21 +98,11 @@ struct RtGymCard: View {
     }
 
     @ViewBuilder private func buttons(_ day: String, _ b: RBlock, _ on: RoutineOn?, _ told: Bool, _ now: Date) -> some View {
-        if let on {
-            if on.over(now) {
-                RtDuo {
-                    RtButton(title: "Done") { done(day, b) }
-                    if store.canAdd(on) { RtButton(title: "+15 min", strong: false) { store.more(day, id: b.id) } }
-                }
-            }
-        } else if !told {
+        if on == nil && !told {
             if store.phase(day, b, now) == .over { RtButton(title: "Answer") { sheet = "seen" } } else if b.start - RTime.nowRel(now) <= 60 {
                 RtDuo {
                     RtButton(title: "Going") { go(day, b) }
-                    RtButton(title: "Not now", strong: false) {
-                        if b.start <= RTime.nowRel() { store.stop(day, id: b.id); hush(day, b) }
-                        sheet = "why"
-                    }
+                    RtButton(title: "Cancel", strong: false) { drop(day, b) }
                 }
             }
         }
@@ -122,12 +112,12 @@ struct RtGymCard: View {
         Menu {
             Button { sheet = "edit" } label: { Label("Edit", systemImage: "pencil") }
             if let on {
-                if !on.over() { Button { done(day, b) } label: { Label("End it now", systemImage: "stop.fill") } }
+                if store.canAdd(on) { Button { store.more(day, id: b.id) } label: { Label("15 minutes more", systemImage: "goforward.15") } }
                 Button { store.unstart(day, b); Haptic.tap() } label: { Label("Not started yet", systemImage: "arrow.uturn.backward") }
             } else {
                 if b.start - RTime.nowRel() > 60 { Button { go(day, b) } label: { Label("Going now", systemImage: "figure.walk") } }
-                Button { sheet = "why" } label: { Label("Another time", systemImage: "clock") }
-                Button(role: .destructive) { sheet = "cancel" } label: { Label("Cancel it", systemImage: "xmark") }
+                Button { later(day, b) } label: { Label("Later", systemImage: "clock") }
+                Button(role: .destructive) { drop(day, b) } label: { Label("Cancel it", systemImage: "xmark") }
             }
             Button { sheet = "place" } label: { Label("Gym by location", systemImage: "location") }
         } label: {
@@ -146,7 +136,15 @@ struct RtGymCard: View {
         hush(day, b)
     }
 
-    private func done(_ day: String, _ b: RBlock) { if !store.doneNow(day, id: b.id) { sheet = "seen" } }
+    private func later(_ day: String, _ b: RBlock) {
+        if b.start <= RTime.nowRel() { store.stop(day, id: b.id); hush(day, b) }
+        sheet = "why"
+    }
+
+    private func drop(_ day: String, _ b: RBlock) {
+        Haptic.done()
+        if store.drop(day, b) { sheet = "cancel" }
+    }
 
     @ViewBuilder private func opened(_ name: String) -> some View {
         if let t = today(Date()) {

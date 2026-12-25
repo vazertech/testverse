@@ -322,7 +322,7 @@ struct DieFace: View {
             }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(uiColor: .tertiarySystemFill)))
+        .background(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous).fill(Color(uiColor: .tertiarySystemFill)))
         .accessibilityLabel("\(value)")
     }
 }
@@ -433,7 +433,7 @@ struct RandomTool: View {
             .frame(minHeight: 120)
             .scrollContentBackground(.hidden)
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(uiColor: .tertiarySystemFill)))
+            .background(RoundedRectangle(cornerRadius: Skin.r(12), style: .continuous).fill(Color(uiColor: .tertiarySystemFill)))
         Text("One choice a line.").font(.caption).foregroundStyle(.secondary)
         if !picked.isEmpty {
             Text(picked).font(.system(size: 30, weight: .semibold, design: .rounded)).foregroundStyle(look.accent.color)
@@ -659,7 +659,7 @@ struct NoteEditor: View {
             TextEditor(text: $text)
                 .focused($focused)
                 .padding(.horizontal, 12)
-                .navigationTitle("Note")
+                .navigationTitle("Note").v2Bar()
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

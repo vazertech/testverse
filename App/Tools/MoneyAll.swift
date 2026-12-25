@@ -141,7 +141,7 @@ struct MoneyAll: View {
         .listStyle(.plain)
         .paperList()
         .blackBar()
-        .navigationTitle(title)
+        .navigationTitle(title).v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Payee, note, #tag, person or ₹ amount")
@@ -234,9 +234,11 @@ struct MoneyAll: View {
 }
 
 enum MoneyLook {
-    static let lime = Color(red: 0.82, green: 0.96, blue: 0.2)
+    static var lime: Color { Skin.v2 ? Skin.soft2 : classicLime }
+    private static let classicLime = Color(red: 0.82, green: 0.96, blue: 0.2)
     static let ink = Color.primary
-    static let inInk = Color(red: 0.07, green: 0.53, blue: 0.25)
+    static var inInk: Color { Skin.v2 ? Skin.ink : classicIn }
+    private static let classicIn = Color(red: 0.07, green: 0.53, blue: 0.25)
     static let soft = Color.primary.opacity(0.06)
     static let solid = Color.primary
     static let onSolid = Color(uiColor: .systemBackground)
@@ -253,7 +255,7 @@ struct MoneyLine: View {
             Image(systemName: k.icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(MoneyLook.ink)
                 .frame(width: 40, height: 40).background(Circle().fill(MoneyLook.soft))
                 .overlay(alignment: .topTrailing) {
-                    if MoneyAll.unmapped(e) { Circle().fill(Color.orange).frame(width: 9, height: 9) }
+                    if MoneyAll.unmapped(e) { Circle().fill(Skin.c(.orange)).frame(width: 9, height: 9) }
                 }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -276,9 +278,9 @@ struct MoneyLine: View {
                 if openWho != nil { Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)) }
             }
             .font(.caption.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 2)
-            .background(Capsule().fill(MoneyLook.lime)).foregroundStyle(Color.black).lineLimit(1)
+            .background(Pill().fill(MoneyLook.lime)).foregroundStyle(Color.black).lineLimit(1)
             if let openWho {
-                Button { openWho(who) } label: { face.contentShape(Capsule()) }
+                Button { openWho(who) } label: { face.contentShape(Pill()) }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("\(who)'s profile")
             } else {
@@ -329,9 +331,9 @@ struct MoneyFilterSheet: View {
                     group("Amount (₹)") {
                         HStack(spacing: 10) {
                             TextField("At least", text: $filter.minText).keyboardType(.decimalPad).padding(12)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(MoneyLook.soft))
+                                .background(RoundedRectangle(cornerRadius: Skin.r(12)).fill(MoneyLook.soft))
                             TextField("At most", text: $filter.maxText).keyboardType(.decimalPad).padding(12)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(MoneyLook.soft))
+                                .background(RoundedRectangle(cornerRadius: Skin.r(12)).fill(MoneyLook.soft))
                         }
                     }
                     group("Only") {
@@ -369,7 +371,7 @@ struct MoneyFilterSheet: View {
                 .padding(16)
             }
             .background(Paper.page)
-            .navigationTitle("Filters")
+            .navigationTitle("Filters").v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Clear") { filter = MoneyFilter() } }
@@ -417,7 +419,7 @@ struct MoneyFilterSheet: View {
                 .foregroundStyle(on ? MoneyLook.onSolid : Color.primary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 9)
-                .background(Capsule().fill(on ? MoneyLook.solid : MoneyLook.soft))
+                .background(Pill().fill(on ? MoneyLook.solid : MoneyLook.soft))
         }
         .buttonStyle(.plain)
     }

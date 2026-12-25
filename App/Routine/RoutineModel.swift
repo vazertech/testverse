@@ -143,27 +143,27 @@ enum Routine {
         case ("meal", .over): return [("planned", "Ate as planned"), ("other", "Something else"), ("none", "Didn't eat")]
         case ("meal", _): return [("planned", "Eating as planned"), ("other", "Something else"), ("none", "Not eating")]
         case ("gym", .start): return [("going", "Going"), ("tomorrow", "Move gym")]
-        case ("gym", .on): return [("done", "Done")]
+        case ("gym", .on): return []
         case ("gym", .over): return [("done", "Went"), ("tomorrow", "Move gym")]
         case ("bed", .over): return [("bed", "Went to bed")]
         case ("bed", _): return [("bed", "Going to bed")]
         case ("work", .start): return [("start", "Start"), ("other", "Doing something else")]
-        case ("work", .on): return [("done", "Done"), ("other", "Doing something else")]
-        case ("work", .over): return [("done", "Done"), ("other", "Did something else")]
-        case ("bath", .start), ("wind", .start), ("habit", .start): return [("start", "Start"), ("done", "Done already")]
-        case ("game", .over): return [("done", "Done"), ("over", "Ran over")]
-        case ("call", .over): return [("done", "Done"), ("long", "Ran long")]
+        case ("work", .on): return [("other", "Doing something else")]
+        case ("work", .over): return [("done", "Did it"), ("other", "Did something else")]
+        case ("game", .over): return [("done", "Played"), ("over", "Ran over")]
+        case ("call", .over): return [("done", "Had it"), ("long", "Ran long")]
+        case (_, .on): return []
         case (_, .start): return [("start", "Start")]
-        default: return [("done", "Done")]
+        default: return [("done", "Did it")]
         }
     }
-    static func press(_ kind: String) -> (text: String, icon: String, opens: Bool) {
+    static func press(_ kind: String) -> (text: String, icon: String) {
         switch kind {
-        case "wake": return ("I'm up", "sun.max.fill", true)
-        case "meal": return ("Eating now", "fork.knife", true)
-        case "gym": return ("Going", "figure.walk", false)
-        case "bed": return ("Going to bed", "bed.double.fill", false)
-        default: return ("Start", "play.fill", false)
+        case "wake": return ("I'm up", "sun.max.fill")
+        case "meal": return ("Eating now", "fork.knife")
+        case "gym": return ("Going", "figure.walk")
+        case "bed": return ("Going to bed", "bed.double.fill")
+        default: return ("Start", "play.fill")
         }
     }
     static func notYet(_ kind: String) -> String {
@@ -451,18 +451,21 @@ struct RoutineOn: Equatable, Identifiable {
     var instead = ""
     var open = ""
     var due: Int?
+    var then: RBlock?
     var id: String { block.id }
-    func over(_ now: Date = Date()) -> Bool { open.isEmpty && end <= now }
+    var last: Int { max(until, then?.start ?? until) }
+    func long(_ now: Date = Date()) -> Bool { open.isEmpty && to <= now }
     var tag: String { day + "|" + block.id + "|" + String(from) }
     var start: Date { RTime.moment(day, RTime.clock(from)) ?? Date() }
     var end: Date { start.addingTimeInterval(Double(until - from) * 60) }
+    var to: Date { start.addingTimeInterval(Double(last - from) * 60) }
     var title: String { instead.isEmpty ? block.bare : instead }
     var line: String {
         if open == "out" { return "Left home at " + RTime.clock(from) + ". It ends when you're back." }        // 0.96
         if open == "call" { return "Since " + RTime.clock(from) + ". It ends when you hang up." }
         if open == "game" { return "Since " + RTime.clock(from) + ". It ends when you stop playing." }
         let by = from - (due ?? block.start)
-        return "Started " + RTime.clock(from) + (by > Routine.onTime ? ", " + Routine.span(by) + " late" : "") + ", until " + RTime.clock(until)
+        return "Started " + RTime.clock(from) + (by > Routine.onTime ? ", " + Routine.span(by) + " late" : "") + (long() ? "" : ", until " + RTime.clock(last))
     }
 }
 

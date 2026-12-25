@@ -34,7 +34,7 @@ struct WidgetsView: View {
                 .padding(.bottom, 28)
             }
             .background(Paper.page)
-            .navigationTitle("Widgets")
+            .navigationTitle("Widgets").v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .refreshable { tick += 1; await loadPlaced() }
@@ -131,7 +131,7 @@ struct WidgetsView: View {
             ForEach(checks) { c in
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: c.ok == nil ? "circle.dotted" : c.ok == true ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                        .font(.system(size: 19)).foregroundStyle(c.ok == nil ? Color.secondary : c.ok == true ? look.accent.color : Color.orange)
+                        .font(.system(size: 19)).foregroundStyle(c.ok == nil ? Color.secondary : c.ok == true ? look.accent.color : Skin.c(.orange))
                         .frame(width: 22)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(c.id).font(.subheadline.weight(.semibold))
@@ -199,9 +199,9 @@ struct LockFrame<Face: View>: View {
             .foregroundStyle(Color.white)
             .tint(Color.white)
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(red: 0.11, green: 0.11, blue: 0.118)))
+            .background(RoundedRectangle(cornerRadius: Skin.r(20), style: .continuous).fill(Color(red: 0.11, green: 0.11, blue: 0.118)))
             .environment(\.colorScheme, .dark)
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Skin.r(20), style: .continuous))
             .onTapGesture { let to = opens; if !to.isEmpty { Task { @MainActor in MooRoute.open(to) } } }
     }
 }
@@ -225,10 +225,10 @@ struct WidgetFrame<Face: View>: View {
             .padding(16)
             .frame(width: dims.width, height: dims.height)
             .background(Paper.card)
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Paper.line, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).strokeBorder(Paper.line, lineWidth: 1))
             .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous))
             .onTapGesture { let to = opens; if !to.isEmpty { Task { @MainActor in MooRoute.open(to) } } }
             .environment(\.openURL, OpenURLAction { url in Task { @MainActor in MooRoute.open(url) }; return .handled })
     }

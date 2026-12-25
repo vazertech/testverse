@@ -254,12 +254,12 @@ struct DayCard: View {
             DayReport(day: day, pc: pc, laptops: laptops)
         } label: {
             VStack(alignment: .leading, spacing: 0) {
-                HealthHead(title: "Your day", icon: "clock.fill", tint: .purple, opens: true)
+                HealthHead(title: "Your day", icon: "clock.fill", tint: Skin.c(.purple), opens: true)
                 DayBar(blocks: DayLog.blocks(hours, day: day, names: log.names)).padding(.top, 16)
                 HStack(spacing: 0) {
-                    total("Work", t.work, .blue)
-                    total("Break", t.rest, .green)
-                    total("Out", t.out, .orange)
+                    total("Work", t.work, Skin.c(.blue))
+                    total("Break", t.rest, Skin.c(.green))
+                    total("Out", t.out, Skin.c(.orange))
                 }
                 .padding(.top, 14)
             }
@@ -304,9 +304,9 @@ struct DayReport: View {
                     }
                     .miniCard()
                     HStack(spacing: 10) {
-                        MiniStat(label: "Work", value: DayLog.span(t.work), icon: "briefcase", tint: .blue)
-                        MiniStat(label: "Break", value: DayLog.span(t.rest), icon: "cup.and.saucer", tint: .green)
-                        MiniStat(label: "Out", value: DayLog.span(t.out), icon: "figure.walk", tint: .orange)
+                        MiniStat(label: "Work", value: DayLog.span(t.work), icon: "briefcase", tint: Skin.c(.blue))
+                        MiniStat(label: "Break", value: DayLog.span(t.rest), icon: "cup.and.saucer", tint: Skin.c(.green))
+                        MiniStat(label: "Out", value: DayLog.span(t.out), icon: "figure.walk", tint: Skin.c(.orange))
                     }
                 }
                 PageSection("Stretches", icon: "list.bullet", note: "Tap one to name it") {
@@ -329,7 +329,7 @@ struct DayReport: View {
             .padding(.bottom, 24)
         }
         .background(Paper.page)
-        .navigationTitle("Your day")
+        .navigationTitle("Your day").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .alert("Name these hours", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
@@ -380,9 +380,9 @@ struct DayReport: View {
         let lap = laptops.map(\.active).max() ?? 0
         return PageSection("Work", icon: "briefcase", note: "Each hour counted once") {
             HStack(spacing: 10) {
-                MiniStat(label: "Her PC", value: Today.span(pc?.active ?? 0), icon: "desktopcomputer", tint: .blue)
-                MiniStat(label: "Laptop", value: Today.span(lap), icon: "laptopcomputer", tint: .blue)
-                MiniStat(label: "Office", value: DayLog.span(office), icon: "building.2", tint: .blue)
+                MiniStat(label: "Her PC", value: Today.span(pc?.active ?? 0), icon: "desktopcomputer", tint: Skin.c(.blue))
+                MiniStat(label: "Laptop", value: Today.span(lap), icon: "laptopcomputer", tint: Skin.c(.blue))
+                MiniStat(label: "Office", value: DayLog.span(office), icon: "building.2", tint: Skin.c(.blue))
             }
             if let s = pc?.busySpans, !s.isEmpty {
                 Text("Busy on her PC: " + s).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
@@ -400,10 +400,10 @@ struct DayReport: View {
         PageSection("Health", icon: "heart", note: d.isEmpty ? "Not read for this day" : nil) {
             HStack(spacing: 10) {
                 MiniStat(label: "Sleep", value: (sleep?["asleep_h"] as? NSNumber).map { Today.span($0.doubleValue * 3600) } ?? "–",
-                         icon: "bed.double", tint: .indigo,
+                         icon: "bed.double", tint: Skin.c(.indigo),
                          sub: [sleep?["bed"] as? String, sleep?["wake"] as? String].compactMap { $0 }.joined(separator: "–"))
-                MiniStat(label: "Steps", value: steps.map { $0.formatted() } ?? "–", icon: "figure.walk", tint: .green)
-                MiniStat(label: "Workouts", value: gyms > 0 ? "\(gyms)" : "–", icon: "dumbbell", tint: .orange)
+                MiniStat(label: "Steps", value: steps.map { $0.formatted() } ?? "–", icon: "figure.walk", tint: Skin.c(.green))
+                MiniStat(label: "Workouts", value: gyms > 0 ? "\(gyms)" : "–", icon: "dumbbell", tint: Skin.c(.orange))
             }
         }
     }

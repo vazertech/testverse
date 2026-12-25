@@ -10,6 +10,7 @@ final class HealthSync: ObservableObject {
     private let store = HKHealthStore()
     private let pedo = CMPedometer()
     private var sentAt = Date.distantPast
+    private var readAt = Date.distantPast
     private let cal = Calendar.current
     private static let dayF: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f }()
     private static let hmF: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "HH:mm"; return f }()
@@ -81,7 +82,9 @@ final class HealthSync: ObservableObject {
     }
 
     func sync(now force: Bool = false) async {
-        guard MooLink.shared.on, force || Date().timeIntervalSince(sentAt) > 15 * 60 else { return }
+        let on = MooLink.shared.on
+        guard force || Date().timeIntervalSince(on ? sentAt : readAt) > 15 * 60 else { return }
+        readAt = Date()
         let today = day(of: Date())
         let days = (0..<7).compactMap { cal.date(byAdding: .day, value: -$0, to: today) }.reversed().map { $0 }
         var out: [Date: [String: Any]] = [:]
@@ -104,7 +107,7 @@ final class HealthSync: ObservableObject {
         if !list.isEmpty, let kept = try? JSONSerialization.data(withJSONObject: list) {
             UserDefaults.standard.set(kept, forKey: "moo.health.days")
         }
-        guard !list.isEmpty, let body = try? JSONSerialization.data(withJSONObject: ["source": source, "days": list]) else { return }
+        guard on, !list.isEmpty, let body = try? JSONSerialization.data(withJSONObject: ["source": source, "days": list]) else { return }
         sentAt = Date()
         if await MooLink.shared.healthCall(body) {
             sent = Self.hmF.string(from: Date()) + (source == "health" ? " · Apple Health" : " · step counter")

@@ -153,7 +153,7 @@ struct GymHowCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(GymLook.dark2))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(GymLook.dark2))
     }
 }
 
@@ -180,7 +180,7 @@ struct GymMuscleBadge: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(GymLook.dark2))
+            .background(RoundedRectangle(cornerRadius: Skin.r(14), style: .continuous).fill(GymLook.dark2))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Works " + l.muscleName)
         }
@@ -197,7 +197,7 @@ struct GymHowSheet: View {
                 GymHowCard(lift: lift).padding(.horizontal, 12).padding(.bottom, 20)
             }
             .background(GymLook.dark)
-            .navigationTitle(lift.title)
+            .navigationTitle(lift.title).v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) }
@@ -249,7 +249,7 @@ struct GymSetDeck: View {
             HStack(spacing: 6) {
                 let on = at.wrappedValue ?? 0
                 ForEach(sets.indices, id: \.self) { k in
-                    Capsule()
+                    Pill()
                         .fill(sets[k].done != nil ? GymLook.light : k == on ? Color.white.opacity(0.7) : GymLook.dark3)
                         .frame(width: k == on ? 16 : 6, height: 6)
                 }
@@ -292,8 +292,8 @@ struct GymSetDeck: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 11)
         .frame(height: Self.height, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(isNow ? GymLook.dark3 : GymLook.dark2))
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(isNow ? GymLook.dark3 : GymLook.dark2))
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous))
         .contextMenu {
             if let onRemove, !locked, !done, sets.count > 1 {
                 Button(role: .destructive) { onRemove(k) } label: { Label("Remove this set", systemImage: "minus.circle") }
@@ -315,7 +315,7 @@ struct GymSetDeck: View {
             .minimumScaleFactor(0.7)
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, minHeight: 48)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: Skin.r(14), style: .continuous).fill(Color.white.opacity(0.08)))
         }
         .buttonStyle(.plain)
         .disabled(go == nil)
@@ -356,7 +356,7 @@ struct GymSetDeck: View {
             }
             .foregroundStyle(GymLook.light)
             .frame(width: 104, height: Self.height)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(GymLook.dark2))
+            .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(GymLook.dark2))
         }
         .buttonStyle(.plain)
     }
@@ -396,8 +396,8 @@ struct GymRestPill: View {
         .padding(.leading, 24)
         .padding(.trailing, 8)
         .frame(height: 62)
-        .background(Capsule().fill(Color(.sRGB, red: 0.282, green: 0.282, blue: 0.290, opacity: 0.92)))
-        .background(Capsule().fill(.ultraThinMaterial))
+        .background(Pill().fill(Color(.sRGB, red: 0.282, green: 0.282, blue: 0.290, opacity: 0.92)))
+        .background(Pill().fill(.ultraThinMaterial))
         .shadow(color: Color.black.opacity(0.4), radius: 15, x: 0, y: 10)
         .contextMenu {
             Button { GymRest.stop() } label: { Label("End the rest", systemImage: "forward.end") }
@@ -642,7 +642,7 @@ struct GymWorkoutView: View {
             HStack(alignment: .top) {
                 if ex.skipped {
                     Text("Skipped").font(.system(size: 13, weight: .semibold)).foregroundStyle(GymLook.dim)
-                        .padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(GymLook.dark2))
+                        .padding(.horizontal, 10).padding(.vertical, 5).background(Pill().fill(GymLook.dark2))
                 }
                 Spacer(minLength: 8)
                 GymMuscleBadge(lib: ex.lib)
@@ -749,7 +749,7 @@ struct GymWorkoutView: View {
             HStack(spacing: 10) {
                 Button { adding = true } label: {
                     Text("Add").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white)
-                        .padding(.horizontal, 22).frame(height: 52).background(Capsule().fill(GymLook.dark2))
+                        .padding(.horizontal, 22).frame(height: 52).background(Pill().fill(GymLook.dark2))
                 }
                 .buttonStyle(.plain)
                 bigButton("Finish workout", icon: "flag.checkered") { ending = true }
@@ -767,7 +767,7 @@ struct GymWorkoutView: View {
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 16)
                 .frame(height: 40)
-                .background(Capsule().fill(GymLook.dark2.opacity(0.92)))
+                .background(Pill().fill(GymLook.dark2.opacity(0.92)))
             }
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -788,7 +788,7 @@ struct GymWorkoutView: View {
             .padding(.horizontal, 20)
             .frame(maxWidth: .infinity)
             .frame(height: 52)
-            .background(Capsule().fill(Color.white))
+            .background(Pill().fill(Color.white))
             .shadow(color: Color.black.opacity(0.35), radius: 12, x: 0, y: 6)
         }
         .buttonStyle(.plain)
@@ -843,7 +843,7 @@ struct GymWorkoutView: View {
             HStack(spacing: 10) {
                 Button { ending = true } label: {
                     Text("Finish").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white)
-                        .padding(.horizontal, 24).frame(height: 56).background(Capsule().fill(GymLook.dark2))
+                        .padding(.horizontal, 24).frame(height: 56).background(Pill().fill(GymLook.dark2))
                 }
                 .buttonStyle(.plain)
                 Button { adding = true } label: {
@@ -852,7 +852,7 @@ struct GymWorkoutView: View {
                         Text("Add your first exercise")
                     }
                     .font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.black)
-                    .frame(maxWidth: .infinity).frame(height: 56).background(Capsule().fill(Color.white))
+                    .frame(maxWidth: .infinity).frame(height: 56).background(Pill().fill(Color.white))
                 }
                 .buttonStyle(.plain)
             }
@@ -899,7 +899,7 @@ struct GymOrderSheet: View {
                     }
                 }
             }
-            .navigationTitle("Exercises")
+            .navigationTitle("Exercises").v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -1048,7 +1048,7 @@ struct GymLearnView: View {
                     }
                     .font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white)
                     .frame(maxWidth: .infinity).frame(height: 56)
-                    .background(Capsule().fill(GymLook.accent.deep))
+                    .background(Pill().fill(GymLook.accent.deep))
                 }
                 .buttonStyle(.plain)
             } else {
@@ -1058,7 +1058,7 @@ struct GymLearnView: View {
                 }
                 .font(.system(size: 16, weight: .medium)).foregroundStyle(GymLook.dim)
                 .frame(maxWidth: .infinity).frame(height: 56)
-                .background(Capsule().fill(GymLook.dark2))
+                .background(Pill().fill(GymLook.dark2))
                 .accessibilityElement(children: .combine)
             }
             let more = i < items.count - 1
@@ -1072,7 +1072,7 @@ struct GymLearnView: View {
                 }
                 .font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.black)
                 .padding(.horizontal, 22).frame(height: 56)
-                .background(Capsule().fill(Color.white))
+                .background(Pill().fill(Color.white))
             }
             .buttonStyle(.plain)
         }
@@ -1171,7 +1171,7 @@ struct GymWeightSheet: View {
                         dismiss()
                     } label: {
                         Text("Fill my sets").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.black)
-                            .frame(maxWidth: .infinity).frame(height: 54).background(Capsule().fill(Color.white))
+                            .frame(maxWidth: .infinity).frame(height: 54).background(Pill().fill(Color.white))
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 14)
@@ -1227,7 +1227,7 @@ struct GymWeightSheet: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(GymLook.dark3))
+        .background(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous).fill(GymLook.dark3))
         .padding(.top, 8)
     }
 }
@@ -1259,7 +1259,7 @@ struct GymNumberSheet: View {
             }
             Button { apply() } label: {
                 Text("Set").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.black)
-                    .frame(maxWidth: .infinity).frame(height: 54).background(Capsule().fill(Color.white))
+                    .frame(maxWidth: .infinity).frame(height: 54).background(Pill().fill(Color.white))
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 16)

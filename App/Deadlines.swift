@@ -281,7 +281,7 @@ struct DeadlinesView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(width: 70)
-                .foregroundStyle(past ? Color.red : (x.done ? Color.secondary : Color.primary))
+                .foregroundStyle(past ? Skin.c(.red) : (x.done ? Color.secondary : Color.primary))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(x.title).font(.headline).strikethrough(x.done).lineLimit(2)
                     Text(x.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()))
@@ -394,17 +394,17 @@ struct DeadlineDetail: View {
                      icon: "arrow.right.circle", tint: look.accent.color,
                      sub: x.next.map { s in s.left.map { Self.leftLine($0) } ?? "No date" } ?? "")
             if let t = x.timeGone {
-                MiniStat(label: "Time gone", value: "\(Int((t * 100).rounded()))%", icon: "hourglass", tint: .orange,
+                MiniStat(label: "Time gone", value: "\(Int((t * 100).rounded()))%", icon: "hourglass", tint: Skin.c(.orange),
                          sub: "Since " + (Deadline.dayF.date(from: x.made)?.formatted(.dateTime.day().month(.abbreviated)) ?? ""))
             } else {
                 MiniStat(label: "Weeks left", value: x.left > 0 ? String(format: weeks < 10 ? "%.1f" : "%.0f", weeks) : "0",
-                         icon: "calendar", tint: .orange, sub: x.leftText)
+                         icon: "calendar", tint: Skin.c(.orange), sub: x.leftText)
             }
             if x.late > 0 {
-                MiniStat(label: "Past their date", value: "\(x.late)", icon: "exclamationmark.circle", tint: .red,
+                MiniStat(label: "Past their date", value: "\(x.late)", icon: "exclamationmark.circle", tint: Skin.c(.red),
                          sub: x.late == 1 ? "sub-task" : "sub-tasks")
             } else {
-                MiniStat(label: "Pace", value: pace(open: open, left: x.left), icon: "speedometer", tint: .blue,
+                MiniStat(label: "Pace", value: pace(open: open, left: x.left), icon: "speedometer", tint: Skin.c(.blue),
                          sub: open == 0 ? (x.steps.isEmpty ? "No sub-tasks yet" : "Nothing left") : "to finish on time")
             }
         }
@@ -434,7 +434,7 @@ struct DeadlineDetail: View {
     private func timeline(_ x: Deadline) -> some View {
         ToolCard(title: "Timeline") {
             if let t = x.timeGone {
-                bar("Time gone", t, .orange)
+                bar("Time gone", t, Skin.c(.orange))
             }
             if let p = x.progress {
                 bar("Done", p, look.accent.color)
@@ -452,7 +452,7 @@ struct DeadlineDetail: View {
                 Text(p >= 1 ? "Every sub-task is done" : gap <= 0 ? "On pace: the work done is ahead of the time gone"
                      : "Behind by \(gap) points: more time is gone than work done")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(gap > 0 && p < 1 ? Color.red : Color.primary)
+                    .foregroundStyle(gap > 0 && p < 1 ? Skin.c(.red) : Color.primary)
             }
         }
     }
@@ -466,8 +466,8 @@ struct DeadlineDetail: View {
             }
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.07))
-                    Capsule().fill(c).frame(width: max(g.size.width * v, v > 0 ? 8 : 0))
+                    Pill().fill(Color.primary.opacity(0.07))
+                    Pill().fill(c).frame(width: max(g.size.width * v, v > 0 ? 8 : 0))
                 }
             }
             .frame(height: 8)
@@ -516,7 +516,7 @@ struct DeadlineDetail: View {
                     if let d = s.date, let n = s.left {
                         Text(d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + " · " + Self.leftLine(n))
                             .font(.footnote.weight(.medium))
-                            .foregroundStyle(!s.done && n < 0 ? Color.red : Color.secondary)
+                            .foregroundStyle(!s.done && n < 0 ? Skin.c(.red) : Color.secondary)
                     }
                     if !s.note.isEmpty {
                         Text(s.note).font(.footnote).foregroundStyle(.secondary).lineLimit(3)

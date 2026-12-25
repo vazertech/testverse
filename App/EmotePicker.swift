@@ -254,7 +254,7 @@ struct EmotePicker: View {
             .frame(width: 144, height: 58, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 4)
             .foregroundStyle(chosen ? Color.black : Color.white)
-            .background(chosen ? Color.white : Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 17))
+            .background(chosen ? Color.white : Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: Skin.r(17)))
         }
         .id(clip.id)
         .disabled(pending?.id == clip.id)
@@ -347,7 +347,7 @@ struct EmotePicker: View {
         content(shelf.directory?.matches(shelf.query, posture: shelf.posture) ?? [])
             .foregroundStyle(.white).tint(.white).buttonStyle(.plain)
             .padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: Wardrobe.shelf)
-            .glass(RoundedRectangle(cornerRadius: 34, style: .continuous))
+            .glass(RoundedRectangle(cornerRadius: Skin.r(34), style: .continuous))
             .padding(.horizontal, 10).padding(.bottom, 4)
             .task(id: refresh) { await shelf.read(force: refresh > 0) }
             .task(id: pending?.id) { if let pending { await play(pending) } }

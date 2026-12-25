@@ -71,10 +71,10 @@ struct PulseNewItem: View {
                     Text("Your team sees it on Pulse. The app can set In progress or In review; other statuses are set on Pulse.")
                 }
                 if !problem.isEmpty {
-                    Section { Text(problem).font(.footnote).foregroundStyle(.red) }
+                    Section { Text(problem).font(.footnote).foregroundStyle(Skin.c(.red)) }
                 }
             }
-            .navigationTitle("New work item")
+            .navigationTitle("New work item").v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

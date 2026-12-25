@@ -92,7 +92,7 @@ struct RtLink: View {
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 16).frame(minHeight: 52)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(RtFill.card))
+            .background(RoundedRectangle(cornerRadius: Skin.r(20), style: .continuous).fill(RtFill.card))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

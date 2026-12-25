@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct RtMini: Equatable {
-    enum Kind { case on, over, wait, night }
+    enum Kind { case on, wait, night }
     var kind: Kind
     var tag: String
     var word: String
@@ -24,12 +24,9 @@ extension RoutineStore {
             return RtMini(kind: .night, tag: day + "|bed|" + (late != nil ? "late" : cur >= b.start ? "now" : "soon"), word: word,
                           line: Routine.span(s.left) + ", up at " + s.up, day: day, block: b)
         }
-        if let o = on(now).first {
-            let over = o.over(now)
-            return RtMini(kind: over ? .over : .on, tag: o.tag + (over ? "|over" : ""), word: RtOnFace.word(o, over), line: o.title, day: o.day, block: o.block, on: o)
-        }
-        guard let b = toAnswer(now).last(where: { $0.id != "bed" && phase(day, $0, now) == .start }) else { return nil }
-        return RtMini(kind: .wait, tag: day + "|" + b.id + "|" + b.at, word: "Since " + b.at, line: b.bare, day: day, block: b)
+        if let b = waiting(now) { return RtMini(kind: .wait, tag: day + "|" + b.id + "|" + b.at, word: "Since " + b.at, line: b.bare, day: day, block: b) }
+        guard let o = on(now).first else { return nil }
+        return RtMini(kind: .on, tag: o.tag, word: RtOnFace.word(o), line: o.title, day: o.day, block: o.block, on: o)
     }
 }
 
@@ -67,13 +64,18 @@ struct RtMiniBar: View {
     }
 
     private func pill(_ m: RtMini) -> some View {
-        let due = m.kind == .over || m.kind == .wait || m.tag.hasSuffix("|late")
+        let due = m.kind == .wait || m.tag.hasSuffix("|late")
         return HStack(spacing: 10) {
-            Button { open(m) } label: { text(m.word, m.line, due ? Color.orange : look.accent.color) }.buttonStyle(.plain)
+            Button { open(m) } label: { text(m.word, m.line, due ? Skin.c(.orange) : look.accent.color) }.buttonStyle(.plain)
             switch m.kind {
             case .on: if let o = m.on { clock(o) }
-            case .over: button("Done") { done(m) }
-            case .wait: button(store.step(m.day, m.block).title) { start(m) }
+            case .wait:
+                button(store.step(m.day, m.block).title) { start(m) }
+                Button { cancel(m) } label: {
+                    Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.secondary)
+                        .frame(width: 46, height: 46).background(Circle().fill(RtFill.chip)).contentShape(Circle())
+                }
+                .buttonStyle(ToolPress()).accessibilityLabel("Cancel " + m.line)
             case .night: button("Going to bed") { bed(m) }
             }
         }
@@ -109,22 +111,22 @@ struct RtMiniBar: View {
             Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
                 .foregroundStyle(strong ? Paper.page : Color.primary)
                 .padding(.horizontal, 18).frame(height: 46)
-                .background(Capsule().fill(strong ? Color.primary : RtFill.chip))
-                .contentShape(Capsule())
+                .background(Pill().fill(strong ? Color.primary : RtFill.chip))
+                .contentShape(Pill())
         }
         .buttonStyle(ToolPress())
     }
 
     private func clock(_ o: RoutineOn) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { c in
-            let up = !o.open.isEmpty
+            let up = !o.open.isEmpty || o.long(c.date)
             ZStack {
                 Circle().fill(look.accent.color.opacity(0.13))
                 if !up {
                     Circle().trim(from: 0, to: RtOnFace.part(o, c.date)).stroke(look.accent.color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                         .rotationEffect(.degrees(-90)).padding(1.25)
                 }
-                Text(LiveTimer.clock(up ? c.date.timeIntervalSince(o.start) : max(0, o.end.timeIntervalSince(c.date)), up: up))
+                Text(LiveTimer.clock(up ? c.date.timeIntervalSince(o.start) : max(0, o.to.timeIntervalSince(c.date)), up: up))
                     .font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(look.accent.color)
                     .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 6)
             }
@@ -141,9 +143,9 @@ struct RtMiniBar: View {
 
     private func start(_ m: RtMini) { if !store.startNow(m.day, id: m.block.id) { open(m) } }
 
-    private func done(_ m: RtMini) {
+    private func cancel(_ m: RtMini) {
         Haptic.done()
-        if !store.doneNow(m.day, id: m.block.id) { open(m) }
+        if store.drop(m.day, m.block) { store.askWhy(m.day, m.block) }
     }
 
     private func bed(_ m: RtMini) {
@@ -172,7 +174,7 @@ private struct RtPill: ViewModifier {
         content
             .padding(.leading, 20).padding(.trailing, tight ? 7 : 9)
             .frame(height: 64)
-            .background(Capsule().fill(Paper.card).shadow(color: Color.black.opacity(0.16), radius: 18, x: 0, y: 8))
+            .background(Pill().fill(Paper.card).shadow(color: Color.black.opacity(0.16), radius: 18, x: 0, y: 8))
             .padding(.horizontal, 14)
     }
 }

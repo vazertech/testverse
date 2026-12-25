@@ -131,7 +131,7 @@ struct MoneySplitBar: View {
             .frame(width: g.size.width, alignment: .leading)
         }
         .frame(height: height)
-        .clipShape(Capsule())
+        .clipShape(Pill())
         .animation(.easeOut(duration: 0.3), value: total)
         .accessibilityHidden(true)
     }
@@ -160,7 +160,7 @@ struct MoneySavings: View {
                     summary(shown)
                     MoneySavingsChart(months: shown, goal: goal)
                         .padding(16)
-                        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+                        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
                     goalRow(shown, goal)
                     monthList(shown)
                 }
@@ -174,7 +174,7 @@ struct MoneySavings: View {
         }
         .background(Paper.page)
         .blackBar()
-        .navigationTitle("Savings")
+        .navigationTitle("Savings").v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .sheet(isPresented: $goalOpen) {
@@ -198,13 +198,13 @@ struct MoneySavings: View {
             Text(title).font(.subheadline).foregroundStyle(.secondary)
             Text(MoneySaving.signed(saved, full: true))
                 .font(.system(size: 34, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(saved < 0 ? Color.red : Color.primary)
+                .foregroundStyle(saved < 0 ? Skin.c(.red) : Color.primary)
                 .lineLimit(1).minimumScaleFactor(0.5)
             Text(bits.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
     }
 
     private func goalRow(_ list: [MoneyMonthSplit], _ goal: Double) -> some View {
@@ -235,7 +235,7 @@ struct MoneySavings: View {
                     .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .padding(14)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+            .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(goal > 0 ? "Change the monthly savings goal" : "Set a monthly savings goal")
@@ -257,7 +257,7 @@ struct MoneySavings: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
     }
 
     private func monthRow(_ m: MoneyMonthSplit) -> some View {
@@ -265,7 +265,7 @@ struct MoneySavings: View {
         let name: String = m.month.formatted(.dateTime.month(.wide).year()) + (now ? ", so far" : "")
         var bits: [String] = [MoneyFmt.short(m.earned) + " in", MoneyFmt.short(m.gone) + " spent"]
         if m.invested > 0 { bits.append(MoneyFmt.short(m.invested) + " invested") }
-        let ink: Color = m.saved < 0 ? Color.red : MoneyLook.inInk
+        let ink: Color = m.saved < 0 ? Skin.c(.red) : MoneyLook.inInk
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.system(size: 16, weight: .medium)).lineLimit(1)
@@ -290,7 +290,7 @@ struct MoneySavings: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(MoneyLook.soft))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MoneyLook.soft))
     }
 }
 
@@ -315,7 +315,7 @@ struct MoneySavingsChart: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(f.map { stamp($0.month) } ?? "").font(.caption).foregroundStyle(.secondary)
                     Text(MoneySaving.signed(value)).font(.system(size: 22, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(value < 0 ? Color.red : MoneyLook.inInk)
+                        .foregroundStyle(value < 0 ? Skin.c(.red) : MoneyLook.inInk)
                         .contentTransition(.numericText())
                 }
                 Spacer(minLength: 8)
@@ -382,7 +382,7 @@ struct MoneySavingsChart: View {
     }
 
     private func color(_ m: MoneyMonthSplit, _ f: MoneyMonthSplit?) -> Color {
-        let base: Color = m.saved < 0 ? Color.red : MoneyLook.inInk
+        let base: Color = m.saved < 0 ? Skin.c(.red) : MoneyLook.inInk
         if picked != nil { return f?.month == m.month ? base : base.opacity(0.3) }
         return Calendar.current.isDate(m.month, equalTo: Date(), toGranularity: .month) ? base.opacity(0.5) : base
     }

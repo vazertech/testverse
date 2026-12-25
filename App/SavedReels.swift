@@ -270,7 +270,7 @@ struct ReelPager: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(Capsule().fill(Color.black.opacity(0.6)))
+                    .background(Pill().fill(Color.black.opacity(0.6)))
                     .padding(.top, 60)
                     .allowsHitTesting(false)
             }
@@ -387,12 +387,12 @@ struct ReelPage: View {
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(.black)
                                 .padding(.horizontal, 16).padding(.vertical, 9)
-                                .background(Capsule().fill(Color.white))
+                                .background(Pill().fill(Color.white))
                         }
                         .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 18).padding(.vertical, 14)
-                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.black.opacity(0.6)))
+                    .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(Color.black.opacity(0.6)))
                     .padding(.horizontal, 40)
                 } else {
                     ProgressView()
@@ -413,7 +413,7 @@ struct ReelPage: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(Capsule().fill(Color.black.opacity(0.55)))
+                    .background(Pill().fill(Color.black.opacity(0.55)))
                     .padding(.top, 60)
                     .allowsHitTesting(false)
             }
@@ -472,8 +472,8 @@ struct ReelPage: View {
                 GeometryReader { g in
                     let w = max(1, g.size.width)
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.3))
-                        Capsule().fill(Color.white).frame(width: w * f)
+                        Pill().fill(Color.white.opacity(0.3))
+                        Pill().fill(Color.white).frame(width: w * f)
                     }
                     .frame(height: scrub == nil ? 2 : 5)
                     .frame(maxHeight: .infinity)

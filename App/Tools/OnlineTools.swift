@@ -383,7 +383,7 @@ struct WeatherTool: View {
                 Divider()
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("Air").font(.headline)
-                    Text("\(q)").font(.headline.monospacedDigit()).foregroundStyle(q > 150 ? Color.orange : look.accent.color)
+                    Text("\(q)").font(.headline.monospacedDigit()).foregroundStyle(q > 150 ? Skin.c(.orange) : look.accent.color)
                     Text(Sky.air(q)).font(.subheadline).foregroundStyle(.secondary)
                     Spacer()
                 }
@@ -526,7 +526,7 @@ struct PlaceFinder: View {
             }
             .paperList()
             .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "City or town")
-            .navigationTitle("Add a place")
+            .navigationTitle("Add a place").v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .task(id: q) { await search() }
@@ -784,7 +784,7 @@ struct NearbyTool: View {
                     }
                 }
                 .frame(height: 230)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous))
                 kindsGrid(here)
                 ToolCard {
                     HStack(spacing: 10) {
@@ -830,9 +830,9 @@ struct NearbyTool: View {
                     }
                     .foregroundStyle(on ? Color.white : Color.primary)
                     .frame(maxWidth: .infinity, minHeight: 62)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .background(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous)
                         .fill(on ? look.accent.color : Paper.card))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(on ? Color.clear : Paper.line, lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous).strokeBorder(on ? Color.clear : Paper.line, lineWidth: 1))
                 }
                 .buttonStyle(ToolPress())
             }
@@ -1170,7 +1170,7 @@ struct FoodTool: View {
                         Task { await lookUp() }
                     }
                     .frame(height: 260)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous))
                     .overlay(ScanCorners(acc: look.accent.color).padding(40))
                 }
                 WideButton(title: "Type it instead", quiet: true) { scanning = false }
@@ -1400,8 +1400,8 @@ struct IFSCTool: View {
         return Label(name, systemImage: has ? "checkmark" : "xmark")
             .font(.subheadline.weight(.semibold)).lineLimit(1)
             .padding(.horizontal, 14).padding(.vertical, 8)
-            .background(Capsule().fill(has ? acc.opacity(0.22) : Color(uiColor: .tertiarySystemFill)))
-            .overlay(Capsule().stroke(has ? acc : Color.clear, lineWidth: 1.5))
+            .background(Pill().fill(has ? acc.opacity(0.22) : Color(uiColor: .tertiarySystemFill)))
+            .overlay(Pill().stroke(has ? acc : Color.clear, lineWidth: 1.5))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(name + (has ? ": yes" : ": no"))
     }

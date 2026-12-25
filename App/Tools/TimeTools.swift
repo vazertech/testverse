@@ -417,7 +417,7 @@ struct ZonePicker: View {
             }
             .paperList()
             .searchable(text: $q, prompt: "City")
-            .navigationTitle("Add a city")
+            .navigationTitle("Add a city").v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
@@ -603,7 +603,7 @@ struct SunArc: View {
             above.fill(fill, with: .color(acc.opacity(0.14)))
             var golden = ctx
             golden.clip(to: Path(CGRect(x: 0, y: y(6), width: size.width, height: y(-4) - y(6))))
-            golden.stroke(curve, with: .color(Color.orange), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+            golden.stroke(curve, with: .color(Skin.c(.orange)), style: StrokeStyle(lineWidth: 5, lineCap: .round))
             var horizon = Path()
             horizon.move(to: CGPoint(x: 0, y: y(0)))
             horizon.addLine(to: CGPoint(x: size.width, y: y(0)))

@@ -284,6 +284,12 @@ struct StoryView: View {
                     segments
                     HStack(spacing: 22) {
                         Spacer()
+                        if story.id == MarketsStory.id {
+                            Button("Open markets") { close(); MarketsStory.enter() }
+                                .font(.system(size: 14, weight: .medium))
+                                .padding(.horizontal, 12).frame(height: 26)
+                                .background(chrome.opacity(0.14), in: Capsule())
+                        }
                         if let shot {
                             ShareLink(item: shot, preview: SharePreview(story.title, image: shot)) {
                                 Image(systemName: "square.and.arrow.up")
@@ -317,8 +323,8 @@ struct StoryView: View {
             ForEach(0..<count, id: \.self) { i in
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(chrome.opacity(0.3))
-                        Capsule().fill(chrome).frame(width: g.size.width * fill(i))
+                        Pill().fill(chrome.opacity(0.3))
+                        Pill().fill(chrome).frame(width: g.size.width * fill(i))
                     }
                 }
                 .frame(height: 3)
@@ -403,7 +409,7 @@ struct StoryCard: View {
         guard let d = story.at else { return "Pulse" }
         let f = DateFormatter()
         f.dateFormat = Calendar.current.isDateInToday(d) ? "'today' HH:mm" : "d MMM HH:mm"
-        return "Pulse · " + f.string(from: d)
+        return (story.id == MarketsStory.id ? "Updated " : "Pulse · ") + f.string(from: d)
     }
 
     private var voltParts: (String, String, String, [StoryBar])? {
@@ -448,7 +454,7 @@ struct StoryCard: View {
 
     private var footer: some View {
         HStack {
-            Text("\(index + 1) of \(story.slides.count) · Moo")
+            Text("\(index + 1) of \(story.slides.count) · \(story.id == MarketsStory.id ? "Kosmos" : "Moo")")
             Spacer()
             Text(story.title.uppercased()).tracking(1.2)
         }
@@ -658,7 +664,7 @@ struct SlideBody: View {
                     .foregroundStyle(StoryLook.navy)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 6)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: Skin.r(26), style: .continuous))
             }
             Text(number)
                 .font(.system(size: 64, weight: .medium))
@@ -667,7 +673,7 @@ struct SlideBody: View {
                 .foregroundStyle(StoryLook.navy)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 4)
-                .background(StoryLook.lime, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+                .background(StoryLook.lime, in: RoundedRectangle(cornerRadius: Skin.r(30), style: .continuous))
             Text(caption).font(.callout.weight(.semibold)).opacity(0.75).padding(.top, 4)
             if !bars.isEmpty {
                 PixelColumns(bars: Array(bars.prefix(8)), animated: animated).frame(height: 128).padding(.top, 12)
@@ -756,7 +762,7 @@ private struct StoryRowView: View {
                         .foregroundStyle(look.onAccent)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(look.accent, in: Capsule())
+                        .background(look.accent, in: Pill())
                 }
                 Text(row.title).font(.body.weight(.semibold)).lineLimit(2)
                 if !row.note.isEmpty { Text(row.note).font(.caption).opacity(0.65).lineLimit(1) }
@@ -886,8 +892,8 @@ private struct ThinBars: View {
                     }
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(track)
-                            Capsule().fill(b.hot ? StoryLook.coral : ink)
+                            Pill().fill(track)
+                            Pill().fill(b.hot ? StoryLook.coral : ink)
                                 .frame(width: max(4, g.size.width * CGFloat(b.value / top)))
                         }
                     }

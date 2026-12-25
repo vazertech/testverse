@@ -144,7 +144,7 @@ struct ToolsHub: View {
                 .padding(.bottom, 30)
             }
             .background(Paper.page)
-            .navigationTitle("Tools")
+            .navigationTitle("Tools").v2Bar()
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Find a tool")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -225,7 +225,7 @@ struct ToolsHub: View {
                 HStack(alignment: .top, spacing: 4) {
                     Image(systemName: t.icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(acc)
                         .frame(width: 34, height: 34)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(acc.opacity(0.14)))
+                        .background(RoundedRectangle(cornerRadius: Skin.r(10), style: .continuous).fill(acc.opacity(0.14)))
                     Spacer(minLength: 2)
                     VStack(alignment: .trailing, spacing: 4) {
                         if let live {
@@ -249,7 +249,7 @@ struct ToolsHub: View {
             .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
             .padding(12)
             .paperCard(16)
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous))
         }
         .buttonStyle(ToolPress())
         .accessibilityLabel(tileLabel(t, live: live, pinned: isPinned))
@@ -392,7 +392,7 @@ struct ToolPage<Content: View>: View {
                 .padding(.bottom, 32)
         }
         .background(Paper.page)
-        .navigationTitle(title)
+        .navigationTitle(title).v2Bar()
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
@@ -406,23 +406,25 @@ struct ToolPage<Content: View>: View {
 
 enum Paper {
     static let page = Color(uiColor: .systemBackground)
-    static let card = Color(uiColor: UIColor { t in
+    static var card: Color { Skin.v2 ? Skin.soft : classicCard }
+    static var line: Color { Skin.v2 ? .clear : classicLine }
+    private static let classicCard = Color(uiColor: UIColor { t in
         t.userInterfaceStyle == .dark ? UIColor(red: 0.11, green: 0.11, blue: 0.118, alpha: 1) : UIColor.white
     })
-    static let line = Color(uiColor: UIColor { t in
+    private static let classicLine = Color(uiColor: UIColor { t in
         t.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.10) : UIColor(red: 0.89, green: 0.89, blue: 0.91, alpha: 1)
     })
 }
 
 extension View {
     func paperCard(_ radius: CGFloat = 22) -> some View {
-        background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Paper.card))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Paper.line, lineWidth: 1))
+        background(RoundedRectangle(cornerRadius: Skin.r(radius), style: .continuous).fill(Paper.card))
+            .overlay(RoundedRectangle(cornerRadius: Skin.r(radius), style: .continuous).strokeBorder(Paper.line, lineWidth: 1))
     }
 
     func paperChip() -> some View {
-        background(Capsule().fill(Paper.card))
-            .overlay(Capsule().strokeBorder(Paper.line, lineWidth: 1))
+        background(Pill().fill(Paper.card))
+            .overlay(Pill().strokeBorder(Paper.line, lineWidth: 1))
     }
 
     func paperList() -> some View {
@@ -537,7 +539,7 @@ struct WideButton: View {
             .font(.headline)
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(quiet ? Color.primary : Color.white)
-            .background(Capsule().fill(quiet ? Color(uiColor: .tertiarySystemFill) : Look.shared.accent.color))
+            .background(Pill().fill(quiet ? Color(uiColor: .tertiarySystemFill) : Look.shared.accent.color))
         }
         .buttonStyle(ToolPress())
     }
@@ -560,8 +562,8 @@ struct ToolChip: View {
         let acc = Look.shared.accent.color
         Text(text).font(.subheadline.weight(.semibold)).monospacedDigit().lineLimit(1)
             .padding(.horizontal, 14).padding(.vertical, 8)
-            .background(Capsule().fill(on ? acc.opacity(0.22) : Color(uiColor: .tertiarySystemFill)))
-            .overlay(Capsule().stroke(on ? acc : Color.clear, lineWidth: 1.5))
+            .background(Pill().fill(on ? acc.opacity(0.22) : Color(uiColor: .tertiarySystemFill)))
+            .overlay(Pill().stroke(on ? acc : Color.clear, lineWidth: 1.5))
     }
 }
 
@@ -590,9 +592,9 @@ struct DotColumns: View {
                     GeometryReader { g in
                         let v = values[i].isFinite ? min(1, max(0, values[i])) : 0
                         ZStack(alignment: .bottom) {
-                            Capsule().fill(Color.primary.opacity(0.07)).frame(width: 10)
+                            Pill().fill(Color.primary.opacity(0.07)).frame(width: 10)
                             if v > 0 {
-                                Capsule().fill(i == highlight ? acc : acc.opacity(0.5))
+                                Pill().fill(i == highlight ? acc : acc.opacity(0.5))
                                     .frame(width: 10, height: max(10, g.size.height * CGFloat(v)))
                             }
                         }

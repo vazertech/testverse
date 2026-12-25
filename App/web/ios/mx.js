@@ -540,8 +540,8 @@
     if (run.length) {
       const o = run[0], far = ["out", "call", "game"].includes(o.open) ? o.open : "";
       h = face(" run", ` data-mxrun="${Number(o.start)}|${Number(o.end)}|${far}"`, to(o), "On now", esc(o.title), "", [o.note, o.line].filter(Boolean).map(esc).join(" · "), !far)
-        + (far ? "" : `<div class="mx-nowb"><button type="button" class="on" data-mxopen="${to(o)}/done" aria-label="Done: ${esc(o.title)}">Done</button>`
-          + (o.more ? `<button type="button" data-mxopen="${to(o)}/more" aria-label="15 minutes more for ${esc(o.title)}">+15 min</button>` : "") + `</div>`)
+        + (n && !open.length ? `<div class="mx-nowb"><button type="button" data-mxopen="${to(n)}/start">Start ${esc(n.low || n.title)}</button>`
+          + (o.more ? `<button type="button" data-mxopen="${to(o)}/more" aria-label="15 minutes more for ${esc(o.title)}">+15 min</button>` : "") + `</div>` : "")
         + run.slice(1).map(x => `<div class="mx-nowr"><span role="button" tabindex="0" data-mxopen="${to(x)}"><b>${esc(x.title)}</b><small>${esc(x.line)}</small></span></div>`).join("");
     } else if (R.night) {
       const bed = open.find(o => o.id === "bed"), late = /^Sleep delayed/.test(R.night);
@@ -552,7 +552,7 @@
       const o = open[0];
       wait = open.slice(1);
       h = face(" ask", "", to(o), `${o.late ? "Delayed, since" : "Since"} ${esc(o.at)}`, esc(o.title), null, esc(o.sub || ""), false)
-        + `<div class="mx-nowb">${go(o, "on")}<button type="button" data-mxopen="${to(o)}/why" aria-label="Later: ${esc(o.title)}">Later</button></div>`;
+        + `<div class="mx-nowb">${go(o, "on")}<button type="button" data-mxopen="${to(o)}/cancel" aria-label="Cancel ${esc(o.title)}">Cancel</button></div>`;
     } else if (n && !R.off) {
       h = face("", ` data-mxnext="${Number(n.start) || 0}"`, to(n), "Next", esc(n.title), esc(n.at), esc(n.sub || ""), false);
       then = R.then && R.then.title ? R.then : null;
@@ -570,11 +570,11 @@
   function dayTick() {
     document.querySelectorAll("[data-mxrun]").forEach(c => {
       const run = c.dataset.mxrun.split("|"), far = run[2], [a, b] = run.slice(0, 2).map(Number), now = Date.now(), over = !far && now >= b;
-      const s = far ? Math.max(0, Math.floor((now - a) / 1000)) : over ? Math.floor((now - b) / 1000) : Math.ceil((b - now) / 1000), h = Math.floor(s / 3600), z = x => String(x).padStart(2, "0");
+      const s = far || over ? Math.max(0, Math.floor((now - a) / 1000)) : Math.ceil((b - now) / 1000), h = Math.floor(s / 3600), z = x => String(x).padStart(2, "0");
       const t = c.querySelector("strong"), w = c.querySelector("em"), i = c.querySelector(".mx-nowbar i");
       c.classList.toggle("over", over);
-      if (t) t.textContent = (over ? "+" : "") + (h ? `${h}:${z(Math.floor(s % 3600 / 60))}:${z(s % 60)}` : `${Math.floor(s / 60)}:${z(s % 60)}`);
-      if (w) w.textContent = over ? "Time's up" : far === "out" ? "Out" : far === "call" ? "On the call" : far === "game" ? "Playing" : "On now";
+      if (t) t.textContent = (h ? `${h}:${z(Math.floor(s % 3600 / 60))}:${z(s % 60)}` : `${Math.floor(s / 60)}:${z(s % 60)}`);
+      if (w) w.textContent = far === "out" ? "Out" : far === "call" ? "On the call" : far === "game" ? "Playing" : "On now";
       if (i) i.style.width = Math.min(100, Math.max(2, (now - a) / Math.max(1, b - a) * 100)) + "%";
     });
     document.querySelectorAll("[data-mxnext]").forEach(c => {

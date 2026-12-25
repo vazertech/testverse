@@ -74,7 +74,7 @@ struct RtPlayRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle("Game follows my PC", isOn: Binding(get: { play.enabled }, set: { play.enabled = $0 })).tint(.green)
+            Toggle("Game follows my PC", isOn: Binding(get: { play.enabled }, set: { play.enabled = $0 })).tint(Skin.on)
             Text("Starts and ends when you really play. What comes after moves along.")
                 .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }

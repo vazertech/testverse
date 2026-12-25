@@ -42,12 +42,12 @@ final class BodyStore: ObservableObject {
         "age": "age", "sex": "sex", "height_cm": "height",
     ]
 
-    @Published private(set) var fields: [String: String]
+    @Published var fields: [String: String]
     @Published private(set) var locked: [String]
-    @Published private(set) var targets: Targets
-    @Published private(set) var weights: [Weight]
-    @Published private(set) var mine: [String: Double]
-    @Published private(set) var pending: [String: String]
+    @Published var targets: Targets
+    @Published var weights: [Weight]
+    @Published var mine: [String: Double]
+    @Published var pending: [String: String]
     @Published private(set) var loadedAt: Date?
     @Published private(set) var note = ""
     @Published private(set) var loading = false
@@ -66,7 +66,7 @@ final class BodyStore: ObservableObject {
         loadedAt = d.object(forKey: "body.at") as? Date
     }
 
-    private func persist() {
+    func persist() {
         let d = Self.store
         d.set(fields, forKey: "body.fields")
         d.set(locked, forKey: "body.locked")
@@ -517,7 +517,7 @@ struct BodyView: View {
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
                 .frame(maxWidth: .infinity)
-                .background(Capsule().fill(Color(uiColor: .tertiarySystemFill)))
+                .background(Pill().fill(Color(uiColor: .tertiarySystemFill)))
                 roundButton("plus") { bump(0.1) }
                     .accessibilityLabel("A tenth of a kilo more")
                 Button {
@@ -528,7 +528,7 @@ struct BodyView: View {
                     Text(store.loggedToday ? "Update" : "Log")
                         .font(.headline).foregroundStyle(.white)
                         .padding(.horizontal, 18).frame(minHeight: 44)
-                        .background(Capsule().fill(parsedKg == nil ? Color.secondary.opacity(0.4) : acc))
+                        .background(Pill().fill(parsedKg == nil ? Color.secondary.opacity(0.4) : acc))
                 }
                 .buttonStyle(.plain)
                 .disabled(parsedKg == nil)
@@ -600,7 +600,7 @@ struct BodyView: View {
                     Text(line).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 .miniCard()
-                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous))
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -754,7 +754,7 @@ struct BodyView: View {
                 Keyboard.hide()
             } label: {
                 Text("Undo").font(.headline).frame(width: 90, height: 50)
-                    .background(Capsule().fill(Color(uiColor: .tertiarySystemFill)))
+                    .background(Pill().fill(Color(uiColor: .tertiarySystemFill)))
             }
             .buttonStyle(.plain)
             WideButton(title: "Save \(draft.count) change\(draft.count == 1 ? "" : "s")", icon: "checkmark") { saveNow() }
@@ -855,8 +855,8 @@ struct GoalPlanView: View {
 
     private func key(_ c: Color, _ name: String, dashed: Bool) -> some View {
         HStack(spacing: 6) {
-            Capsule().fill(c).frame(width: dashed ? 10 : 18, height: 3)
-            if dashed { Capsule().fill(c).frame(width: 6, height: 3) }
+            Pill().fill(c).frame(width: dashed ? 10 : 18, height: 3)
+            if dashed { Pill().fill(c).frame(width: 6, height: 3) }
             Text(name).font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -901,7 +901,7 @@ struct GoalPlanView: View {
                     Button { Haptic.tap(); setDate(weeks: w) } label: {
                         Text(name).font(.footnote.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity).padding(.vertical, 8)
-                            .background(Capsule().fill(Color(uiColor: .systemBackground)))
+                            .background(Pill().fill(Color(uiColor: .systemBackground)))
                     }
                     .buttonStyle(.plain)
                 }
@@ -1083,8 +1083,8 @@ struct ProgressLine: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.08))
-                Capsule().fill(tint).frame(width: max(g.size.height, g.size.width * CGFloat(min(1, max(0, value)))))
+                Pill().fill(Color.primary.opacity(0.08))
+                Pill().fill(tint).frame(width: max(g.size.height, g.size.width * CGFloat(min(1, max(0, value)))))
             }
         }
         .accessibilityElement()

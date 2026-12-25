@@ -82,7 +82,7 @@ struct GoalEstimateCard: View {
                 Text("\(Fmt.n(e.goal, 1)) kg")
                     .font(.subheadline.weight(.semibold)).monospacedDigit()
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Capsule().fill(Color(uiColor: .systemBackground)))
+                    .background(Pill().fill(Color(uiColor: .systemBackground)))
             }
             TickBar(part: e.part, lit: acc)
                 .frame(height: 30)
@@ -101,7 +101,7 @@ struct GoalEstimateCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(uiColor: .secondarySystemBackground)))
+        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(Color(uiColor: .secondarySystemBackground)))
         .accessibilityElement(children: .combine)
     }
 

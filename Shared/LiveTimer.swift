@@ -32,7 +32,7 @@ enum LiveTimer {
     static let kinds = ["countdown", "rest", "focus", "interval", "stopwatch", "gym", "day"]
 
     static let dayKey = "routine.live.now", dayShown = "routine.live.shown"
-    @MainActor static var dayAct: (@MainActor (String, Bool) async -> Void)?
+    @MainActor static var dayAct: (@MainActor (String, String) async -> Void)?
     static var dayNow: DayNow? {
         UserDefaults.standard.data(forKey: dayKey).flatMap { try? JSONDecoder().decode(DayNow.self, from: $0) }
     }
@@ -171,7 +171,7 @@ enum LiveTimer {
 
         case "day":
             guard let n = dayNow, !(n.gym && gymOn) else { return nil }
-            let s = State(line: n.line, after: n.over, start: n.start, end: n.end, chars: chars(n.end.timeIntervalSince(now)), accent: acc, day: n)
+            let s = State(line: n.line, after: n.line, start: n.start, end: n.end, chars: chars(n.end.timeIntervalSince(now)), accent: acc, day: n)
             return ActivityContent(state: s, staleDate: n.end > now ? n.end : now)
 
         default:
