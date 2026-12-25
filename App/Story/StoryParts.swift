@@ -117,7 +117,6 @@ struct TaleGrow: ViewModifier {
 struct TaleBars: View {
     struct Bar: Identifiable { var name: String; var says: String; var value: Double; var id: String { name } }
     let bars: [Bar]
-    var lit = true
     @State private var part = 0.0
     var body: some View {
         let high = max(bars.map(\.value).max() ?? 1, 1e-9)
@@ -131,7 +130,7 @@ struct TaleBars: View {
                     }
                     ZStack(alignment: .leading) {
                         Rectangle().fill(StoryInk.soft)
-                        Rectangle().fill(i == 0 && lit ? StoryInk.act : StoryInk.ink)
+                        Rectangle().fill(StoryInk.ink)
                             .scaleEffect(x: max(0.004, b.value / high * StoryMath.clamp(part * 1.5 - Double(i) * 0.08)), anchor: .leading)
                     }
                     .frame(height: 10)
@@ -149,7 +148,6 @@ struct TaleSlider: View {
     let low: String
     let high: String
     let at: Double
-    var act = false
     @State private var part = 0.0
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -158,8 +156,8 @@ struct TaleSlider: View {
                 let x = (g.size.width - 16) * CGFloat(StoryMath.clamp(at) * part)
                 ZStack(alignment: .leading) {
                     Rectangle().fill(StoryInk.soft2).frame(height: 5)
-                    Rectangle().fill(act ? StoryInk.act : StoryInk.ink).frame(width: x + 8, height: 5)
-                    Circle().fill(act ? StoryInk.act : StoryInk.ink).frame(width: 16, height: 16).offset(x: x)
+                    Rectangle().fill(StoryInk.ink).frame(width: x + 8, height: 5)
+                    Circle().fill(StoryInk.ink).frame(width: 16, height: 16).offset(x: x)
                 }
                 .frame(height: 16)
             }

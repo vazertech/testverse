@@ -54,9 +54,9 @@ import UIKit.UIGestureRecognizerSubclass
     private var down = false, held = false, away = false, sharing = false, ended = false
     private var fit = StoryFit()
     private let pan = UIPanGestureRecognizer(), hold = UILongPressGestureRecognizer(), tap = UITapGestureRecognizer(), touch = StoryTouch()
-    private enum Way { case side, close, none }
+    private enum Way { case side, card, close, none }
     private var way = Way.none
-    private var pos0 = 0.0, box0 = Box(.zero, 0), grab = CGPoint.zero
+    private var pos0 = 0.0, card0 = 0.0, box0 = Box(.zero, 0), grab = CGPoint.zero
     private var reading: Int?
     private let voice = StoryVoice()
     private var loading: Set<String> = []
@@ -120,7 +120,8 @@ import UIKit.UIGestureRecognizerSubclass
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         dim.frame = view.bounds
-        let f = StoryFit(w: view.bounds.width, h: view.bounds.height, top: max(view.window?.safeAreaInsets.top ?? view.safeAreaInsets.top, 20))
+        let f = StoryFit(w: view.bounds.width, h: view.bounds.height, top: max(view.window?.safeAreaInsets.top ?? view.safeAreaInsets.top, 20),
+                         sole: (view.window?.safeAreaInsets.bottom ?? view.safeAreaInsets.bottom) > 0 ? 18 : 0)
         guard f.w > 0, !started || f != fit else { return }
         fit = f
         inner.bounds = CGRect(x: 0, y: 0, width: f.w, height: f.h)
@@ -184,7 +185,8 @@ import UIKit.UIGestureRecognizerSubclass
         card.frame = CGRect(x: box.x, y: box.y, width: max(box.w, 1), height: max(box.h, 1))
         card.layer.cornerRadius = CGFloat(min(max(box.r, 0), min(box.w, box.h) / 2))
         inner.transform = CGAffineTransform(scaleX: s, y: s)
-        inner.layer.position = .zero
+        let shown = min(Double(fit.h), box.h / s)
+        inner.layer.position = CGPoint(x: 0, y: -min(Double(fit.h) - shown, Double(pane?.cardTop ?? 0)) * s)
         let fade = 1 - StoryMath.part(t, 0.02, 0.34)
         cover.frame = card.bounds
         cover.alpha = fade
@@ -198,8 +200,19 @@ import UIKit.UIGestureRecognizerSubclass
         halo.layer.cornerRadius = card.layer.cornerRadius + CGFloat(out)
         halo.layer.borderWidth = 2.5
         halo.alpha = calm || face != nil ? 0 : 1 - StoryMath.part(t, 0.05, 0.5)
-        if !calm { dim.alpha = StoryMath.clamp(t * (closing ? 1 : 1.25)) }
+        if !calm { dim.alpha = pow(StoryMath.clamp(t), 2.4) }
         CATransaction.commit()
+        clock()
+    }
+
+    private var digits: UIStatusBarStyle?
+    private func clock() {
+        let over = box.y < Double(fit.top) / 2 && box.w > Double(fit.w) * 0.8
+        let light = pane?.isPicture ?? false || traitCollection.userInterfaceStyle == .dark
+        let want: UIStatusBarStyle? = over ? (light ? .lightContent : .darkContent) : dim.alpha > 0.5 ? .lightContent : nil
+        guard want != digits else { return }
+        digits = want
+        if let want { UIApplication.shared.statusBarStyle = want } else { StatusBar.back() }
     }
 
     private func arrange() {
@@ -220,8 +233,6 @@ import UIKit.UIGestureRecognizerSubclass
                 guard let self, let to = self.spots.firstIndex(where: { $0.tale.id == id }), to != self.cur else { return }
                 self.step(to - self.cur, by: .itself)
             }
-            p.grabbed = { [weak self] in self?.pagePull = nil }
-            p.letGo = { [weak self, weak p] v in if let self, let p { self.page(p, up: (StoryMath.snap(p.y, speed: v, open: self.fit.open) ?? p.y) > 1, speed: v) } }
             panes[s.tale.id] = p
         }
         pane?.fill(in: self)
@@ -249,7 +260,7 @@ import UIKit.UIGestureRecognizerSubclass
             moving = true
             let n = g.spring.step(pos, g.v, to: g.goal, dt)
             pos = n.x; side?.v = n.v
-            if StorySpring.rests(n.x, n.v, g.goal, near: 0.0015) { pos = g.goal; side = nil; arrange() } else { line() }
+            if StorySpring.rests(n.x, n.v, g.goal, near: 0.0015) { pos = g.goal; side = nil; arrange(); others() } else { line() }
         }
         if let g = pagePull, let p = pane {
             moving = true
@@ -291,16 +302,22 @@ import UIKit.UIGestureRecognizerSubclass
             if p.state.live != on { p.state.live = on }
             if p.door.isLive != on { p.door.isLive = on }
             p.state.clock.part = 0
-            if !on { if p.y > 0 { p.put(0) }; p.state.hold = false; p.state.read = nil }
+            if !on { p.state.hold = false; p.state.read = nil }
         }
+        if side == nil { others() } else if let p = pane, p.y > 0 { page(p, up: false) }
         pane?.fill(in: self)
+        clock()
         voice.play(spots[cur].tale.voice)
         near()
     }
 
+    private func others() {
+        for (id, p) in panes where id != spots[cur].tale.id && p.reads { p.put(0); p.top(moving: false) }
+    }
+
     private func time(_ dt: Double) {
         guard !closing, boxPull == nil, let p = pane, spots.indices.contains(cur) else { return }
-        let t = spots[cur].tale, still = side == nil && !down && !held && !away && !sharing && p.y < 2 && !UIAccessibility.isVoiceOverRunning
+        let t = spots[cur].tale, still = side == nil && !down && !held && !away && !sharing && !p.reads && !UIAccessibility.isVoiceOverRunning
         if side == nil, !away { settledFor += dt }
         if settledFor > 0.5, settledFor - dt <= 0.5 { saw(rings[spots[cur].ring], t); StoryFeel.ready(); panes.values.forEach { $0.fill(in: self) } }
         if t.isWaiting { return }
@@ -408,6 +425,7 @@ import UIKit.UIGestureRecognizerSubclass
     private func finish() {
         guard !ended else { return }
         ended = true
+        StatusBar.back()
         link?.invalidate(); link = nil
         voice.stop()
         NotificationCenter.default.removeObserver(self)
@@ -423,22 +441,26 @@ import UIKit.UIGestureRecognizerSubclass
         act()
     }
 
-    private var topOfPage: CGFloat { fit.red - CGFloat(pane?.y ?? 0) }
-    private var half: Bool { (pane?.y ?? 0) < 4 }
+    private var up: Bool { (pane?.y ?? 0) < 4 }
+    private func onCard(_ at: CGPoint) -> Bool { at.y >= (pane?.cardTop ?? 0) }
 
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         let at = g.location(in: inner)
         if g === pan {
             guard boxPull == nil || !closing else { return true }
-            guard half, !held else { return false }
-            let v = pan.velocity(in: view)
-            return abs(v.x) > abs(v.y) || v.y > 0
+            let t = pan.translation(in: inner), v = pan.velocity(in: view)
+            guard !held, onCard(CGPoint(x: at.x - t.x, y: at.y - t.y)) else { return false }
+            return !(pane?.isPicture ?? true) || abs(v.x) > abs(v.y) || v.y > 0
         }
-        if g === hold || g === tap { return half && !closing && (spots[cur].tale.picture != nil || at.y < topOfPage) }
+        if g === hold { return up && !closing && onCard(at) }
+        if g === tap { return !closing && onCard(at) }
         return true
     }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool {
-        if g === tap || g === hold { return t.location(in: inner).y > fit.slim + 8 }
+        if g === tap || g === hold {
+            let y = t.location(in: inner).y
+            return pane?.isPicture ?? false ? y > fit.top + 55 : y - (pane?.cardTop ?? 0) > fit.lid + 53
+        }
         return true
     }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { g === touch || o === touch }
@@ -449,7 +471,8 @@ import UIKit.UIGestureRecognizerSubclass
     }
 
     @objc private func tapped() {
-        guard let p = pane, half else { return }
+        guard let p = pane else { return }
+        guard up else { if p.y > Double(fit.open) * 0.5 { page(p, up: false) }; return }
         p.state.read = nil
         step(tap.location(in: inner).x < fit.w / 3 ? -1 : 1, by: .tap)
     }
@@ -462,7 +485,7 @@ import UIKit.UIGestureRecognizerSubclass
             held = true
             p.state.hold = true
             StoryFeel.land()
-            if at.y > fit.red - StoryFace.chartHeight(fit) - 60, spots[cur].tale.reading(0.5) != nil { read(at, p) }
+            if at.y > fit.h - StoryFace.chartHeight(fit) - 60, !p.isPicture, spots[cur].tale.reading(0.5) != nil { read(at, p) }
         case .changed:
             if p.state.read != nil { read(at, p) }
         default: unhold()
@@ -491,9 +514,13 @@ import UIKit.UIGestureRecognizerSubclass
                 after = {}
                 way = .close
             } else {
-                way = abs(v.x) > abs(v.y) ? .side : .close
+                let low = pane.map { $0.isPicture || $0.y > Double(fit.open) * 0.97 } ?? true
+                way = abs(v.x) > abs(v.y) ? .side : low && v.y > 0 ? .close : .card
                 if way == .close { side = nil; boxPull = nil; pos = Double(cur); line() }
+                if way != .side { pagePull = nil }
+                pane?.fingered = way == .card
             }
+            card0 = pane?.y ?? 0
             pos0 = pos; side = way == .side ? nil : side
             box0 = box
             grab = pan.location(in: view)
@@ -505,6 +532,9 @@ import UIKit.UIGestureRecognizerSubclass
                 else if raw > Double(spots.count - 1) { pos = Double(spots.count - 1) + StoryMath.rubber(raw - Double(spots.count - 1), 0.35) }
                 else { pos = min(max(raw, lo), hi) }
                 line()
+            } else if way == .card, let p = pane {
+                let raw = card0 + Double(t.y), open = Double(fit.open)
+                p.put(raw < 0 ? StoryMath.rubber(raw, 40) : raw > open ? open + StoryMath.rubber(raw - open, 60) : raw)
             } else if way == .close { follow(t) }
         case .ended, .cancelled, .failed:
             if way == .side {
@@ -512,6 +542,9 @@ import UIKit.UIGestureRecognizerSubclass
                 if pos > Double(spots.count - 1) + 0.12 || (cur == spots.count - 1 && speed > 1.6) { way = .none; return leave() }
                 let to = StoryMath.side(pos, from: cur, speed: speed, count: spots.count)
                 if to != cur { step(to - cur, by: .finger(speed)) } else { side = Pull(goal: Double(cur), v: speed, spring: .side, near: 0) }
+            } else if way == .card, let p = pane {
+                p.fingered = false
+                page(p, up: (StoryMath.snap(p.y, speed: Double(v.y), open: Double(fit.open)) ?? 1) > 0, speed: Double(v.y))
             } else if way == .close { release(t, v) }
             way = .none
         default: break
@@ -520,8 +553,8 @@ import UIKit.UIGestureRecognizerSubclass
 
     private func follow(_ t: CGPoint) {
         let dy = Double(t.y), whole = box0.w > Double(fit.w) - 1
-        if whole, dy < 0 { box = box0; draw(); pane?.put(-dy); return }
-        if whole, (pane?.y ?? 0) > 0 { pane?.put(0) }
+        if whole { pane?.put(max(0, Double(fit.open) + min(dy, 0))) }
+        if whole, dy < 0 { box = box0; draw(); return }
         let k = 1 - 0.42 * StoryMath.clamp(dy / Double(fit.h))
         let w = box0.w * k, h = box0.h * k
         let gx = (Double(grab.x) - box0.x) / max(box0.w, 1), gy = (Double(grab.y) - box0.y) / max(box0.h, 1)
@@ -535,8 +568,8 @@ import UIKit.UIGestureRecognizerSubclass
 
     private func release(_ t: CGPoint, _ v: CGPoint) {
         wouldClose = false
-        if let p = pane, p.y > 0, box.w > Double(fit.w) - 1 {
-            page(p, up: (StoryMath.snap(p.y, speed: -Double(v.y), open: Double(fit.open)) ?? 1) > 1, speed: -Double(v.y))
+        if let p = pane, !p.isPicture, p.y < Double(fit.open) - 0.5, box.w > Double(fit.w) - 1 {
+            page(p, up: (StoryMath.snap(p.y, speed: Double(v.y), open: Double(fit.open)) ?? 1) > 0, speed: Double(v.y))
             return
         }
         let speed = [Double(v.x), Double(v.y), 0, 0, 0]
@@ -583,7 +616,7 @@ import UIKit.UIGestureRecognizerSubclass
     }
 
     #if targetEnvironment(simulator)
-    func pose(pull: Double? = nil, side s: Double? = nil, down: Double? = nil, read r: Double? = nil) {
+    func pose(pull: Double? = nil, side s: Double? = nil, down: Double? = nil, read r: Double? = nil, grow: Double? = nil) {
         guard let p = pane else { return }
         away = true
         if boxPull != nil { boxPull = nil; box = full; draw(); arrived() }
@@ -591,7 +624,8 @@ import UIKit.UIGestureRecognizerSubclass
         if let pull { p.put(pull * Double(fit.open)) }
         if let s { pos = Double(cur) + s; arrange(); panes.values.forEach { $0.fill(in: self) } }
         if let r { p.state.hold = true; p.state.read = r }
-        if let down { box0 = full; grab = CGPoint(x: fit.w * 0.6, y: fit.red * 0.5); follow(CGPoint(x: -20, y: down)) }
+        if let down { box0 = full; grab = CGPoint(x: fit.w * 0.6, y: fit.h - 90); follow(CGPoint(x: -20, y: down)) }
+        if let grow { box = Box(zip(home(rings[spots[cur].ring].id).list, full.list).map { StoryMath.mix($0, $1, grow) }); draw() }
     }
     #endif
 }

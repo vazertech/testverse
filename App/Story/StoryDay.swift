@@ -131,10 +131,13 @@ import SwiftUI
         })
         line.from = MktStamp.day(days[0].key); line.to = MktStamp.day(days[days.count - 1].key)
         let still = abs(up) < 0.005
+        let low = days.min { $0.value < $1.value } ?? days[0], high = days.max { $0.value < $1.value } ?? days[0]
+        let tiles = [TaleTiles.Tile(name: "Lowest since " + line.from, value: "₹" + String(format: "%.2f", low.value), small: MktStamp.day(low.key)),
+                     TaleTiles.Tile(name: "Highest since " + line.from, value: "₹" + String(format: "%.2f", high.value), small: MktStamp.day(high.key))]
         return Tale(id: "k.dollar", title: "A dollar in rupees", slim: "Dollar", slimValue: "₹" + r.text, sample: made,
                     head: .number(Tale.Number(value: r.value, from: days[0].value, say: { "₹" + String(format: "%.2f", $0) })),
                     small: still ? "The same as the day before" : "than the day before", drawing: .line(line),
-                    page: { _ in AnyView(TaleRates(rows: rows)) }, seconds: 7, mark: r.day,
+                    page: { _ in AnyView(TaleRates(rows: rows, tiles: tiles)) }, seconds: 7, mark: r.day,
                     chip: still ? "" : String(format: "%.2f", abs(up)) + (up > 0 ? " more" : " less"), tile: Tale.Tile(big: "₹" + r.text, line: "A dollar"))
     }
 
@@ -330,7 +333,7 @@ import SwiftUI
         func kg(_ v: Double) -> String { MktSay.count(v.rounded(), .india) + " kg" }
         var tiles: [TaleTiles.Tile] = [.init(name: "Sets", value: "\(s.doneSets)"), .init(name: "Exercises", value: "\(done.count)"), .init(name: "Time", value: Routine.span(mins))]
         if let up = done.filter({ ($0.up ?? 0) > 0 }).max(by: { ($0.up ?? 0) < ($1.up ?? 0) }), let u = up.up {
-            tiles.append(.init(name: "Went up", value: "+" + Self.weight(u), small: up.name, act: true))
+            tiles.append(.init(name: "Went up", value: "+" + Self.weight(u), small: up.name))
         } else if s.volume > 0 { tiles.append(.init(name: "Lifted", value: kg(s.volume))) }
         var parts: [(String, Int)] = []
         for e in done { if let i = parts.firstIndex(where: { $0.0 == e.part }) { parts[i].1 += e.doneSets } else { parts.append((e.part, e.doneSets)) } }

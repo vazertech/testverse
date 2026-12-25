@@ -185,7 +185,7 @@ private extension View {
     func glassRow() -> some View { listRowBackground(Color.primary.opacity(0.07)) }
 }
 
-private struct CallSlider: View {
+struct CallSlider: View {
     let label: String
     let value: Double
     let range: ClosedRange<Double>
@@ -216,7 +216,8 @@ struct Wardrobe: View {
 
     @MainActor static func covers(_ desk: DeskPage) -> Double {
         let h = desk.web?.bounds.height ?? 0, b = desk.web?.window?.safeAreaInsets.bottom ?? 34
-        return h > 0 ? min(0.45, Double((shelf + b + 14) / h)) : 0.28
+        let own = Skin.v2 ? V2CallDeck.tall + V2CallDeck.bar : shelf + 14
+        return h > 0 ? min(0.45, Double((own + b) / h)) : Skin.v2 ? 0.32 : 0.28
     }
 
     var body: some View {
@@ -412,10 +413,12 @@ struct Wardrobe: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    @ViewBuilder private func picture(_ s: CallFace.Slot, _ item: CallFace.Item?, _ size: CGFloat) -> some View {
+    private func picture(_ s: CallFace.Slot, _ item: CallFace.Item?, _ size: CGFloat) -> some View { Self.picture(s, item, size, desk.pictures) }
+
+    @ViewBuilder static func picture(_ s: CallFace.Slot, _ item: CallFace.Item?, _ size: CGFloat, _ pictures: [String: UIImage]) -> some View {
         if let c = item?.color {
             Circle().fill(c).frame(width: size * 0.62, height: size * 0.62)
-        } else if let item, let img = desk.pictures[s.key + "." + item.key] {
+        } else if let item, let img = pictures[s.key + "." + item.key] {
             Image(uiImage: img).resizable().scaledToFit().frame(width: size, height: size)
         } else if s.key == "makeup", let item {
             let icon = item.key == "smooth" ? "sparkles" : item.key == "raw" ? "face.smiling" : "paintbrush.fill"
@@ -423,7 +426,7 @@ struct Wardrobe: View {
                 .foregroundStyle(s.on.contains(item.key) ? Color.black.opacity(0.8) : .white.opacity(0.9))
         } else {
             Image(systemName: "tshirt").font(.system(size: size * 0.42))
-                .foregroundStyle(Color.white.opacity(0.4))
+                .foregroundStyle(item.map { s.on.contains($0.key) } == true && Skin.v2 ? Color.black.opacity(0.4) : Color.white.opacity(0.4))
         }
     }
 }

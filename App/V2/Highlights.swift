@@ -79,7 +79,6 @@ final class V2Highlights: ObservableObject {
         let all = Dictionary((StoryDay.shared.rings + hers).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let faces = Dictionary(covers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), lead = covers.first?.id
         var told: Set<String> = []
-        StatusBar.light()
         StoryStage.open(covers.compactMap { all[$0.id] }, at: c.id, from: at.width > 8 ? at : nil,
                         face: { r in AnyView(V2Covers.pressed(faces[r.id] ?? V2Cover(id: r.id, name: r.label, icon: r.icon), lead: r.id == lead)) },
                         place: { [weak self] id in
@@ -92,7 +91,6 @@ final class V2Highlights: ObservableObject {
                             if r.load == nil { StoryDay.shared.saw(t) } else if !t.isWaiting, told.insert(r.id).inserted { Self.js("seen", r.id) }
                         },
                         closed: { [weak self] in
-                            StatusBar.back()
                             self?.show = nil
                             StoryDay.shared.make()
                         })

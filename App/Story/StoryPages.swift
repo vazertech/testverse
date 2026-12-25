@@ -16,6 +16,7 @@ struct TaleMarket: View {
                     TaleTiles.Tile(name: i.name, value: MktSay.price(q.price, market), small: q.percent.map { MktSay.change($0) } ?? "", act: false)
                 }
             })
+            TalePrices(item: Markets.main(market), named: true)
             let mine = watched.filter { box.quote($0) != nil }
             if !mine.isEmpty {
                 TaleTitle(text: "Watching")
@@ -54,19 +55,10 @@ struct TaleSpark: View {
 struct TaleShare: View {
     let item: MktItem
     @ObservedObject private var box = Markets.shared
-    @EnvironmentObject private var door: StoryDoor
-    @Environment(\.accessibilityReduceMotion) private var calm
-    @State private var span = MktSpan.year
-    @State private var got: [MktSpan: [MktBar]] = [:]
-    @State private var fault = false
-    @State private var read: Double?
-    @State private var felt = -1
-    @State private var part = 0.0
     @State private var ratios: [(name: String, own: String, sector: String?)] = []
     @State private var did: (title: String, words: String)?
 
     private var m: Mkt { item.market }
-    private var bars: [MktBar] { got[span] ?? [] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -76,11 +68,10 @@ struct TaleShare: View {
                     q.before.map { TaleTiles.Tile(name: "Closed before at", value: MktSay.price($0, m)) },
                 ].compactMap { $0 })
             }
-            chart
-            TalePick(all: MktSpan.allCases, on: $span) { $0.rawValue }.padding(.top, 12)
+            TalePrices(item: item)
             if let q = box.quote(item) {
                 VStack(spacing: 4) {
-                    if let l = q.low, let h = q.high, h > l { TaleSlider(name: "Today", low: MktSay.price(l, m), high: MktSay.price(h, m), at: (q.price - l) / (h - l), act: true) }
+                    if let l = q.low, let h = q.high, h > l { TaleSlider(name: "Today", low: MktSay.price(l, m), high: MktSay.price(h, m), at: (q.price - l) / (h - l)) }
                     if let l = q.yearLow, let h = q.yearHigh, let y = q.inYear { TaleSlider(name: "Past year", low: MktSay.price(l, m), high: MktSay.price(h, m), at: y) }
                 }
                 .padding(.top, 14)
@@ -121,11 +112,6 @@ struct TaleShare: View {
             }
             TaleMore(text: "Open Markets") { MooRoute.open("money/markets") }
         }
-        .task(id: span) {
-            guard got[span] == nil else { grow(); return }
-            fault = false
-            do { got[span] = try await box.line(item, span); grow() } catch { if !Task.isCancelled { fault = true } }
-        }
         .task { if ratios.isEmpty { ratios = await box.ratios(item) } }
         .task { if did == nil { await impact() } }
     }
@@ -139,6 +125,35 @@ struct TaleShare: View {
             guard let i = MktImpact.of(e, bars: bars, index: index, now: now), i.size != .unknown else { continue }
             did = (e.title, i.words)
             return
+        }
+    }
+}
+
+struct TalePrices: View {
+    let item: MktItem
+    var named = false
+    @ObservedObject private var box = Markets.shared
+    @EnvironmentObject private var door: StoryDoor
+    @Environment(\.accessibilityReduceMotion) private var calm
+    @State private var span = MktSpan.year
+    @State private var got: [MktSpan: [MktBar]] = [:]
+    @State private var fault = false
+    @State private var read: Double?
+    @State private var felt = -1
+    @State private var part = 0.0
+
+    private var m: Mkt { item.market }
+    private var bars: [MktBar] { got[span] ?? [] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            chart
+            TalePick(all: MktSpan.allCases, on: $span) { $0.rawValue }.padding(.top, 12)
+        }
+        .task(id: span) {
+            guard got[span] == nil else { grow(); return }
+            fault = false
+            do { got[span] = try await box.line(item, span); grow() } catch { if !Task.isCancelled { fault = true } }
         }
     }
 
@@ -168,7 +183,7 @@ struct TaleShare: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(says.big).font(.system(size: 21, weight: .bold))
-                Text(says.small).font(.system(size: 15)).foregroundStyle(StoryInk.mut)
+                Text((named && read == nil && bars.count > 1 ? item.name + ", " : "") + says.small).font(.system(size: 15)).foregroundStyle(StoryInk.mut)
                 Spacer(minLength: 0)
             }
             .monospacedDigit().lineLimit(1).padding(.horizontal, 20)
@@ -194,8 +209,10 @@ struct TaleShare: View {
 
 struct TaleRates: View {
     let rows: [(name: String, small: String, value: String)]
+    var tiles: [TaleTiles.Tile] = []
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if !tiles.isEmpty { TaleTiles(tiles: tiles).padding(.bottom, 12) }
             ForEach(Array(rows.enumerated()), id: \.offset) { n, r in TaleRow(name: r.name, small: r.small, value: r.value, last: n == rows.count - 1) }
             TaleMore(text: "Open Markets") { MooRoute.open("money/markets") }
         }
@@ -218,23 +235,39 @@ struct TaleRead: View {
 
     @ObservedObject private var box = Markets.shared
     @EnvironmentObject private var door: StoryDoor
-    static var startFull = false
-    @State private var full = TaleRead.startFull
+    static var startShort = false
+    @State private var full: Bool? = TaleRead.startShort ? false : nil
     @State private var other: URL?
+    @State private var came = false
+
+    private var isFull: Bool { link != nil && (full ?? text.isEmpty) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if link != nil {
-                TalePick(all: [false, true], on: $full) { $0 ? "Full page" : "Short version" }.padding(.top, 2).padding(.bottom, 12)
-            }
-            if full, let link { TaleWeb(link: other ?? link).id(other ?? link).frame(height: max(200, door.room - 58)) } else { short }
+            if isFull, let link {
+                if came {
+                    TaleWeb(link: other ?? link, short: { full = false; other = nil }).id(other ?? link).frame(height: door.room)
+                } else {
+                    StorySkeleton().padding(.top, 14).frame(height: door.room, alignment: .top)
+                }
+            } else { short }
         }
-        .onAppear { if full { door.flush = true } }
-        .onChange(of: full) { _, on in
-            door.flush = on
-            if on { door.pull() } else { door.inner = nil; other = nil }
+        .onAppear { tell() }
+        .onChange(of: isFull) { _, _ in tell() }
+        .task(id: door.isLive) {
+            guard door.isLive, !came else { return }
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            if !Task.isCancelled { came = true }
         }
-        .onChange(of: door.isLive) { _, on in if !on { full = false } }
+    }
+    private func tell() {
+        door.flush = isFull
+        door.other = link == nil ? "" : isFull ? "Short version" : "Full page"
+        door.swap = { let on = !isFull; if !on { other = nil }; full = on }
+        guard !isFull else { return }
+        door.site = ""
+        door.inner = nil
+        if let link { door.out = { [weak door = door] in door?.leave { UIApplication.shared.open(link) } } }
     }
 
     @ViewBuilder private var short: some View {
@@ -254,7 +287,7 @@ struct TaleRead: View {
         }
         ForEach(Array(points.enumerated()), id: \.offset) { _, p in
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Circle().fill(StoryInk.act).frame(width: 7, height: 7).offset(y: -2)
+                Circle().fill(StoryInk.ink).frame(width: 7, height: 7).offset(y: -2)
                 Text(p).font(.system(size: 18)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 20).padding(.vertical, 7)
@@ -280,7 +313,7 @@ struct TaleRead: View {
         if !also.isEmpty {
             TaleTitle(text: "More on this")
             ForEach(Array(also.enumerated()), id: \.element.id) { n, x in
-                TaleRow(name: x.title, small: x.small, lines: 3, last: n == also.count - 1, tap: { other = x.link; full = true })
+                TaleRow(name: x.title, small: x.small, lines: 3, last: n == also.count - 1, tap: { other = x.link; full = true; door.pull() })
             }
         }
         if let more { TaleMore(text: more.text, go: more.go) }
@@ -289,39 +322,44 @@ struct TaleRead: View {
 
 struct TaleWeb: View {
     let link: URL
+    var short: () -> Void
     @StateObject private var load = TaleWebLoad()
     @EnvironmentObject private var door: StoryDoor
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "lock.fill").font(.system(size: 13)).foregroundStyle(StoryInk.mut)
-                Text((load.host ?? link.host ?? "").replacingOccurrences(of: "www.", with: "")).font(.system(size: 15)).lineLimit(1)
-                Spacer()
-                Button { door.leave { UIApplication.shared.open(load.url ?? link) } } label: {
-                    Image(systemName: "safari").font(.system(size: 19)).frame(width: 44, height: 40).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).accessibilityLabel("Open in Safari")
+            HStack(spacing: 6) {
+                Image(systemName: "lock.fill").font(.system(size: 12))
+                Text(host).font(.system(size: 15)).lineLimit(1)
             }
-            .padding(.leading, 20).padding(.trailing, 10).frame(height: 40)
+            .foregroundStyle(StoryInk.mut)
+            .padding(.horizontal, 20).frame(maxWidth: .infinity).frame(height: 36).background(StoryInk.soft)
             ZStack(alignment: .topLeading) {
                 TaleWebView(link: link, load: load, door: door)
                 if load.failed {
                     VStack(spacing: 14) {
                         Text("The page didn't open").font(.system(size: 19, weight: .semibold))
                         Button("Try again") { load.again() }.font(.system(size: 17, weight: .medium))
+                        Button("Short version", action: short).font(.system(size: 17, weight: .medium))
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(StoryInk.page)
+                    .padding(.top, 84).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(StoryInk.page)
                 }
                 GeometryReader { g in
-                    Rectangle().fill(StoryInk.act).frame(width: g.size.width * CGFloat(load.part), height: 2.5)
+                    Rectangle().fill(StoryInk.ink).frame(width: g.size.width * CGFloat(load.part), height: 2.5)
                         .opacity(load.part < 1 && !load.failed ? 1 : 0)
                         .animation(.easeOut(duration: 0.25), value: load.part)
                 }
                 .frame(height: 2.5).allowsHitTesting(false)
             }
         }
+        .onAppear {
+            door.site = host
+            door.again = { [weak load = load] in load?.again() }
+            door.out = { [weak door = door, weak load = load] in door?.leave { UIApplication.shared.open(load?.url ?? link) } }
+        }
+        .onChange(of: host) { _, h in door.site = h }
     }
+    private var host: String { (load.host ?? link.host ?? "").replacingOccurrences(of: "www.", with: "") }
 }
 @MainActor final class TaleWebLoad: ObservableObject {
     @Published var part = 0.05
@@ -344,9 +382,9 @@ private struct TaleWebView: UIViewRepresentable {
         let w = WKWebView(frame: .zero, configuration: c)
         w.isOpaque = false
         w.backgroundColor = StoryInk.pageUI
-        w.scrollView.bounces = false
         w.scrollView.contentInsetAdjustmentBehavior = .never
-        w.scrollView.contentInset.bottom = 34
+        w.scrollView.contentInset.bottom = door.floor
+        w.scrollView.verticalScrollIndicatorInsets.bottom = door.floor
         w.navigationDelegate = context.coordinator
         w.uiDelegate = context.coordinator
         w.allowsBackForwardNavigationGestures = false

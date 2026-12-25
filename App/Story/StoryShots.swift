@@ -23,7 +23,7 @@ struct TaleShot: View {
         StoryInk.forced = true
         try? FileManager.default.removeItem(at: Self.flag)
         let name = String(Shots.name.dropFirst(4))
-        TaleRead.startFull = name.hasSuffix("full")
+        TaleRead.startShort = name.hasSuffix("short")
         Self.fill()
         await StoryDay.shared.readLines()
         StoryDay.shared.make()
@@ -38,7 +38,7 @@ struct TaleShot: View {
             Self.say()
             return
         }
-        let ends = ["mid", "open", "full", "read"], end = ends.first { name.hasSuffix($0) } ?? ""
+        let ends = ["mid", "open", "short", "read", "grow"], end = ends.first { name.hasSuffix($0) } ?? ""
         let what = String(name.dropLast(end.count))
         var rings = StoryDay.shared.rings
         rings.append(StoryRing(id: "daily", label: "Daily", icon: "newspaper.fill", tales: Self.hers()))
@@ -46,14 +46,15 @@ struct TaleShot: View {
         rings.append(StoryRing(id: "picture", label: "Saved", icon: "photo.fill", tales: [Self.picture()]))
         let at = ["market": "k.markets", "dollar": "k.markets", "share": "k.watch", "news": "k.news", "topic": "k.topics", "money": "k.money", "morning": "k.morning",
                   "workout": "k.workout", "work": "k.work", "pulse": "k.pulse", "hers": "daily", "wait": "wait", "picture": "picture", "side": "k.news", "down": "k.money"][what] ?? "k.markets"
-        StoryStage.open(rings, at: at, tale: what == "dollar" ? "k.dollar" : nil, from: CGRect(x: 26, y: 128, width: 60, height: 60))
+        StoryStage.open(rings, at: at, tale: what == "dollar" ? "k.dollar" : nil, from: CGRect(x: 0, y: 152, width: 132, height: V2Covers.height),
+                        face: { r in AnyView(V2Covers.pressed(V2Highlights.shared.covers.first { $0.id == r.id } ?? V2Cover(id: r.id, name: r.label, icon: r.icon), lead: true)) })
         var posed = 0
         for _ in 0..<80 {
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard let s = StoryStage.now else { continue }
             Self.pose(s, end, what)
             posed += 1
-            if posed == (end == "full" ? 9 : 4) { Self.say() }
+            if posed == (["news", "topic", "side"].contains(what) ? 10 : 4) { Self.say() }
         }
     }
     static let flag = FileManager.default.temporaryDirectory.appendingPathComponent("tale-ready")
@@ -61,7 +62,8 @@ struct TaleShot: View {
     @MainActor private static func pose(_ s: StoryStage, _ end: String, _ what: String) {
         switch end {
         case "mid": s.pose(pull: 0.5)
-        case "open", "full": s.pose(pull: 1)
+        case "open", "short": s.pose(pull: 1)
+        case "grow": s.pose(pull: 0, grow: 0.42)
         case "read": s.pose(read: 0.62)
         default: s.pose(pull: what == "side" || what == "down" ? nil : 0, side: what == "side" ? 0.42 : nil, down: what == "down" ? 250 : nil)
         }
@@ -71,7 +73,7 @@ struct TaleShot: View {
     <!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><style>body{margin:0;font:19px/1.55 Georgia,serif;color:#111;background:#fff}
     header{font-size:25px;font-weight:700;text-align:center;padding:14px;border-bottom:1px solid #ddd}main{padding:18px 20px}h1{font-size:30px;line-height:1.15;margin:0 0 10px}
     small{color:#666;font-size:15px}div{height:210px;background:#d8d8d8;margin:18px -20px}</style><header>Sample Post</header><main><h1>A made-up headline for this picture</h1>
-    <small>By a sample writer</small><div></div><p>This page stands in for the paper a story comes from. On the phone the real page loads here.</p><p>It scrolls inside the drawer, and pulling it down from its top brings the story back.</p></main>
+    <small>By a sample writer</small><div></div><p>This page stands in for the paper a story comes from. On the phone the real page loads here.</p><p>It scrolls by itself, and the black card at the foot brings the story back.</p></main>
     """
 
     @MainActor static func fill() {

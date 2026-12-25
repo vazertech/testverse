@@ -903,7 +903,7 @@ struct VideoCall: View {
     }
 
     private var early: Bool { stage == .ringing || stage == .joining }
-    private var buttons: Bool { !aside && (stage == nil || early) }
+    private var buttons: Bool { !desk.prefsOpen && (Skin.v2 ? stage == nil || early : !dressing) }
 
     var body: some View {
         call
@@ -918,27 +918,26 @@ struct VideoCall: View {
             Color.black.ignoresSafeArea()
             if lasted == nil && held == nil { WebPage(path: "/desk?call=1").ignoresSafeArea() }
             if Skin.v2 && lasted == nil { start }
-            VStack(spacing: 0) {
-                heads
-                Spacer()
-                talk
-                rounds
+            Group {
+                if Skin.v2 { deck } else {
+                    VStack(spacing: 0) {
+                        heads
+                        Spacer()
+                        talk
+                        rounds
+                    }
+                }
             }
             .zIndex(1)
             .opacity(buttons ? 1 : 0)
             .allowsHitTesting(buttons)
             .animation(.easeOut(duration: 0.2), value: buttons)
             .animation(.easeOut(duration: 0.35), value: early)
-            if dressing { Wardrobe { dress(false) }.zIndex(2).transition(.opacity) }
+            if dressing && !Skin.v2 { Wardrobe { dress(false) }.zIndex(2).transition(.opacity) }
         }
         .environment(\.colorScheme, .dark)
         .overlay { if Skin.v2, let lasted { ended(lasted) } }
-        .sheet(isPresented: $drawer) {
-            CallDrawer {
-                drawer = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { desk.set("teach", true) }
-            }
-        }
+        .sheet(isPresented: Skin.v2 ? Binding.constant(false) : $drawer) { CallDrawer(teach: teach) }
         .onChange(of: desk.face.ready && desk.face.momo) { _, there in if !there { dressing = false } }
         .statusBarHidden()
         .onAppear { StatusBar.hide(true) }
@@ -949,6 +948,33 @@ struct VideoCall: View {
         .onDisappear { if holding { holding = false; desk.talk("pointercancel") } }
         .onDisappear { desk.drive = false; desk.prefsOpen = false; desk.face = CallFace() }
         .onDisappear { if muted { mute(false) } }
+    }
+
+    private var deck: some View {
+        V2CallDeck(mode: dressing ? .closet : drawer ? .setup : .call, early: early, since: since, muted: muted, holding: holding,
+                   mute: { mute(!muted) }, voice: { leave { link.switchCall(drive: false) } }, drive: drive, end: hangUp,
+                   hold: press, closet: dress, setup: setup, teach: teach)
+    }
+
+    private func setup(_ on: Bool) {
+        if on, holding { holding = false; desk.talk("pointercancel") }
+        withAnimation(.easeOut(duration: 0.25)) { drawer = on }
+    }
+
+    private func teach() {
+        if Skin.v2 { setup(false) } else { drawer = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { desk.set("teach", true) }
+    }
+
+    private func press(_ on: Bool) {
+        guard on != holding, !(on && muted) else { return }
+        holding = on
+        desk.talk(on ? "pointerdown" : "pointerup")
+    }
+
+    private func drive() {
+        if muted { mute(false) }
+        desk.setDrive(!desk.drive)
     }
 
     private var heads: some View {
@@ -962,10 +988,8 @@ struct VideoCall: View {
             }
             top("slider.horizontal.3", "Settings") { drawer = true }
         }
-        .overlay { if Skin.v2, let since { V2CallTime(name: desk.face.momo ? "Momo" : "Moo", since: since) } }
         .padding(.horizontal, 16)
         .padding(.top, 6)
-        .opacity(early ? 0 : 1).allowsHitTesting(!early)
     }
 
     private var talk: some View {
@@ -973,38 +997,28 @@ struct VideoCall: View {
               systemImage: muted ? "mic.slash.fill" : desk.drive ? "waveform" : "mic.fill")
             .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
             .padding(.horizontal, 20).frame(height: 46)
-            .glass(Pill(), tint: holding || desk.drive ? lit : nil,
-                   fallback: holding || desk.drive ? lit.opacity(0.55) : Color.white.opacity(0.18))
+            .glass(Pill(), tint: holding || desk.drive ? Color.blue : nil,
+                   fallback: holding || desk.drive ? Color.blue.opacity(0.55) : Color.white.opacity(0.18))
             .scaleEffect(holding ? 0.95 : 1)
             .animation(.easeOut(duration: 0.12), value: holding)
             .contentShape(Pill())
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { _ in if !holding && !muted { holding = true; desk.talk("pointerdown") } }
-                .onEnded { _ in if holding { holding = false; desk.talk("pointerup") } })
+                .onChanged { _ in press(true) }
+                .onEnded { _ in press(false) })
             .accessibilityLabel(muted ? "Muted" : desk.drive ? "Hands-free, just talk" : "Hold to talk")
             .padding(.bottom, 18)
-            .opacity(early ? 0 : 1).allowsHitTesting(!early)
     }
 
     private var rounds: some View {
         HStack(spacing: 22) {
             round(muted ? "mic.slash.fill" : "mic.fill", muted ? "Unmute" : "Mute",
                   muted ? Color.white.opacity(0.9) : Color.white.opacity(0.22), dark: muted) { mute(!muted) }
-                .opacity(early ? 0.4 : 1).disabled(early)
             round("phone.fill", "Voice", Color.white.opacity(0.22)) { leave { link.switchCall(drive: false) } }
-            round("car.fill", desk.drive ? "Drive on" : "Drive",
-                  desk.drive ? (Skin.v2 ? Color.white.opacity(0.9) : Color.blue) : Color.white.opacity(0.22), dark: Skin.v2 && desk.drive) {
-                if muted { mute(false) }
-                desk.setDrive(!desk.drive)
-            }
-            .opacity(early ? 0.4 : 1).disabled(early)
+            round("car.fill", desk.drive ? "Drive on" : "Drive", desk.drive ? Color.blue : Color.white.opacity(0.22)) { drive() }
             round("phone.down.fill", "End", Color.red) { hangUp() }
         }
         .padding(.bottom, 24)
     }
-
-    private var lit: Color { Skin.v2 ? Skin.red : Color.blue }
-    private var aside: Bool { desk.prefsOpen || dressing }
 
     @ViewBuilder private var start: some View {
         #if targetEnvironment(simulator)
@@ -1028,6 +1042,8 @@ struct VideoCall: View {
         guard Skin.v2, let since else { leave { link.tab = "moo" }; return }
         if holding { holding = false; desk.talk("pointercancel") }
         if muted { mute(false) }
+        drawer = false
+        dressing = false
         desk.drive = false
         desk.face = CallFace()
         desk.feel(false)

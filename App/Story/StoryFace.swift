@@ -15,21 +15,20 @@ struct StoryStrip: View {
     let fit: StoryFit
     @ObservedObject var state: StoryPaneState
     var close: () -> Void
-    var down: () -> Void
+    var up: () -> Void
     var share: () -> Void
     var mute: () -> Void
     @State private var count = 0.0
     @Environment(\.accessibilityReduceMotion) private var calm
 
     private var p: Double { state.pull }
-    private var top: Double { state.hold || state.still ? 0 : 1 - StoryMath.part(p, 0.08, 0.32) }
-    private var bar: Double { StoryMath.part(p, 0.72, 0.96) }
-    private var fly: Double { StoryMath.ease(StoryMath.part(p, 0.12, 0.98)) }
+    private var bare: Bool { state.hold || state.still }
+    private var top: Double { bare ? 0 : 1 - StoryMath.part(p, 0.1, 0.5) }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            StoryInk.top.frame(width: fit.w, height: fit.slim)
-            segments.padding(.horizontal, 14).offset(y: fit.top).opacity(top)
+            Capsule().fill(.white.opacity(0.5)).frame(width: 42, height: 5).offset(x: (fit.w - 42) / 2, y: 9).opacity(bare ? 0 : 1).accessibilityHidden(true)
+            segments.padding(.horizontal, 14).offset(y: fit.lid).opacity(top)
             title
             if case .number(let n) = tale.head { number(n) }
             buttons
@@ -55,12 +54,7 @@ struct StoryStrip: View {
     }
 
     private var title: some View {
-        let y0 = Double(fit.top) + 31, y1 = Double(fit.top) + 21, yt = Double(fit.titleY), x0 = 20.0, x1 = 48.0
-        let same = tale.isNumber && tale.slim == nil
-        let f: Double = same ? fly : 0
-        let wide = CGFloat(Double(fit.w) - StoryMath.mix(40, 200, f)), size = CGFloat(StoryMath.mix(1, 19.0 / 21, f))
-        let nx = CGFloat(StoryMath.mix(x0, x1, f)), ny = CGFloat(StoryMath.mix(yt, y1, f) - 15)
-        return ZStack(alignment: .topLeading) {
+        ZStack(alignment: .topLeading) {
             HStack(spacing: 8) {
                 Image(systemName: ring.icon).font(.system(size: 16, weight: .semibold)).accessibilityHidden(true)
                 Text(ring.label).font(.system(size: 17, weight: .semibold)).lineLimit(1)
@@ -69,56 +63,50 @@ struct StoryStrip: View {
                         .background(.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
             }
-            .frame(width: fit.w - 170, height: 30, alignment: .leading)
-            .offset(x: x0, y: y0 - 15)
-            .opacity(state.still ? 1 : state.hold ? 0 : top)
+            .frame(width: fit.w - 170, height: 44, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { if p > 0.6 { up() } }
+            .offset(x: 20, y: fit.lid + 9)
+            .opacity(state.hold && !state.still ? 0 : 1)
             if tale.isNumber {
                 Text(tale.title).font(.system(size: 21, weight: .semibold)).tracking(-0.3).lineLimit(1).minimumScaleFactor(0.8)
-                    .frame(width: wide, height: 30, alignment: .leading)
-                    .scaleEffect(size, anchor: .leading)
-                    .offset(x: nx, y: ny)
-                    .opacity(same ? 1 : 1 - StoryMath.part(p, 0.1, 0.4))
+                    .frame(width: fit.w - 40, height: 30, alignment: .leading)
+                    .offset(x: 20, y: fit.titleY - 15)
+                    .opacity(1 - StoryMath.part(p, 0.1, 0.5))
             }
-            if !same {
-                Text(tale.barTitle).font(.system(size: 19, weight: .semibold)).lineLimit(1)
-                    .frame(width: fit.w - 48 - 60, height: 30, alignment: .leading)
-                    .offset(x: x1, y: y1 - 15).opacity(bar)
-            }
-            Image(systemName: "chevron.down").font(.system(size: 19, weight: .semibold))
-                .frame(width: 44, height: 44).contentShape(Rectangle())
-                .offset(x: 4, y: y1 - 22).opacity(bar)
-                .accessibilityHidden(true)
         }
-        .contentShape(Rectangle())
-        .onTapGesture { if p > 0.6 { down() } }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(p > 0.6 ? .isButton : .isHeader)
         .accessibilityHint(p > 0.6 ? "Back to the story" : "")
     }
 
     private func number(_ n: Tale.Number) -> some View {
-        let says = n.say(n.value), size = fit.big(says), end = 17 / size
-        let s = StoryMath.mix(1, end, fly)
+        let says = n.say(n.value), size = fit.big(says)
+        let small = CGFloat(StoryMath.mix(1, Double(min(size, 45) / size), p))
+        let y0 = Double(fit.headY + size * 0.56), y1 = Double(fit.lowY + 25)
+        let y = CGFloat(StoryMath.mix(y0, y1, p))
         return StoryNumberFace(tale: tale, number: n, count: count, read: state.read)
             .font(.system(size: size, weight: .semibold)).monospacedDigit().tracking(-size * 0.043)
             .lineLimit(1).fixedSize()
-            .scaleEffect(s, anchor: .leading)
-            .modifier(StoryFly(t: fly, from: CGPoint(x: 20, y: fit.headY + size * 0.56), right: fit.w - 56, y: fit.top + 21, scale: s))
+            .scaleEffect(small, anchor: .leading)
+            .frame(height: 0)
+            .offset(x: 20, y: y)
             .allowsHitTesting(false)
             .accessibilityLabel(says)
     }
 
     private var buttons: some View {
-        let y0 = Double(fit.top) + 31, y1 = Double(fit.top) + 21, y = StoryMath.mix(y0, y1, fly), w = Double(fit.w)
+        let y: CGFloat = fit.lid + 9, w: CGFloat = fit.w, gone = 1 - StoryMath.part(p, 0.5, 0.9)
+        let on = CGFloat(44 * StoryMath.part(p, 0.5, 1)), there: Double = bare ? 0 : 1
         return ZStack(alignment: .topLeading) {
             if state.voiced {
                 button(state.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", state.muted ? "Unmute" : "Mute", mute)
-                    .offset(x: w - 142, y: y0 - 22).opacity(top)
+                    .offset(x: w - 142 + on, y: y).opacity(there)
             }
             button("square.and.arrow.up", "Share", share)
-                .offset(x: StoryMath.mix(w - 98, w - 52, fly), y: y - 23).opacity(state.hold || state.still ? 0 : 1)
+                .offset(x: w - 98 + on, y: y - 1).opacity(there)
             button("xmark", "Close", close)
-                .offset(x: w - 54, y: y0 - 22).opacity(top).allowsHitTesting(top > 0.5)
+                .offset(x: w - 54, y: y).opacity(there * gone).allowsHitTesting(gone > 0.5)
         }
         .animation(.easeOut(duration: 0.16), value: state.hold)
     }
@@ -140,21 +128,6 @@ private struct StoryNumberFace: View {
     }
 }
 
-private struct StoryFly: ViewModifier {
-    var t: Double
-    var from: CGPoint
-    var right: CGFloat
-    var y: CGFloat
-    var scale: CGFloat
-    @State private var wide: CGFloat = 0
-    func body(content: Content) -> some View {
-        content
-            .background(GeometryReader { g in Color.clear.onChange(of: g.size.width, initial: true) { _, w in wide = w } })
-            .frame(height: 0)
-            .offset(x: StoryMath.mix(from.x, right - wide * scale, t), y: StoryMath.mix(from.y, y, t))
-    }
-}
-
 private struct StoryTimerFill: View {
     @ObservedObject var clock: StoryClockFace
     var body: some View {
@@ -172,6 +145,12 @@ struct StoryFace: View {
 
     private var p: Double { state.pull }
     private var headSize: CGFloat { if case .number(let n) = tale.head { return fit.big(n.say(n.value)) }; return 0 }
+    private var shrink: CGFloat { CGFloat(1 - (words == nil ? 0.14 : 0.2) * p) }
+    private var restY: CGFloat {
+        let up: CGFloat = words == nil ? fit.headY + headSize * 1.08 + 8 : fit.wordY
+        let low: CGFloat = words == nil ? fit.lowY + 52 : fit.lowY
+        return CGFloat(StoryMath.mix(Double(up), Double(low), p))
+    }
     private var words: String? { if case .words(let w) = tale.head { return w }; return nil }
     private var chip: String {
         if state.read != nil { return "" }
@@ -188,7 +167,7 @@ struct StoryFace: View {
         return n > 90 ? 30 : n > 62 ? 34 : n > 42 ? 39 : 44
     }
     private func alone(_ s: String) -> CGFloat {
-        let wide = Double(fit.w - 40), room = Double(fit.red - fit.wordY) - 66
+        let wide = Double(fit.w - 40), room = Double(fit.red - fit.wordY - fit.sole) - 66
         let long = Double(s.split(separator: " ").map(\.count).max() ?? 0)
         for size in [54.0, 50, 46, 42, 38, 34] {
             let lines = (Double(s.count) * size * 0.465 / wide + 0.4).rounded(.up)
@@ -220,9 +199,11 @@ struct StoryFace: View {
                 }
             }
             .frame(width: fit.w - 40, alignment: .topLeading)
-            .modifier(StoryLift(p: p, words: words != nil))
-            .offset(x: 20, y: words == nil ? fit.headY + headSize * 1.08 + 8 : fit.wordY)
-            chart.opacity(1 - StoryMath.part(p, 0.1, 0.5))
+            .scaleEffect(shrink, anchor: .topLeading)
+            .offset(x: 20, y: restY)
+            .opacity(words == nil ? 1 : 1 - StoryMath.part(p, 0.15, 0.55))
+            if let words { lowWords(words).opacity(StoryMath.part(p, 0.5, 0.9)) }
+            chart.opacity(1 - StoryMath.part(p, 0.05, 0.55))
             if state.voiced, !state.caption.isEmpty { caption.opacity(1 - StoryMath.part(p, 0.05, 0.3)) }
         }
         .frame(width: fit.w, height: fit.red, alignment: .topLeading)
@@ -232,10 +213,20 @@ struct StoryFace: View {
         }
     }
 
+    private func lowWords(_ words: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(words).font(.system(size: 19, weight: .semibold)).tracking(-0.4).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            if !tale.small.isEmpty { Text(tale.small).font(.system(size: 15)).opacity(0.75).lineLimit(1) }
+        }
+        .frame(width: fit.w - 40, alignment: .topLeading)
+        .offset(x: 20, y: fit.lowY)
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
     private var caption: some View {
         Text(state.caption).font(.system(size: 21, weight: .medium)).lineLimit(3)
             .frame(width: fit.w - 40, alignment: .bottomLeading)
-            .frame(height: fit.red - 26, alignment: .bottomLeading)
+            .frame(height: fit.red - 26 - fit.sole, alignment: .bottomLeading)
             .offset(x: 20)
             .id(state.caption)
             .transition(calm ? .identity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity))
@@ -247,13 +238,13 @@ struct StoryFace: View {
         switch tale.drawing {
         case .none: EmptyView()
         case .line(let l):
-            StoryLineDrawing(line: l, draw: draw, read: state.read, foot: 40)
+            StoryLineDrawing(line: l, draw: draw, read: state.read, foot: 40 + fit.sole)
                 .frame(width: fit.w, height: tall).offset(y: fit.red - tall)
         case .bars(let b) where b.count < 3:
             tiles(b.map { Tale.Fact(name: $0.label, value: $0.says) })
         case .bars(let b):
-            StoryBarsDrawing(bars: b, draw: draw, read: state.read)
-                .frame(width: fit.w, height: min(tall, 154)).offset(y: fit.red - min(tall, 154))
+            StoryBarsDrawing(bars: b, draw: draw, read: state.read, sole: fit.sole)
+                .frame(width: fit.w, height: min(tall, 154 + fit.sole)).offset(y: fit.red - min(tall, 154 + fit.sole))
         case .facts(let f):
             tiles(f)
         }
@@ -268,27 +259,15 @@ struct StoryFace: View {
                 }
                 .opacity(on).offset(y: 12 * (1 - on))
                 .padding(.leading, i == 0 ? 20 : 14).padding(.trailing, 8)
-                .frame(maxWidth: .infinity, alignment: .leading).frame(height: 84)
+                .frame(maxWidth: .infinity, alignment: .leading).frame(height: 84).padding(.bottom, fit.sole)
                 .background(.white.opacity(0.12 * on))
             }
         }
         .frame(width: fit.w)
-        .offset(y: fit.red - 84)
+        .offset(y: fit.red - 84 - fit.sole)
     }
-    private var tall: CGFloat { words == nil ? StoryFace.chartHeight(fit) : min(140, StoryFace.chartHeight(fit)) }
-    static func chartHeight(_ f: StoryFit) -> CGFloat { min(200, f.red - f.headY - 122) }
-}
-
-private struct StoryLift: ViewModifier {
-    var p: Double
-    var words: Bool
-    func body(content: Content) -> some View {
-        let q = StoryMath.part(p, 0.2, 1)
-        content
-            .scaleEffect(1 - 0.32 * q, anchor: .topLeading)
-            .offset(y: -(words ? 58 : 96) * q)
-            .opacity(words ? 1 - StoryMath.part(p, 0.55, 0.86) : 1 - StoryMath.part(p, 0.12, 0.5))
-    }
+    private var tall: CGFloat { words == nil ? StoryFace.chartHeight(fit) : min(140 + fit.sole, StoryFace.chartHeight(fit)) }
+    static func chartHeight(_ f: StoryFit) -> CGFloat { min(200 + f.sole, f.red - f.headY - 122) }
 }
 
 extension Tale {
@@ -385,7 +364,7 @@ struct StoryLineDrawing: View, Animatable {
                         .position(at)
                         .opacity(read != nil ? 1 : draw > 0.02 && draw < 0.995 || line.part < 1 ? 1 : 0)
                 }
-                if foot > 0, !line.from.isEmpty { ends.offset(y: g.size.height - 30) }
+                if foot > 0, !line.from.isEmpty { ends.offset(y: h + 10) }
             }
         }
         .accessibilityHidden(true)
@@ -417,7 +396,8 @@ struct StoryBarsDrawing: View, Animatable {
     var draw: Double
     var read: Double?
     var animatableData: Double { get { draw } set { draw = newValue } }
-    private let foot: CGFloat = 36
+    var sole: CGFloat = 0
+    private var foot: CGFloat { 36 + sole }
 
     var body: some View {
         let high = max(bars.map(\.value).max() ?? 1, 1e-9), n = bars.count, on = read.map { StoryMath.bar($0, n) }
@@ -431,7 +411,7 @@ struct StoryBarsDrawing: View, Animatable {
                         .frame(height: foot + (g.size.height - foot) * grow)
                         .overlay(alignment: .bottom) {
                             Text(b.label).font(.system(size: 14, weight: lit ? .semibold : .medium)).lineLimit(1).minimumScaleFactor(0.6)
-                                .foregroundStyle(lit ? Color.black : .white).padding(.horizontal, 3).frame(height: foot)
+                                .foregroundStyle(lit ? Color.black : .white).padding(.horizontal, 3).frame(height: 36).padding(.bottom, sole)
                         }
                         .frame(maxWidth: .infinity)
                 }

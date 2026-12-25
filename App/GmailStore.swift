@@ -23,6 +23,7 @@ final class GmailStore: ObservableObject {
     @Published private(set) var refreshedAt: Date?
     @Published private(set) var marks: [String: Mark]
     @Published private(set) var opened: [String: Double]
+    @Published private(set) var pins: [String: Double]
     @Published private(set) var showAll: Bool
     @Published private(set) var hasClaude = false
     @Published private(set) var toast: String?
@@ -34,11 +35,13 @@ final class GmailStore: ObservableObject {
     private var lastTry = Date.distantPast
     private var started = false
     private var toastGen = 0
+    private var fake = false
 
     private init() {
         let d = UserDefaults.standard
         marks = (try? JSONDecoder().decode([String: Mark].self, from: d.data(forKey: "gmail.marks") ?? Data())) ?? [:]
         opened = (d.dictionary(forKey: "gmail.opened") as? [String: Double]) ?? [:]
+        pins = (d.dictionary(forKey: "gmail.pins") as? [String: Double]) ?? [:]
         showAll = d.bool(forKey: "gmail.showAll")
         rows = GmailCache.load() ?? []
         for k in ["gmailchat.seen", "gmailchat.hidden", "gmailchat.kept", "gmailchat.showAll"] { d.removeObject(forKey: k) }
@@ -80,6 +83,7 @@ final class GmailStore: ObservableObject {
     }
 
     private func load() async {
+        guard !fake else { return }
         syncKeys()
         guard signedIn else {
             pushRow()
@@ -98,11 +102,24 @@ final class GmailStore: ObservableObject {
             }
             let got = try await GmailAPI.list()
             var list = got.rows
-            if !got.failed.isEmpty {
-                let old = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-                list += got.failed.compactMap { old[$0] }
-                list.sort { $0.at > $1.at }
+            var failed = got.failed
+            let have = Set(list.map(\.id) + failed)
+            let lost = pins.keys.filter { !have.contains($0) }
+            if !lost.isEmpty {
+                let more = await GmailAPI.threads(lost)
+                list += more.rows
+                failed += more.failed
+                let gone = Set(lost).subtracting(more.rows.map(\.id)).subtracting(more.failed)
+                if !gone.isEmpty {
+                    for id in gone { pins[id] = nil }
+                    savePins()
+                }
             }
+            if !failed.isEmpty {
+                let old = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                list += failed.compactMap { old[$0] }
+            }
+            list.sort { $0.at > $1.at }
             rows = list
             for r in list where r.unread {
                 Attention.check("gmail",r.newest,Date(timeIntervalSince1970:r.at),r.subject + " " + r.snippet)
@@ -136,6 +153,7 @@ final class GmailStore: ObservableObject {
 
     func isHidden(_ r: GmailRow) -> Bool {
         if let m = mark(r) { return m.state != "kept" }
+        if isPinned(r) { return false }
         let before = (openedAt(r) ?? .infinity) < visit.timeIntervalSince1970
         let read = !r.unread || before
         return read && r.at < Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
@@ -153,8 +171,15 @@ final class GmailStore: ObservableObject {
         }
     }
 
-    var visible: [GmailRow] { rows.filter { !isHidden($0) } }
-    var hidden: [GmailRow] { rows.filter { isHidden($0) } }
+    var visible: [GmailRow] { pinnedFirst(rows.filter { !isHidden($0) }) }
+    var hidden: [GmailRow] { pinnedFirst(rows.filter { isHidden($0) }) }
+
+    func isPinned(_ r: GmailRow) -> Bool { pins[r.id] != nil }
+
+    private func pinnedFirst(_ rs: [GmailRow]) -> [GmailRow] {
+        let top = rs.filter { pins[$0.id] != nil }.sorted { (pins[$0.id] ?? 0) > (pins[$1.id] ?? 0) }
+        return top + rs.filter { pins[$0.id] == nil }
+    }
 
     private static let stamp: DateFormatter = {
         let f = DateFormatter()
@@ -204,6 +229,31 @@ final class GmailStore: ObservableObject {
         say("\(rs.count) marked done")
     }
 
+    func pin(_ rs: [GmailRow], _ on: Bool) {
+        guard !rs.isEmpty else { return }
+        let now = Date().timeIntervalSince1970
+        withAnimation(.easeOut(duration: 0.2)) {
+            for (k, r) in rs.enumerated() {
+                pins[r.id] = on ? now + Double(rs.count - k) * 0.001 : nil
+            }
+            if on {
+                let have = Set(rows.map(\.id))
+                let add = rs.filter { !have.contains($0.id) }
+                if !add.isEmpty {
+                    rows = (rows + add).sorted { $0.at > $1.at }
+                    if !fake { GmailCache.save(rows) }
+                }
+            }
+        }
+        savePins()
+        pushRow()
+        say(on ? (rs.count == 1 ? "Pinned" : "\(rs.count) pinned") : (rs.count == 1 ? "Unpinned" : "\(rs.count) unpinned"))
+    }
+
+    private func savePins() {
+        if !fake { UserDefaults.standard.set(pins, forKey: "gmail.pins") }
+    }
+
     func setShowAll(_ on: Bool) {
         showAll = on
         UserDefaults.standard.set(on, forKey: "gmail.showAll")
@@ -237,9 +287,12 @@ final class GmailStore: ObservableObject {
     }
 
     private func prune() {
+        guard !fake else { return }
         let edge = Date().addingTimeInterval(-45 * 86400).timeIntervalSince1970
-        let m = marks.filter { $0.value.at > edge }
-        let o = opened.filter { $0.value > edge }
+        let m = marks.filter { $0.value.at > edge || pins[$0.key] != nil }
+        let o = opened.filter { k, at in
+            at > edge || pins[String(k.split(separator: "|", maxSplits: 1).first ?? "")] != nil
+        }
         if m.count != marks.count {
             marks = m
             saveMarks()
@@ -251,6 +304,7 @@ final class GmailStore: ObservableObject {
     }
 
     func syncKeys() {
+        guard !fake else { return }
         signedIn = GmailKey.signedIn
         email = GmailKey.email
         canDraft = GmailKey.canDraft
@@ -322,9 +376,11 @@ final class GmailStore: ObservableObject {
         rows = []
         marks = [:]
         opened = [:]
+        pins = [:]
         refreshedAt = nil
         problem = ""
         saveMarks()
+        savePins()
         UserDefaults.standard.set(opened, forKey: "gmail.opened")
         GmailCache.wipe()
         GmailThreadModel.forget()
@@ -375,6 +431,22 @@ final class GmailStore: ObservableObject {
     func handle(_ d: [String: Any]) {
         if (d["act"] as? String) == "ready" { pushRow() }
     }
+
+    #if targetEnvironment(simulator)
+    func pretend(_ rs: [GmailRow], pins p: [String: Double], marks m: [String: Mark] = [:]) {
+        fake = true
+        rows = rs
+        pins = p
+        marks = m
+        opened = [:]
+        signedIn = true
+        hasClient = true
+        canDraft = true
+        email = "me@example.com"
+        refreshedAt = Date()
+        problem = ""
+    }
+    #endif
 
     func say(_ s: String) {
         toastGen += 1

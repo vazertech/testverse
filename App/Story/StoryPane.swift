@@ -1,54 +1,53 @@
+import Combine
 import SwiftUI
 import UIKit
 
 final class StoryDrawer: UIScrollView {
-    var headroom: CGFloat = 452
-    var openAt: CGFloat = 346
     weak var door: StoryDoor?
-
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        super.point(inside: point, with: event) && point.y >= headroom
-    }
 
     override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         guard g === panGestureRecognizer else { return super.gestureRecognizerShouldBegin(g) }
         let v = panGestureRecognizer.velocity(in: self)
         guard abs(v.y) >= abs(v.x) else { return false }
-        if let inner = door?.inner, inner.window != nil, contentOffset.y >= openAt - 1, inner.bounds.contains(g.location(in: inner)) {
-            let atTop = inner.contentOffset.y <= -inner.adjustedContentInset.top + 0.5
-            if !(atTop && v.y > 0) { return false }
-        }
+        if let web = door?.inner, web.window != nil, web.bounds.contains(g.location(in: web)) { return false }
         return super.gestureRecognizerShouldBegin(g)
     }
 }
 
-@MainActor final class StoryPane: UIView, UIScrollViewDelegate {
+@MainActor final class StoryPane: UIView {
     let tale: Tale
     let ring: StoryRing
     let state = StoryPaneState()
     let door = StoryDoor()
     let drawer = StoryDrawer()
     private(set) var fit: StoryFit
-    var moved: () -> Void = {}
-    var grabbed: () -> Void = {}
-    var letGo: (Double) -> Void = { _ in }
+    private(set) var y = 0.0
+    var fingered = false
 
-    private let red = UIView(), sheet = UIView()
-    private let face: UIHostingController<AnyView>, strip: UIHostingController<AnyView>
+    private let card = UIView(), sheet = UIView(), sky = UIView()
+    private let face: UIHostingController<AnyView>, strip: UIHostingController<AnyView>, tools: UIHostingController<AnyView>
     private var page: UIHostingController<AnyView>?
-    private let stripBox = StoryStripBox()
+    private let stripBox = StoryStripBox(), toolBox = StoryToolBox()
     private var pageTall: CGFloat = 0
     private var crossed = false
+    private var eye: AnyCancellable?
 
-    var y: Double { Double(drawer.contentOffset.y) }
     var isPicture: Bool { tale.picture != nil }
+    var cardTop: CGFloat { isPicture ? 0 : fit.h - fit.red + CGFloat(y) }
+    var reads: Bool {
+        if isPicture { return false }
+        if y > 2 || drawer.contentOffset.y + drawer.contentInset.top > 4 { return true }
+        return (door.inner?.contentOffset.y ?? 0) > 4
+    }
 
     init(tale: Tale, ring: StoryRing, at: Int, of: Int, fit: StoryFit, voiced: Bool, muted: Bool,
          close: @escaping () -> Void, share: @escaping (StoryPane) -> Void, mute: @escaping () -> Void) {
         self.tale = tale; self.ring = ring; self.fit = fit
-        door.room = fit.h - fit.slim - 24
+        door.room = fit.h - fit.top
+        door.floor = fit.low + 62
         face = UIHostingController(rootView: AnyView(EmptyView()))
         strip = UIHostingController(rootView: AnyView(EmptyView()))
+        tools = UIHostingController(rootView: AnyView(EmptyView()))
         super.init(frame: CGRect(x: 0, y: 0, width: fit.w, height: fit.h))
         state.voiced = voiced; state.muted = muted
         backgroundColor = StoryInk.pageUI
@@ -58,37 +57,44 @@ final class StoryDrawer: UIScrollView {
             face.rootView = AnyView(StoryPicture(url: url, fit: fit))
         } else {
             face.rootView = AnyView(StoryFace(tale: tale, ring: ring.label, fit: fit, state: state))
+            tools.rootView = AnyView(StoryTools(name: tale.barTitle, door: door, close: close))
         }
         strip.rootView = AnyView(Group {
             if tale.picture != nil {
                 StoryPictureStrip(tale: tale, at: at, of: of, fit: fit, state: state, close: close, share: { [weak self] in self.map(share) })
             } else {
-                StoryStrip(tale: tale, ring: ring, at: at, of: of, fit: fit, state: state, close: close, down: { [weak self] in self?.door.shut() },
+                StoryStrip(tale: tale, ring: ring, at: at, of: of, fit: fit, state: state, close: close, up: { [weak self] in self?.door.shut() },
                            share: { [weak self] in self.map(share) }, mute: mute)
             }
         })
-        for h in [face, strip] { h.view.backgroundColor = .clear; h.safeAreaRegions = [] }
+        for h in [face, strip, tools] { h.view.backgroundColor = .clear; h.safeAreaRegions = [] }
+        stripBox.addSubview(strip.view)
 
-        red.backgroundColor = StoryInk.topUI
-        if !isPicture { addSubview(red) }
-        addSubview(face.view)
-        if !isPicture {
+        if isPicture {
+            stripBox.live = fit.top + 56
+            addSubview(face.view)
+            addSubview(stripBox)
+        } else {
             drawer.door = door
-            drawer.delegate = self
             drawer.contentInsetAdjustmentBehavior = .never
             drawer.showsVerticalScrollIndicator = false
             drawer.alwaysBounceVertical = true
             drawer.delaysContentTouches = false
             drawer.backgroundColor = .clear
-            addSubview(drawer)
-            addGestureRecognizer(drawer.panGestureRecognizer)
             sheet.backgroundColor = StoryInk.pageUI
             drawer.addSubview(sheet)
+            sky.backgroundColor = StoryInk.pageUI
+            sky.isUserInteractionEnabled = false
+            card.backgroundColor = StoryInk.topUI
+            stripBox.live = fit.lid + 53
+            toolBox.addSubview(tools.view)
+            for v in [drawer, sky, toolBox, card] { addSubview(v) }
+            card.addSubview(face.view)
+            card.addSubview(stripBox)
             door.outer = drawer
+            door.toTop = { [weak self] in self?.top(moving: true) }
+            eye = door.$flush.removeDuplicates().sink { [weak self] on in self?.room(on) }
         }
-        stripBox.live = { [weak self] in self?.fit.slim ?? 0 }
-        stripBox.addSubview(strip.view)
-        addSubview(stripBox)
         lay()
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
@@ -96,7 +102,7 @@ final class StoryDrawer: UIScrollView {
     func fill(in parent: UIViewController) {
         guard page == nil, !isPicture else { return }
         let body = tale.page(door)
-        let h = UIHostingController(rootView: AnyView(StorySheet(door: door, width: fit.w, least: fit.h - fit.slim, tall: { [weak self] in self?.tall($0) }) { body }))
+        let h = UIHostingController(rootView: AnyView(StorySheet(door: door, width: fit.w, least: fit.h - fit.top, tall: { [weak self] in self?.tall($0) }) { body }))
         h.view.backgroundColor = .clear
         h.safeAreaRegions = []
         parent.addChild(h)
@@ -106,65 +112,122 @@ final class StoryDrawer: UIScrollView {
         h.view.frame = CGRect(x: 0, y: 0, width: fit.w, height: fit.h)
     }
     func adopt(_ parent: UIViewController) {
-        for h in [face, strip] { parent.addChild(h); h.didMove(toParent: parent) }
+        for h in [face, strip, tools] { parent.addChild(h); h.didMove(toParent: parent) }
     }
     func leave() {
-        for h in [face, strip, page].compactMap({ $0 }) { h.willMove(toParent: nil); h.view.removeFromSuperview(); h.removeFromParent() }
+        eye = nil
+        door.swap = {}; door.out = {}; door.again = {}
+        for h in [face, strip, tools, page].compactMap({ $0 }) { h.willMove(toParent: nil); h.view.removeFromSuperview(); h.removeFromParent() }
         removeFromSuperview()
     }
 
     private func tall(_ t: CGFloat) {
-        let t = max(t.rounded(.up), fit.h - fit.slim)
+        let t = max(t.rounded(.up), fit.h - fit.top)
         guard abs(t - pageTall) > 0.5, t < 60_000 else { return }
         pageTall = t
-        sheet.frame = CGRect(x: 0, y: fit.red, width: fit.w, height: t + 600)
+        sheet.frame = CGRect(x: 0, y: 0, width: fit.w, height: t + 600)
         page?.view.frame = CGRect(x: 0, y: 0, width: fit.w, height: t)
-        drawer.contentSize = CGSize(width: fit.w, height: fit.red + t)
+        drawer.contentSize = CGSize(width: fit.w, height: t)
+    }
+    private func room(_ web: Bool) {
+        drawer.contentInset = UIEdgeInsets(top: fit.top, left: 0, bottom: web ? 0 : door.floor, right: 0)
+        if web { top(moving: false) }
     }
 
     private func lay() {
-        red.frame = CGRect(x: 0, y: 0, width: fit.w, height: fit.red + 2)
-        face.view.frame = isPicture ? bounds : CGRect(x: 0, y: 0, width: fit.w, height: fit.red)
-        drawer.frame = bounds
-        drawer.headroom = fit.red
-        drawer.openAt = fit.open
-        stripBox.frame = CGRect(x: 0, y: 0, width: fit.w, height: fit.red)
-        strip.view.frame = stripBox.bounds
-        if pageTall == 0 {
-            sheet.frame = CGRect(x: 0, y: fit.red, width: fit.w, height: fit.h)
-            drawer.contentSize = CGSize(width: fit.w, height: fit.red + fit.h - fit.slim)
+        if isPicture {
+            face.view.frame = bounds
+            stripBox.frame = CGRect(x: 0, y: 0, width: fit.w, height: fit.red)
+            strip.view.frame = stripBox.bounds
+            return
         }
+        drawer.frame = bounds
+        sky.frame = CGRect(x: 0, y: 0, width: fit.w, height: fit.top)
+        card.frame = CGRect(x: 0, y: fit.h - fit.red, width: fit.w, height: fit.red + 300)
+        face.view.frame = CGRect(x: 0, y: 0, width: fit.w, height: fit.red)
+        stripBox.frame = face.view.frame
+        strip.view.frame = stripBox.bounds
+        toolBox.frame = CGRect(x: 0, y: fit.h - fit.red - 58, width: fit.w, height: 46)
+        tools.view.frame = toolBox.bounds
+        toolBox.alpha = 0
+        toolBox.isUserInteractionEnabled = false
+        sheet.frame = CGRect(x: 0, y: 0, width: fit.w, height: fit.h)
+        drawer.contentSize = CGSize(width: fit.w, height: fit.h - fit.top)
+        top(moving: false)
     }
 
     func shift(_ x: CGFloat) { face.view.transform = CGAffineTransform(translationX: isPicture ? 0 : x, y: 0) }
 
-    func put(_ y: Double) { drawer.contentOffset = CGPoint(x: 0, y: max(0, y)) }
+    func top(moving: Bool) {
+        drawer.setContentOffset(CGPoint(x: 0, y: -drawer.contentInset.top), animated: moving)
+        if let web = door.inner, web.contentOffset.y > 0 { web.setContentOffset(.zero, animated: moving) }
+    }
 
-    func scrollViewDidScroll(_ s: UIScrollView) {
-        if s.contentOffset.y < 0 { s.contentOffset.y = 0; return }
-        let p = StoryMath.clamp(Double(s.contentOffset.y / max(fit.open, 1)))
+    func put(_ to: Double) {
+        guard !isPicture else { return }
+        y = to
+        let p = StoryMath.clamp(to / max(Double(fit.open), 1))
+        let t = CGAffineTransform(translationX: 0, y: CGFloat(to))
+        card.transform = t
+        toolBox.transform = t
+        toolBox.alpha = CGFloat(StoryMath.part(p, 0.45, 0.95))
+        toolBox.isUserInteractionEnabled = p > 0.6
         if state.pull != p { state.pull = p }
         let past = p > 0.5
-        if past != crossed { crossed = past; if s.isTracking { StoryFeel.tick() } }
-        let up = p > 0.98
-        if door.isOpen != up { door.isOpen = up; if up { StoryFeel.land() } }
-        if s.contentOffset.y > 1 { moved() }
-    }
-    func scrollViewWillBeginDragging(_ s: UIScrollView) { grabbed() }
-    func scrollViewWillEndDragging(_ s: UIScrollView, withVelocity v: CGPoint, targetContentOffset t: UnsafeMutablePointer<CGPoint>) {
-        let y = s.contentOffset.y
-        if y < fit.open - 0.5 {
-            t.pointee = s.contentOffset
-            letGo(Double(v.y) * 1000)
-        } else if t.pointee.y < fit.open {
-            t.pointee.y = fit.open
-        }
+        if past != crossed { crossed = past; if fingered { StoryFeel.tick() } }
+        let down = p > 0.98
+        if door.isOpen != down { door.isOpen = down; if state.live { StoryFeel.land() } }
     }
 }
 
 private final class StoryStripBox: UIView {
-    var live: () -> CGFloat = { 0 }
-    override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { p.y < live() + 9 }
+    var live: CGFloat = 0
+    override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { p.y >= 0 && p.y < live }
+}
+private final class StoryToolBox: UIView {
+    override func point(inside p: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.contains(p) && (p.x < 66 || p.x > bounds.width - 66 || abs(p.x - bounds.midX) < 104)
+    }
+}
+
+private struct StoryTools: View {
+    let name: String
+    @ObservedObject var door: StoryDoor
+    var close: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: close) { round("xmark") }.accessibilityLabel("Close")
+            Spacer(minLength: 0)
+            if door.other.isEmpty {
+                Button { door.toTop() } label: { pill }.accessibilityHint("To the top of the page")
+            } else {
+                Menu {
+                    Button { door.swap() } label: { Label(door.other, systemImage: door.site.isEmpty ? "globe" : "text.alignleft") }
+                    Button { door.out() } label: { Label("Open in Safari", systemImage: "safari") }
+                } label: { pill }
+            }
+            Spacer(minLength: 0)
+            if door.site.isEmpty { Color.clear.frame(width: 46, height: 46) } else {
+                Button { door.again() } label: { round("arrow.clockwise") }.accessibilityLabel("Load again")
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(StoryInk.ink)
+        .padding(.horizontal, 12)
+        .frame(height: 46)
+    }
+    private func round(_ icon: String) -> some View {
+        Image(systemName: icon).font(.system(size: 17, weight: .semibold)).frame(width: 46, height: 46)
+            .background(.regularMaterial, in: Circle()).contentShape(Circle())
+    }
+    private var pill: some View {
+        let full = door.site.isEmpty ? name : door.site
+        let says: String = full.count > 20 ? String(full.prefix(19)) + "…" : full
+        return Text(says).font(.system(size: 17, weight: .semibold)).lineLimit(1).fixedSize()
+            .padding(.horizontal, 20).frame(height: 46)
+            .background(.regularMaterial, in: Capsule()).contentShape(Capsule())
+    }
 }
 
 private struct StorySheet<Page: View>: View {
@@ -176,10 +239,8 @@ private struct StorySheet<Page: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Capsule().fill(StoryInk.grip).frame(width: 42, height: 5).padding(.top, 10).padding(.bottom, 9)
-                .accessibilityHidden(true)
+            Color.clear.frame(height: door.flush ? 0 : 8)
             page()
-            Color.clear.frame(height: door.flush ? 0 : 48)
         }
         .frame(width: width, alignment: .top)
         .frame(minHeight: least, alignment: .top)

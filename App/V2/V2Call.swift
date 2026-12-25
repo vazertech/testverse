@@ -361,29 +361,13 @@ struct V2CallEnd: View {
     }
 }
 
-struct V2CallTime: View {
-    let name: String
-    let since: Date
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Text(name).font(.system(size: 17, weight: .semibold))
-            TimelineView(.periodic(from: since, by: 1)) { c in
-                Text(LiveTimer.clock(max(0, c.date.timeIntervalSince(since)), up: true)).font(.system(size: 14, weight: .medium)).monospacedDigit().opacity(0.85)
-            }
-        }
-        .foregroundStyle(Color.white)
-        .shadow(color: .black.opacity(0.4), radius: 6)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private enum V2CallLook {
+enum V2CallLook {
     static let beat = 2.2
     static let night = Color(uiColor: Skin.ui(0x111111))
     static let bar = Color(uiColor: Skin.ui(0x1C1C1C))
+    static let panel = Color(uiColor: Skin.ui(0x161616)).opacity(0.93)
     static let quiet = Color(uiColor: Skin.ui(0xC4C4C4))
-    static let ask = #"(() => { const k = window.KosmosFace; if (!k) return null; const p = /(\d+)%/.exec(k.momo3d?.note?.textContent || ""); return [k.playing ? 1 : 0, p ? +p[1] : -1]; })()"#
+    fileprivate static let ask = #"(() => { const k = window.KosmosFace; if (!k) return null; const p = /(\d+)%/.exec(k.momo3d?.note?.textContent || ""); return [k.playing ? 1 : 0, p ? +p[1] : -1]; })()"#
 }
 
 private struct V2CallSpace {
@@ -403,24 +387,26 @@ private struct V2CallSpace {
     var k: CGFloat { min(1.1, max(0.72, size.height / 874)) }
 }
 
-private struct V2CallBlock: Identifiable {
+struct V2CallBlock {
     enum Tone { case dark, white, red }
     let title: String
     let icon: String
     var tone: Tone = .dark
+    var dim = false
     let act: () -> Void
-    var id: String { title }
 }
 
-private struct V2CallBar: View {
+struct V2CallBar: View {
     let blocks: [V2CallBlock]
-    let low: CGFloat
+    var low: CGFloat?
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(blocks) { b in
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in
                 Button { V2.haptic(); b.act() } label: { face(b) }
                     .buttonStyle(V2CallPress())
+                    .disabled(b.dim)
+                    .accessibilityAddTraits(b.tone == .white ? .isSelected : [])
             }
         }
     }
@@ -430,12 +416,12 @@ private struct V2CallBar: View {
             Image(systemName: b.icon).font(.system(size: 21, weight: .semibold)).frame(height: 26)
             Text(b.title).font(.system(size: 15, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .foregroundStyle(b.tone == .white ? Color.black : Color.white)
+        .foregroundStyle(b.tone == .white ? Color.black : Color.white.opacity(b.dim ? 0.4 : 1))
         .padding(.top, 18)
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity)
-        .frame(height: 70 + max(low, 6), alignment: .top)
-        .background(ground(b.tone))
+        .frame(height: V2CallDeck.bar + (low.map { max($0, 6) } ?? 0), alignment: .top)
+        .background(ground(b.tone), ignoresSafeAreaEdges: .bottom)
         .contentShape(Rectangle())
     }
 
@@ -448,7 +434,7 @@ private struct V2CallBar: View {
     }
 }
 
-private struct V2CallPress: ButtonStyle {
+struct V2CallPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
     }

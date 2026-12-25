@@ -401,6 +401,10 @@ enum GmailAPI {
         return await rows(((j["threads"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String }, all: true).rows
     }
 
+    static func threads(_ ids: [String]) async -> (rows: [GmailRow], failed: [String]) {
+        await rows(ids, all: true)
+    }
+
     private static func rows(_ ids: [String], all: Bool) async -> (rows: [GmailRow], failed: [String]) {
         let got = await withTaskGroup(of: (String, Got).self) { g -> [(String, Got)] in
             var out: [(String, Got)] = []
@@ -434,7 +438,15 @@ enum GmailAPI {
 
     private static func meta(_ id: String, all: Bool) async -> Got {
         let q = [URLQueryItem(name: "format", value: "metadata")] + heads.map { URLQueryItem(name: "metadataHeaders", value: $0) }
-        guard let d = try? await call("GET", "/threads/" + id, query: q), let t = json(d) else { return .failed }
+        let d: Data
+        do {
+            d = try await call("GET", "/threads/" + id, query: q)
+        } catch GmailError.http(let c, _) where c == 404 {
+            return .skip
+        } catch {
+            return .failed
+        }
+        guard let t = json(d) else { return .failed }
         if let row = GmailParse.row(t, all: all) { return .row(row) }
         return .skip
     }

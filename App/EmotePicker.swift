@@ -346,9 +346,7 @@ struct EmotePicker: View {
     var body: some View {
         content(shelf.directory?.matches(shelf.query, posture: shelf.posture) ?? [])
             .foregroundStyle(.white).tint(.white).buttonStyle(.plain)
-            .padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: Wardrobe.shelf)
-            .glass(RoundedRectangle(cornerRadius: Skin.r(34), style: .continuous))
-            .padding(.horizontal, 10).padding(.bottom, 4)
+            .modifier(PosesGround())
             .task(id: refresh) { await shelf.read(force: refresh > 0) }
             .task(id: pending?.id) { if let pending { await play(pending) } }
             .onChange(of: shelf.query) { _, _ in pending = nil; failure = "" }
@@ -357,5 +355,17 @@ struct EmotePicker: View {
                 if activeKey != nil { DeskPage.shared.set("poseMode", value, tick: false) }
             }
             .onDisappear { pending = nil }
+    }
+}
+
+private struct PosesGround: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if Skin.v2 {
+            content.padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: V2CallDeck.tall).background(V2CallLook.panel)
+        } else {
+            content.padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: Wardrobe.shelf)
+                .glass(RoundedRectangle(cornerRadius: Skin.r(34), style: .continuous))
+                .padding(.horizontal, 10).padding(.bottom, 4)
+        }
     }
 }

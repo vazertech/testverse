@@ -176,6 +176,32 @@ struct LockShot: View {
     }
 }
 
+@MainActor
+enum GmailShots {
+    static func view(_ name: String) -> AnyView {
+        let now = Date().timeIntervalSince1970, h = 3600.0, d = 86400.0
+        func row(_ id: String, _ from: String, _ subject: String, _ snippet: String, _ ago: Double, unread: Bool = false, n: Int = 1) -> GmailRow {
+            GmailRow(id: id, key: id + "-m", newest: id + "-m", from: from, subject: subject, snippet: snippet,
+                     at: now - ago, unread: unread, count: n)
+        }
+        let rows = [
+            row("t1", "Legal team", "Contract for Q1, final version", "Attached the signed copy. Let me know if anything else is needed.", 2 * h, unread: true, n: 3),
+            row("t4", "Release team", "Release notes 2.4", "What changed this week, and two fixes that need a look.", 5 * h, unread: true),
+            row("t5", "Supper club", "Dinner on Saturday?", "Thinking of the new place near the park, 8 pm?", 2 * d, n: 2),
+            row("t3", "Lease office", "Flat lease renewal", "The owner agreed to the new terms. Sign by Friday.", 3 * d, n: 4),
+            row("t6", "Tax adviser", "Tax papers for 2026", "All the forms in one folder, ready when you are.", 6 * d),
+            row("t2", "Visa desk", "Visa appointment documents", "Here are the documents you asked for, all in one place.", 20 * d, n: 2)
+        ]
+        let pins = ["t2": now, "t3": now - 600, "t6": now - 1200]
+        let marks = ["t6": GmailStore.Mark(key: "t6-m", state: "done", until: 0, at: now - h)]
+        let g = GmailStore.shared
+        g.pretend(rows, pins: pins, marks: marks)
+        g.setShowAll(name == "gmailpinall")
+        if name == "gmailpick" { return AnyView(GmailChatView(picking: ["t1", "t2"])) }
+        return AnyView(GmailChatView())
+    }
+}
+
 struct ShotView: View {
     @State private var view: AnyView?
 
@@ -261,6 +287,7 @@ struct ShotView: View {
     @MainActor private func make() -> AnyView {
         if Shots.name.hasPrefix("gym") || Shots.name.hasPrefix("room") { return gym() }
         if Shots.name.hasPrefix("story") { return AnyView(StoryShot()) }
+        if Shots.name.hasPrefix("gmail") { return GmailShots.view(Shots.name) }
         if Shots.name.hasPrefix("mkt") { return MarketsShots.view(Shots.name) }
         if Shots.name.hasPrefix("tale") { return AnyView(TaleShot()) }
         if Shots.name.hasPrefix("wardrobe") {

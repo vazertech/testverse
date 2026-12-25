@@ -96,7 +96,14 @@ struct StoryRing: Identifiable {
     @Published var isOpen = false
     @Published var isLive = false
     @Published var flush = false
-    var room: CGFloat = 700
+    @Published var site = ""
+    @Published var other = ""
+    var room: CGFloat = 815
+    var floor: CGFloat = 230
+    var again: () -> Void = {}
+    var swap: () -> Void = {}
+    var out: () -> Void = {}
+    var toTop: () -> Void = {}
     var go: (String) -> Void = { _ in }
     var pull: () -> Void = {}
     var shut: () -> Void = {}
@@ -124,13 +131,16 @@ struct StoryFit: Equatable {
     var w: CGFloat = 402
     var h: CGFloat = 874
     var top: CGFloat = 59
+    var sole: CGFloat = 18
 
     var red: CGFloat { (h * 452 / 874).rounded() }
-    var slim: CGFloat { top + 47 }
-    var open: CGFloat { red - slim }
-    var titleY: CGFloat { top + 74 }
-    var headY: CGFloat { top + 88 }
-    var wordY: CGFloat { top + 68 }
+    var low: CGFloat { 150 + sole }
+    var open: CGFloat { red - low }
+    let lid: CGFloat = 25
+    var titleY: CGFloat { lid + 74 }
+    var headY: CGFloat { lid + 88 }
+    var wordY: CGFloat { lid + 68 }
+    var lowY: CGFloat { lid + 47 }
     func big(_ s: String) -> CGFloat {
         let n = CGFloat(max(s.count, 1)), wide = (w - 40) / (n * 0.56)
         return min(68, max(34, wide))

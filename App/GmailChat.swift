@@ -22,6 +22,7 @@ struct GmailChatView: View {
     private static var green: Color { Skin.v2 ? Skin.ink : Color(red: 0.12, green: 0.66, blue: 0.33) }
 
     private var accent: Color { look.accent(for: "chats").color }
+    private var pinTint: Color { Skin.v2 ? Color.black : accent }
     private var visible: [GmailRow] { g.visible }
     private var rest: [GmailRow] { g.hidden }
     private var shown: [GmailRow] { q.isEmpty ? (g.showAll ? visible + rest : visible) : matched }
@@ -258,6 +259,7 @@ struct GmailChatView: View {
         let third = [word, r.snippet].filter { !$0.isEmpty }.joined(separator: " · ")
         let active = g.isOpen(r)
         let hiddenHere = g.mark(r)?.state == "hide"
+        let pinned = g.isPinned(r)
         return HStack(alignment: .top, spacing: 10) {
             if selecting {
                 RoundTick(on: picked.contains(r.id), tint: accent)
@@ -277,9 +279,15 @@ struct GmailChatView: View {
                     Spacer(minLength: 6)
                     Text(GmailStore.time(r)).font(.system(size: 13)).foregroundStyle(Color.secondary)
                 }
-                Text(r.subject).font(.system(size: 15))
-                    .foregroundStyle(away ? Color.secondary : Color.primary)
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(r.subject).font(.system(size: 15))
+                        .foregroundStyle(away ? Color.secondary : Color.primary)
+                        .lineLimit(1)
+                    if pinned {
+                        Spacer(minLength: 6)
+                        PinMark()
+                    }
+                }
                 if !third.isEmpty {
                     Text(third).font(.system(size: 14)).foregroundStyle(Color.secondary).lineLimit(2)
                 }
@@ -312,6 +320,12 @@ struct GmailChatView: View {
             }
         }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if !selecting {
+                Button { g.pin([r], !pinned) } label: {
+                    Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin")
+                }
+                .tint(pinTint)
+            }
             if !selecting && onList {
                 if away {
                     Button { g.unhide([r]) } label: { Label("Unhide", systemImage: "eye") }
@@ -326,6 +340,9 @@ struct GmailChatView: View {
             if !selecting {
                 Button { self.open = r } label: { Label("Open", systemImage: "envelope.open") }
                 Button { GmailOpen.open(thread: r.id) } label: { Label("Open in Gmail", systemImage: "arrow.up.forward.app") }
+                Button { g.pin([r], !pinned) } label: {
+                    Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin")
+                }
                 if !onList {
                 } else if active {
                     Button { g.done([r]) } label: { Label("Done", systemImage: "checkmark") }
@@ -370,6 +387,11 @@ struct GmailChatView: View {
                 endSelect()
             })
         }
+        let allPinned = !rows.isEmpty && rows.allSatisfy { g.isPinned($0) }
+        out.append(CardBulkBar.Item(id: "pin", title: allPinned ? "Unpin" : "Pin", icon: allPinned ? "pin.slash" : "pin") {
+            g.pin(rows, !allPinned)
+            endSelect()
+        })
         return out
     }
 
@@ -430,5 +452,25 @@ struct GmailChatView: View {
         case .doneAll:
             return Text("Every mail on the list is marked done on this phone. Nothing changes in Gmail.")
         }
+    }
+}
+
+#if targetEnvironment(simulator)
+extension GmailChatView {
+    init(picking: Set<String>) {
+        self.init()
+        _selecting = State(initialValue: true)
+        _picked = State(initialValue: picking)
+    }
+}
+#endif
+
+private struct PinMark: View {
+    var body: some View {
+        Image(systemName: "pin.fill")
+            .font(.system(size: 12, weight: .medium))
+            .rotationEffect(.degrees(45))
+            .foregroundStyle(Color.secondary.opacity(0.7))
+            .accessibilityLabel("Pinned")
     }
 }
