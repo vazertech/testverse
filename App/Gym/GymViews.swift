@@ -45,7 +45,13 @@ struct GymHome: View {
                     await book.sync()
                 }
             }
-            .background(TopBar.ground)
+            .background {
+                VStack(spacing: 0) {
+                    Rectangle().fill(TopBar.ground)
+                    if Skin.v2 { Rectangle().fill(GymLook.page) }
+                }
+                .ignoresSafeArea()
+            }
             .overlay(alignment: .bottom) {
                 if starting {
                     GymStartBar { link.tab = "gymstart" }

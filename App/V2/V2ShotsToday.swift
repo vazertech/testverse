@@ -23,6 +23,19 @@ extension V2Shots {
             if let a = ahead.first { RoutinePage.held[a.id] = 128 }
             if ahead.count > 1 { RoutinePage.held[ahead[1].id] = -128 }
             return todayPage(V2Today(at: "next", made: made))
+        case "v2todaytasks":
+            workOn(day)
+            return todayPage(V2Today(at: "list", made: made))
+        case "v2todayred":
+            RoutinePage.held["now"] = 176
+            return todayPage(V2Today(made: made))
+        case "v2todayleft":
+            workOn(day)
+            RoutinePage.held["now"] = -176
+            return todayPage(V2Today(made: made))
+        case "v2todaymonth": return days(.month)
+        case "v2todayyear": return days(.year)
+        case "v2todaylife": return days(.life)
         case "v2todaylow2":
             workOn(day)
             return todayPage(V2Today(at: "insights", made: made))
@@ -32,6 +45,12 @@ extension V2Shots {
 
     private static func todayPage(_ page: V2Today) -> AnyView {
         AnyView(page.onAppear { StatusBar.base(dark: UITraitCollection.current.userInterfaceStyle != .dark) })
+    }
+
+    private static func days(_ span: V2Days.Span) -> AnyView {
+        var counts: [String: Int] = [:]
+        for i in 0..<260 where i % 9 != 4 { counts[RTime.add(RTime.today(), -i)] = 1 + (i * 7) % 6 }
+        return AnyView(V2Days(back: {}, pick: { _ in }, span: span, made: (born: "1995-05-12", counts: counts)))
     }
 
     private static func workOn(_ day: String) {

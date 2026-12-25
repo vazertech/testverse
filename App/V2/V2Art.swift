@@ -172,63 +172,6 @@ struct V2Ticks: Shape {
     }
 }
 
-struct V2Ribbon: View {
-    enum State: Equatable { case done, off, later, now(Double) }
-    struct Piece: Equatable {
-        var minutes: Double
-        var state: State
-    }
-
-    let pieces: [Piece]
-    var height: CGFloat = 9
-    var gap: CGFloat = 3
-
-    var body: some View {
-        GeometryReader { g in
-            let spots = lay(g.size.width)
-            ZStack(alignment: .topLeading) {
-                ForEach(pieces.indices, id: \.self) { i in piece(pieces[i], spots[i]) }
-            }
-        }
-        .frame(height: height)
-        .accessibilityHidden(true)
-    }
-
-    private func piece(_ p: Piece, _ s: (x: CGFloat, w: CGFloat)) -> some View {
-        ZStack(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 2).fill(Color.white.opacity(ground(p.state)))
-            if case .now(let part) = p.state {
-                RoundedRectangle(cornerRadius: 2).fill(Color.white).frame(width: max(2, s.w * CGFloat(min(1, max(0, part)))))
-            }
-        }
-        .frame(width: s.w, height: height)
-        .offset(x: s.x)
-    }
-
-    private func ground(_ s: State) -> Double {
-        switch s {
-        case .done: return 1
-        case .off: return 0.16
-        case .later, .now: return 0.34
-        }
-    }
-
-    private func lay(_ width: CGFloat) -> [(x: CGFloat, w: CGFloat)] {
-        let n = pieces.count
-        guard n > 0 else { return [] }
-        let room = max(1, width - gap * CGFloat(n - 1)), least: CGFloat = 3
-        let all = max(1, pieces.reduce(0) { $0 + max(1, $1.minutes) })
-        var w: [CGFloat] = pieces.map { max(least, room * CGFloat(max(1, $0.minutes) / all)) }
-        let over = w.reduce(0, +) / room
-        if over > 1 { w = w.map { $0 / over } }
-        var x: CGFloat = 0
-        return w.map { v in
-            defer { x += v + gap }
-            return (x, v)
-        }
-    }
-}
-
 struct V2DayStrip: View {
     struct Day: Identifiable, Equatable {
         let id: String

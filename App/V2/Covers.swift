@@ -18,41 +18,86 @@ struct V2Cover: Identifiable, Equatable {
     var spoken: String {
         [name, big.isEmpty ? "" : big + (unit.isEmpty ? "" : " " + unit), line, isNew ? "new" : "seen"].filter { !$0.isEmpty }.joined(separator: ", ")
     }
+
+    static func fits(_ s: String, _ most: Int = 17) -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.count <= most { return t }
+        if let cut = t.firstIndex(where: { ",.:;(".contains($0) }) {
+            let one = t[..<cut].trimmingCharacters(in: .whitespaces)
+            if (3...most).contains(one.count) { return one }
+        }
+        var words: [String] = [], n = 0
+        for w in t.split(separator: " ").map(String.init) {
+            if n + w.count + (words.isEmpty ? 0 : 1) > most { break }
+            n += w.count + (words.isEmpty ? 0 : 1); words.append(w)
+        }
+        while let l = words.last, small.contains(l.lowercased()) { words.removeLast() }
+        return words.joined(separator: " ")
+    }
+    private static let small: Set<String> = ["a", "an", "the", "of", "to", "in", "on", "at", "for", "and", "or", "but", "with", "than", "from", "by", "while", "when", "as", "is", "are", "was", "your", "his", "her", "their", "you", "last", "not", "no"]
 }
 
 @MainActor final class V2CoverSpots {
     var at: [String: CGRect] = [:]
 }
 
+@MainActor private final class V2CoverSlide: ObservableObject { @Published var part = 0.0 }
+
 struct V2Covers: View {
-    static let height: CGFloat = 204
+    static let height: CGFloat = 168
+    static let gap: CGFloat = 2
 
     let covers: [V2Cover]
     let spots: V2CoverSpots
     var show: Binding<String?> = .constant(nil)
     let open: (V2Cover, CGRect) -> Void
     @State private var place: String?
+    @StateObject private var slide = V2CoverSlide()
 
     static func pressed(_ c: V2Cover, lead: Bool) -> some View { V2CoverFace(cover: c, lead: lead).environment(\.v2Pressed, true) }
 
+    private var across: Int { max(1, min(3, covers.count)) }
+
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
-                ForEach(Array(covers.enumerated()), id: \.element.id) { i, c in
-                    Button { V2.haptic(); open(c, spots.at[c.id] ?? .zero) } label: { V2CoverFace(cover: c, lead: i == 0) }
-                        .buttonStyle(V2CoverPress())
-                        .accessibilityLabel(c.spoken)
-                        .accessibilityHint("Opens full screen")
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.at[c.id] = $0 }
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Self.gap) {
+                    ForEach(Array(covers.enumerated()), id: \.element.id) { i, c in
+                        Button { V2.haptic(); open(c, spots.at[c.id] ?? .zero) } label: { V2CoverFace(cover: c, lead: i == 0) }
+                            .buttonStyle(V2CoverPress())
+                            .containerRelativeFrame(.horizontal, count: across, span: 1, spacing: Self.gap)
+                            .accessibilityLabel(c.spoken)
+                            .accessibilityHint("Opens full screen")
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.at[c.id] = $0 }
+                    }
                 }
+                .scrollTargetLayout()
+                .onGeometryChange(for: Double.self) { g in
+                    let f = g.frame(in: .named("v2covers"))
+                    return f.width > 1 ? Double(-f.minX / f.width) : 0
+                } action: { slide.part = $0 }
             }
-            .scrollTargetLayout()
+            .coordinateSpace(name: "v2covers")
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $place)
+            .frame(height: Self.height)
+            .animation(.snappy(duration: 0.3), value: covers.map(\.id))
+            if covers.count > across { V2CoverPlace(slide: slide, shown: Double(across) / Double(covers.count)).padding(.horizontal, V2.side).padding(.top, 10) }
         }
-        .scrollTargetBehavior(.viewAligned)
-        .scrollPosition(id: $place)
-        .frame(height: Self.height)
-        .animation(.snappy(duration: 0.3), value: covers.map(\.id))
         .onChange(of: show.wrappedValue) { _, id in if let id, place != id { place = id } }
+    }
+}
+
+private struct V2CoverPlace: View {
+    @ObservedObject var slide: V2CoverSlide
+    let shown: Double
+    var body: some View {
+        GeometryReader { g in
+            Rectangle().fill(Skin.soft2)
+            Rectangle().fill(Skin.ink).frame(width: g.size.width * shown).offset(x: g.size.width * min(max(slide.part, 0), 1 - shown))
+        }
+        .frame(height: 3)
+        .accessibilityHidden(true)
     }
 }
 
@@ -77,87 +122,37 @@ private struct V2CoverFace: View {
     let lead: Bool
     @Environment(\.v2Pressed) private var pressed
 
-    private static let new = Skin.pair(0x000000, 0x333333)
-    private static let old = Skin.pair(0xD9D9D9, 0x1F1F1F)
-    private static let oldInk = Skin.pair(0x5E5E5E, 0x949494)
+    private static let new = Skin.pair(0x000000, 0x3A3A3A)
+    private static let old = Skin.pair(0xE5E5E5, 0x1A1A1A)
+    private static let oldInk = Skin.pair(0x1C1C1C, 0xB4B4B4)
 
     private var ink: Color { pressed || cover.isNew ? .white : Self.oldInk }
-    private var ground: Color { pressed ? Skin.red : cover.isNew ? Self.new : Self.old }
-    private var side: CGFloat { lead ? V2.side : 12 }
 
     var body: some View {
-        VStack(spacing: 0) {
-            top
-            words
-        }
-        .frame(width: lead ? 158 : 112, height: V2Covers.height)
-        .contentShape(Rectangle())
-    }
-
-    private var top: some View {
         VStack(alignment: .leading, spacing: 0) {
-            marks
-            drawing.padding(.top, 12)
+            HStack(alignment: .top, spacing: 0) {
+                Image(systemName: cover.icon).font(.system(size: 18, weight: .semibold)).frame(height: 22)
+                Spacer(minLength: 0)
+                if cover.isNew { Circle().fill(Skin.act).frame(width: 8, height: 8).padding(.top, 4) }
+            }
             Spacer(minLength: 4)
-            number
+            if !cover.big.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(cover.big).font(.system(size: 30, weight: .semibold)).kerning(-1).monospacedDigit()
+                    if !cover.unit.isEmpty { Text(cover.unit).font(.system(size: 14, weight: .medium)) }
+                }
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.bottom, 5)
+            }
+            Text(cover.name).font(.system(size: 16, weight: .semibold)).kerning(-0.2).lineLimit(1).minimumScaleFactor(0.8)
+            Text(V2Cover.fits(cover.line)).font(.system(size: 14)).opacity(0.7).lineLimit(1).minimumScaleFactor(0.85)
+                .frame(height: 18, alignment: .leading).padding(.top, 1)
         }
         .foregroundStyle(ink)
-        .padding(.leading, side)
-        .padding(.trailing, 12)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .frame(height: 120)
-        .background(ground)
-        .clipped()
-    }
-
-    private var marks: some View {
-        let n = min(8, max(1, cover.parts)), seen = n - min(n, cover.fresh)
-        return HStack(spacing: 3) {
-            ForEach(0..<n, id: \.self) { i in
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(i >= seen && !pressed ? Skin.act : ink.opacity(pressed ? 0.9 : 0.34)).frame(height: 3)
-            }
-        }
-    }
-
-    @ViewBuilder private var drawing: some View {
-        if let art = cover.art {
-            V2ArtView(art: art, ink: ink, lit: litColor(art), rest: ink.opacity(0.36), onInk: .black, height: 36)
-        } else if !cover.big.isEmpty {
-            Image(systemName: cover.icon).font(.system(size: 17, weight: .semibold)).opacity(0.85).accessibilityHidden(true)
-        }
-    }
-
-    private func litColor(_ a: V2Art) -> Color {
-        if case .blocks = a, cover.isNew, !pressed { return Skin.act }
-        return ink
-    }
-
-    @ViewBuilder private var number: some View {
-        if cover.big.isEmpty {
-            Image(systemName: cover.icon).font(.system(size: lead ? 34 : 28, weight: .semibold))
-        } else {
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(cover.big).font(.system(size: lead ? 35 : 26, weight: .semibold)).kerning(lead ? -1.2 : -0.8).monospacedDigit()
-                if !cover.unit.isEmpty { Text(cover.unit).font(.system(size: 14, weight: .medium)) }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.55)
-        }
-    }
-
-    private var words: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(cover.name).font(.system(size: 15.5, weight: .semibold)).kerning(-0.2).lineLimit(1).minimumScaleFactor(0.85)
-                .foregroundStyle(Skin.ink)
-            Text(cover.line).font(.system(size: 13.5)).foregroundStyle(Skin.mut).lineLimit(2).multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-        }
-        .padding(.leading, side)
-        .padding(.trailing, 8)
-        .padding(.top, 11)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Skin.soft)
+        .padding(.leading, lead ? V2.side : 14).padding(.trailing, 10).padding(.top, 15).padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(height: V2Covers.height)
+        .background(pressed ? StoryInk.top : cover.isNew ? Self.new : Self.old)
+        .contentShape(Rectangle())
     }
 }

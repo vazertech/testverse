@@ -209,8 +209,8 @@ struct MktIPOList: View {
         guard !box.settings.sample else { return [] }
         var o: [String] = []
         let m = box.settings.ipo.market
-        if m != .us, box.hasKey[.india] != true { o.append("India's issues come with the free Upstox key. Until then only their news shows.") }
-        if m != .india, !MktKey.massive.saved { o.append("US filings show without a key. Dates and prices need the free Massive key.") }
+        if m != .us, box.hasKey[.india] != true { o.append("The list of India's issues comes with the Upstox key. Without it their news shows.") }
+        if m != .india, !MktKey.alpha.saved, !MktKey.massive.saved, !MktKey.finnhub.saved { o.append("US filings show without a key. Dates and prices come with the free Alpha Vantage key.") }
         return o
     }
 

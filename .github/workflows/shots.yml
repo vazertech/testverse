@@ -40,7 +40,7 @@ jobs:
           xcrun simctl install "$dev" "$app"
           id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
           mkdir shots
-          ONLY=""
+          ONLY="v2"
           LOOK=""
           parts=" "; n=0
           shoot() {
@@ -51,8 +51,13 @@ jobs:
             if [ $off -lt -12 ]; then off=$((off + 24)); fi
             if [ $off -ge 0 ]; then tz="Etc/GMT-$off"; else tz="Etc/GMT+$((-off))"; fi
             xcrun simctl terminate "$dev" "$id" >/dev/null 2>&1 || true
+            flag=""; case "$1" in tale*) flag="$(xcrun simctl get_app_container "$dev" "$id" data)/tmp/tale-ready"; rm -f "$flag" ;; esac
             SIMCTL_CHILD_MOO_LOOK="$LOOK" SIMCTL_CHILD_MOO_SHOT="$1" SIMCTL_CHILD_TZ="$tz" xcrun simctl launch "$dev" "$id"
-            sleep "${3:-5}"
+            if [ -n "$flag" ]; then
+              for i in $(seq 80); do if [ -f "$flag" ]; then break; fi; sleep 0.5; done
+              if [ ! -f "$flag" ]; then echo "NOT READY: $2"; fi
+              sleep 0.7
+            else sleep "${3:-5}"; fi
             xcrun simctl io "$dev" screenshot "shots/$2.png"
             for again in 1 2 3; do
               if [ "$(stat -f%z "shots/$2.png")" -gt 90000 ]; then break; fi
@@ -68,13 +73,13 @@ jobs:
           xcrun simctl ui "$dev" appearance light
           SIMCTL_CHILD_MOO_SHOT=day xcrun simctl launch "$dev" "$id" || true
           sleep 75
-          V2="v2root-chats v2root-pulse v2root-health v2root-updates v2root-money v2root-you v2root-pc v2setup v2sheet v2today v2todayon v2todaynone v2todayday v2todaylow v2todayswipe v2todaylow2 v2health v2healthlow v2weight v2weightlow v2targets v2targetsweek v2weightlist v2weightlog v2targetsone v2money v2moneylow v2moneyempty v2you v2youlow v2ring v2ringjoin v2ringfail v2callend day answer onsheet alarms gymhome gymplan gymwork plate mktlist mktboard mktstock mktswing mktmap mktcurve mktpaper"
-          TALE="talerow talemarket talemarketmid talemarketopen talemarketread taledollar taledollaropen taleshare taleshareopen talenews talenewsopen talenewsfull taletopic taletopicopen talemoney talemoneyopen talemorning talemorningopen taleworkout taleworkoutopen talework taleworkopen talepulse talepulseopen talehers talehersopen talewait talepicture taleside taledown"
+          V2="v2root-chats v2root-pulse v2root-health v2root-updates v2root-money v2root-you v2root-pc v2setup v2sheet v2today v2todayon v2todaynone v2todayday v2todaylow v2todaytasks v2todayred v2todayleft v2todayswipe v2todaylow2 v2todaymonth v2todayyear v2todaylife v2health v2healthlow v2weight v2weightlow v2targets v2targetsweek v2weightlist v2weightlog v2targetsone v2money v2moneylow v2moneyempty v2you v2youlow v2ring v2ringjoin v2ringfail v2callend day answer onsheet alarms gymhome gymplan gymwork plate mktlist mktboard mktstock mktswing mktmap mktcurve mktpaper mktlistsmall mktstockhalf mktstocksmall mktchart mktchartall mktchartwide mktchartalert mktratessmall mktkeys"
+          TALE="talerow talerowend talerowseen talemarket talemarketmid talemarketopen talemarketread taledollar taledollaropen taleshare taleshareopen talenews talenewsopen talenewsfull taletopic taletopicopen talemoney talemoneyopen talemorning talemorningopen taleworkout taleworkoutopen talework taleworkopen talepulse talepulseopen talehers talehersopen talewait talepicture taleside taledown"
           LOOK=v2
-          for s in $V2; do shoot $s $s-v2 6; done
+          for s in $V2; do w=6; case $s in v2root*) w=35 ;; mkt*) w=10 ;; esac; shoot $s $s-v2 $w; done
           for s in $TALE; do shoot $s $s 6; done
           xcrun simctl ui "$dev" appearance dark
-          for s in $V2; do shoot $s $s-v2-dark 6; done
+          for s in $V2; do w=6; case $s in v2root*) w=35 ;; mkt*) w=10 ;; esac; shoot $s $s-v2-dark $w; done
           for s in $TALE; do shoot $s $s-dark 6; done
           LOOK=""
           xcrun simctl ui "$dev" appearance light
@@ -116,7 +121,9 @@ jobs:
           ./weekdays
           swiftc -o gymparity App/Gym/GymLoad.swift tools/parity/gym/main.swift
           ./gymparity tools/parity/gym_cases.json
-          swiftc -swift-version 5 -O -o markets $(ls App/Tools/Markets{Engine,Clock,Hours,Data,News,Companies,IPO,Facts,Rules,Text,Reports,Span,Made,Sums,Study,Books,Economy,Impact}.swift) tools/parity/markets/*.swift
+          swiftc -O -o storysums App/Story/StoryMath.swift tools/parity/story/main.swift
+          ./storysums
+          swiftc -swift-version 5 -O -o markets $(ls App/Tools/Markets{Engine,Clock,Hours,Data,News,Companies,IPO,Facts,Rules,Text,Reports,Span,Made,Sums,Study,Books,Economy,Impact,Plot,Free}.swift) tools/parity/markets/*.swift
           for p in engine rest india us; do ./markets $p; done
       - uses: actions/upload-artifact@v4
         if: always()

@@ -41,7 +41,7 @@ struct MktMixPage: View {
             if let r { risk(r); share(r) }
             MktQuiet(text: "The weights are made up here for testing. They are kept apart from the spending book, and nothing is bought. The mix is set back to these weights every day, and costs are left out.\(Set(parts.map(\.item.market)).count > 1 ? " Changes in the rupee are left out too." : "")")
         }
-        .task(id: parts.map(\.id)) { start(); if !parts.isEmpty { await daily.load(box.settings.mix.map(\.item) + [index]) } }
+        .task(id: parts.map(\.id)) { start(); if !parts.isEmpty { await daily.load(box.settings.mix.map(\.item) + [index], practice: true) } }
         .sheet(item: $info) { MktInfoSheet(info: $0) }
     }
 

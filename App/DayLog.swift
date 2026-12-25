@@ -177,6 +177,15 @@ final class DayLog: ObservableObject {
     }
 
     static func tint(_ kind: String) -> Color {
+        if Skin.v2 {
+            switch kind {
+            case "work": return Skin.ink
+            case "home": return Color(uiColor: .systemGray2)
+            case "leisure", "place", "out": return Skin.act
+            case "night": return Color.gray.opacity(0.34)
+            default: return Color.gray.opacity(0.18)
+            }
+        }
         switch kind {
         case "work": return .blue
         case "home": return .green
@@ -258,7 +267,7 @@ struct DayCard: View {
                 DayBar(blocks: DayLog.blocks(hours, day: day, names: log.names)).padding(.top, 16)
                 HStack(spacing: 0) {
                     total("Work", t.work, Skin.c(.blue))
-                    total("Break", t.rest, Skin.c(.green))
+                    total("Break", t.rest, Skin.v2 ? DayLog.tint("home") : .green)
                     total("Out", t.out, Skin.c(.orange))
                 }
                 .padding(.top, 14)
@@ -305,7 +314,7 @@ struct DayReport: View {
                     .miniCard()
                     HStack(spacing: 10) {
                         MiniStat(label: "Work", value: DayLog.span(t.work), icon: "briefcase", tint: Skin.c(.blue))
-                        MiniStat(label: "Break", value: DayLog.span(t.rest), icon: "cup.and.saucer", tint: Skin.c(.green))
+                        MiniStat(label: "Break", value: DayLog.span(t.rest), icon: "cup.and.saucer", tint: Skin.v2 ? DayLog.tint("home") : .green)
                         MiniStat(label: "Out", value: DayLog.span(t.out), icon: "figure.walk", tint: Skin.c(.orange))
                     }
                 }
@@ -357,7 +366,7 @@ struct DayReport: View {
             HStack(spacing: 12) {
                 Image(systemName: DayLog.icon(b.kind))
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(b.kind == "unknown" ? Color.secondary : Color.white)
+                    .foregroundStyle(b.kind == "unknown" ? Color.secondary : Skin.v2 && b.kind == "work" ? Skin.page : Color.white)
                     .frame(width: 30, height: 30)
                     .background(Circle().fill(b.kind == "unknown" ? Color.gray.opacity(0.15) : DayLog.tint(b.kind)))
                 VStack(alignment: .leading, spacing: 2) {

@@ -40,13 +40,14 @@ struct TaleTiles: View {
 struct TaleTitle: View {
     let text: String
     var small = ""
+    var first = false
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(text).font(.system(size: 21, weight: .bold)).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 12)
             if !small.isEmpty { Text(small).font(.system(size: 15)).foregroundStyle(StoryInk.mut).lineLimit(1) }
         }
-        .padding(.horizontal, 20).padding(.top, 26).padding(.bottom, 8)
+        .padding(.horizontal, 20).padding(.top, first ? 6 : 26).padding(.bottom, 8)
     }
 }
 

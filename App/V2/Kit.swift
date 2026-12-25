@@ -2,7 +2,7 @@ import SwiftUI
 
 enum V2 {
     static let side: CGFloat = 20
-    static let room: CGFloat = 70
+    static let room: CGFloat = 56
 
     static func haptic() { UISelectionFeedbackGenerator().selectionChanged() }
 }
@@ -48,7 +48,7 @@ struct V2TabBar: View {
         .glass(Capsule())
         .shadow(color: .black.opacity(0.12), radius: 14, y: 4)
         .padding(.horizontal, bar.small ? 76 : 24)
-        .padding(.bottom, bar.small ? 24 : 26)
+        .padding(.bottom, bar.small ? 14 : 16)
         .frame(maxWidth: .infinity)
     }
 
@@ -111,7 +111,6 @@ struct V2TopButton: View {
     let label: String
     var main = false
     let action: () -> Void
-    @Environment(\.topKind) private var kind
 
     init(_ icon: String, _ label: String, main: Bool = false, action: @escaping () -> Void) {
         self.icon = icon
@@ -121,59 +120,70 @@ struct V2TopButton: View {
     }
 
     var body: some View {
-        Button { V2.haptic(); action() } label: { V2TopButton.face(icon, main: main && kind == .tab) }
+        Button { V2.haptic(); action() } label: { V2TopButton.face(icon, main: main) }
             .buttonStyle(PressStyle())
             .accessibilityLabel(label)
     }
 
-    static func face(_ icon: String, main: Bool = false) -> some View {
+    static func face(_ icon: String, main: Bool = false) -> some View { V2TopFace(icon: icon, main: main) }
+}
+
+private struct V2TopFace: View {
+    let icon: String
+    let main: Bool
+
+    var body: some View {
+        let ink: AnyShapeStyle = !main ? AnyShapeStyle(TopStyle(part: .ink)) : AnyShapeStyle(Color.white)
+        let ground: AnyShapeStyle = !main ? AnyShapeStyle(TopStyle(part: .button)) : AnyShapeStyle(Skin.red)
         Image(systemName: icon).font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(main ? AnyShapeStyle(Color.white) : AnyShapeStyle(TopStyle(part: .ink)))
+            .foregroundStyle(ink)
             .frame(width: 40, height: 40)
-            .background(RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(main ? AnyShapeStyle(Skin.red) : AnyShapeStyle(TopStyle(part: .button))))
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(ground))
             .contentShape(Rectangle())
     }
 }
 
-struct V2TabPage<Trailing: View, Content: View>: View {
+struct V2TabPage<Trailing: View, Banner: View, Content: View>: View {
+    let tab: String
     let title: String
     var note: String
+    var open: (() -> Void)?
     var refresh: (() async -> Void)?
     let trailing: () -> Trailing
+    let banner: () -> Banner
     let content: () -> Content
+    private let plain: Bool
     @State private var small = false
+    @State private var past: Bool
 
-    init(_ title: String, note: String = "", refresh: (() async -> Void)? = nil,
-         @ViewBuilder trailing: @escaping () -> Trailing, @ViewBuilder content: @escaping () -> Content) {
+    init(_ tab: String, _ title: String, note: String = "", open: (() -> Void)? = nil, refresh: (() async -> Void)? = nil,
+         plain: Bool = false,
+         @ViewBuilder trailing: @escaping () -> Trailing, @ViewBuilder banner: @escaping () -> Banner,
+         @ViewBuilder content: @escaping () -> Content) {
+        self.tab = tab
         self.title = title
         self.note = note
+        self.open = open
         self.refresh = refresh
+        self.plain = plain
+        _past = State(initialValue: plain)
         self.trailing = trailing
+        self.banner = banner
         self.content = content
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .center, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(title).font(.system(size: small ? 19 : 26, weight: .semibold)).kerning(-0.5)
-                        .accessibilityAddTraits(.isHeader)
-                    if !note.isEmpty && !small { Text(note).font(.system(size: 17)).foregroundStyle(Skin.mut) }
-                }
-                .lineLimit(1)
-                Spacer(minLength: 8)
-                trailing()
-            }
-            .frame(height: small ? 44 : 56)
-            .padding(.horizontal, V2.side)
-            .background(Skin.page)
+            top
             ScrollViewReader { roll in
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) { content() }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, 24)
-                    .id("v2.top")
+                VStack(alignment: .leading, spacing: 0) {
+                    if !plain { section }
+                    content()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 24)
+                .id("v2.top")
             }
             .onReceive(NotificationCenter.default.publisher(for: .v2Top)) { _ in withAnimation(.snappy(duration: 0.3)) { roll.scrollTo("v2.top", anchor: .top) } }
             .v2Moved { on in if on != small { withAnimation(.snappy(duration: 0.2)) { small = on } } }
@@ -181,9 +191,162 @@ struct V2TabPage<Trailing: View, Content: View>: View {
             .v2Refresh(refresh)
             }
         }
+        .coordinateSpace(.named("v2.page"))
         .background(Skin.page)
         .foregroundStyle(Skin.ink)
         .environment(\.topKind, .tab)
+        .onChange(of: past, initial: true) { _, on in TabState.shared.whiteTop(tab, on) }
+        .onAppear { TabState.shared.whiteTop(tab, past) }
+        .onDisappear { if !plain { TabState.shared.whiteTop(tab, false) } }
+    }
+
+    private var section: some View {
+        VStack(alignment: .leading, spacing: 0) { banner() }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { Skin.top.padding(.top, -900) }
+            .environment(\.topKind, .opened)
+            .onGeometryChange(for: Bool.self) { $0.frame(in: .named("v2.page")).maxY < 48 } action: { on in
+                if on != past { withAnimation(.easeOut(duration: 0.15)) { past = on } }
+            }
+    }
+
+    private var top: some View {
+        HStack(alignment: .center, spacing: 8) {
+            if let open {
+                Button { V2.haptic(); open() } label: { name.contentShape(Rectangle()) }
+                    .buttonStyle(PressStyle())
+                    .accessibilityHint("Month, year and life")
+            } else {
+                name
+            }
+            Spacer(minLength: 6)
+            if tab != "updates" { V2NowChip() }
+            trailing()
+        }
+        .frame(height: small ? 44 : 56)
+        .padding(.horizontal, V2.side)
+        .foregroundStyle(past ? Skin.ink : Color.white)
+        .background { (past ? Skin.page : Skin.top).ignoresSafeArea(edges: .top) }
+        .environment(\.topKind, past ? .tab : .opened)
+    }
+
+    private var name: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(title).font(.system(size: small ? 19 : 28, weight: .semibold)).kerning(-0.6)
+                if open != nil { Image(systemName: "chevron.down").font(.system(size: small ? 12 : 15, weight: .semibold)).opacity(0.8) }
+            }
+            .layoutPriority(1)
+            if !note.isEmpty && !small { Text(note).font(.system(size: 16)).opacity(0.85).minimumScaleFactor(0.75) }
+        }
+        .lineLimit(1)
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension V2TabPage where Banner == EmptyView {
+    init(_ tab: String, _ title: String, note: String = "", open: (() -> Void)? = nil, refresh: (() async -> Void)? = nil,
+         @ViewBuilder trailing: @escaping () -> Trailing, @ViewBuilder content: @escaping () -> Content) {
+        self.init(tab, title, note: note, open: open, refresh: refresh, plain: true, trailing: trailing, banner: { EmptyView() }, content: content)
+    }
+}
+
+struct V2ActiveRow<Trailing: View>: View {
+    let icon: String
+    let title: String
+    let line: String
+    let live: Bool
+    let trailing: () -> Trailing
+
+    init(icon: String, title: String, line: String, live: Bool, @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.icon = icon
+        self.title = title
+        self.line = line
+        self.live = live
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(live ? Color.white : Skin.ink)
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(live ? Skin.red : Skin.page))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 19, weight: .semibold)).kerning(-0.2).lineLimit(1).minimumScaleFactor(0.8)
+                if !line.isEmpty { Text(line).font(.system(size: 15)).foregroundStyle(Skin.mut).lineLimit(1) }
+            }
+            Spacer(minLength: 6)
+            trailing().font(.system(size: 16, weight: .semibold)).monospacedDigit().fixedSize()
+        }
+        .foregroundStyle(Skin.ink)
+        .padding(.horizontal, V2.side)
+        .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
+    }
+}
+
+struct V2TightLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) { configuration.icon; configuration.title }
+    }
+}
+
+struct V2BannerRow<Trailing: View>: View {
+    let icon: String
+    let title: String
+    var line: String
+    let trailing: () -> Trailing
+
+    init(icon: String, title: String, line: String = "", @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.icon = icon
+        self.title = title
+        self.line = line
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.white.opacity(0.2)))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 20, weight: .semibold)).kerning(-0.3).lineLimit(1).minimumScaleFactor(0.8)
+                if !line.isEmpty { Text(line).font(.system(size: 15)).opacity(0.88).lineLimit(1).minimumScaleFactor(0.9) }
+            }
+            Spacer(minLength: 6)
+            trailing()
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, V2.side)
+        .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+struct V2BannerButton: View {
+    let title: String
+    let action: () -> Void
+
+    init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        Button { V2.haptic(); action() } label: {
+            Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1).foregroundStyle(Color.white)
+                .padding(.horizontal, 14)
+                .frame(height: 38)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Skin.red))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
     }
 }
 
@@ -265,7 +428,7 @@ struct V2OpenedTop<Trailing: View>: View {
         .padding(.leading, 8)
         .padding(.trailing, 16)
         .frame(height: 56)
-        .background(Skin.red)
+        .background(Skin.top)
         .environment(\.topKind, .opened)
     }
 }
@@ -319,7 +482,7 @@ struct V2Hero<Buttons: View>: View {
         .padding(.top, 14)
         .padding(.bottom, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Skin.red)
+        .background(Skin.top)
     }
 }
 
@@ -330,7 +493,7 @@ extension V2Hero where Buttons == EmptyView {
 }
 
 struct V2Button: View {
-    enum Tone { case white, black, red, gray }
+    enum Tone { case red, dark, gray }
     let title: String
     var icon: String?
     var tone: Tone
@@ -360,8 +523,7 @@ struct V2Button: View {
 
     private var ground: Color {
         switch tone {
-        case .white: return .white
-        case .black: return Skin.blackButton
+        case .dark: return Skin.second
         case .red: return Skin.red
         case .gray: return Skin.grayButton
         }
@@ -369,8 +531,7 @@ struct V2Button: View {
 
     private var ink: Color {
         switch tone {
-        case .white: return .black
-        case .black, .red: return .white
+        case .dark, .red: return .white
         case .gray: return Skin.ink
         }
     }
@@ -400,15 +561,18 @@ struct V2Tiles: View {
         }
     }
 
+    private var high: Bool { tiles.contains { $0.art != nil } }
+
     private func cell(_ t: Tile, _ i: Int) -> some View {
         let odd = (i / columns + i % columns) % 2 == 1
+        let up = high
         return Button { if let go = t.open { V2.haptic(); go() } } label: {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 7) {
                     if let icon = t.icon { Image(systemName: icon).font(.system(size: 14, weight: .semibold)).frame(width: 18) }
                     Text(t.label).font(.system(size: 15.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
                 }
-                if t.art == nil { Spacer(minLength: 6) }
+                if !up { Spacer(minLength: 6) }
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(t.value).font(.system(size: columns > 2 ? 21 : 26, weight: .semibold)).kerning(-0.7).monospacedDigit()
                         .minimumScaleFactor(0.6).layoutPriority(1)
@@ -418,7 +582,7 @@ struct V2Tiles: View {
                     }
                 }
                 .lineLimit(1)
-                .padding(.top, t.art == nil ? 0 : 5)
+                .padding(.top, up ? 5 : 0)
                 if !t.sub.isEmpty {
                     Text(t.sub).font(.system(size: 14)).foregroundStyle(t.hot ? Color.white.opacity(0.85) : Skin.mut)
                         .lineLimit(1).minimumScaleFactor(0.8).padding(.top, 2)
@@ -426,6 +590,8 @@ struct V2Tiles: View {
                 if let art = t.art {
                     Spacer(minLength: 6)
                     drawing(art, t.hot)
+                } else if up {
+                    Spacer(minLength: 0)
                 }
             }
             .foregroundStyle(t.hot ? Color.white : Skin.ink)
@@ -444,7 +610,8 @@ struct V2Tiles: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(t.open == nil)
+        .allowsHitTesting(t.open != nil)
+        .accessibilityRemoveTraits(t.open == nil ? .isButton : [])
         .overlay(alignment: .topTrailing) {
             if let add = t.add {
                 Button { V2.haptic(); add() } label: {
@@ -503,6 +670,36 @@ struct V2Section<Content: View>: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct V2Names<T: Hashable>: View {
+    let names: [(T, String)]
+    @Binding var pick: T
+    var count = ""
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            ForEach(Array(names.enumerated()), id: \.offset) { _, n in
+                let on = n.0 == pick
+                Button {
+                    guard !on else { return }
+                    V2.haptic()
+                    withAnimation(.snappy(duration: 0.2)) { pick = n.0 }
+                } label: {
+                    Text(n.1).font(.system(size: 19, weight: .semibold)).kerning(-0.3).lineLimit(1)
+                        .foregroundStyle(on ? Skin.ink : Skin.mut.opacity(0.6))
+                        .padding(.trailing, 18)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? [.isHeader, .isSelected] : [])
+            }
+            Spacer(minLength: 8)
+            if !count.isEmpty { Text(count).font(.system(size: 15)).foregroundStyle(Skin.mut).monospacedDigit() }
+        }
+        .padding(.horizontal, V2.side)
     }
 }
 
@@ -745,7 +942,7 @@ struct V2Columns: View {
     var lit: Int?
     var goal: Double?
     var height: CGFloat = 120
-    var onRed = false
+    var onTop = false
     var pick: ((Int) -> Void)?
 
     var body: some View {
@@ -757,11 +954,11 @@ struct V2Columns: View {
                 ZStack(alignment: .bottomLeading) {
                     ForEach(values.indices, id: \.self) { i in
                         let h = max(3, g.size.height * CGFloat(max(0, values[i]) / top))
-                        Rectangle().fill(i == lit ? (onRed ? Color.white : Skin.red) : (onRed ? Color.white.opacity(0.35) : Skin.soft2))
+                        Rectangle().fill(i == lit ? (onTop ? Color.white : Skin.red) : (onTop ? Color.white.opacity(0.35) : Skin.soft2))
                             .frame(width: w, height: h).offset(x: CGFloat(i) * (w + gap))
                     }
                     if let goal, goal > 0 {
-                        Line().stroke(onRed ? Color.white : Skin.ink, style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                        Line().stroke(onTop ? Color.white : Skin.ink, style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
                             .frame(height: 1).offset(y: -g.size.height * CGFloat(goal / top))
                     }
                 }
@@ -777,7 +974,7 @@ struct V2Columns: View {
                 HStack(spacing: 0) {
                     ForEach(Array(labels.enumerated()), id: \.offset) { i, l in
                         Text(l).font(.system(size: 13, weight: i == lit ? .semibold : .regular))
-                            .foregroundStyle(onRed ? Color.white : i == lit ? Skin.ink : Skin.mut).frame(maxWidth: .infinity)
+                            .foregroundStyle(onTop ? Color.white : i == lit ? Skin.ink : Skin.mut).frame(maxWidth: .infinity)
                     }
                 }
             }

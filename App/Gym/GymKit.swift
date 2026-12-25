@@ -112,16 +112,20 @@ struct GymStartBar: View {
                 Text(title).font(.system(size: 18, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 6)
                 Image(systemName: "arrow.right").font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(Color.black.opacity(0.78))
+                    .foregroundStyle(Skin.v2 ? Color.white : Color.black.opacity(0.78))
                     .frame(width: height, height: height)
-                    .background(Color.white.overlay(a.bright.opacity(0.78)))
+                    .background { if Skin.v2 { Skin.second } else { Color.white.overlay(a.bright.opacity(0.78)) } }
             }
             .padding(.leading, 18)
             .foregroundStyle(Color.white)
             .frame(height: height)
             .background {
-                LinearGradient(colors: [a.deep, a.deep], startPoint: .leading, endPoint: .trailing)
-                    .overlay(LinearGradient(colors: [.clear, Color.black.opacity(0.34)], startPoint: .leading, endPoint: .trailing))
+                if Skin.v2 {
+                    Skin.red
+                } else {
+                    LinearGradient(colors: [a.deep, a.deep], startPoint: .leading, endPoint: .trailing)
+                        .overlay(LinearGradient(colors: [.clear, Color.black.opacity(0.34)], startPoint: .leading, endPoint: .trailing))
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: Skin.r(16), style: .continuous))
             .opacity(off ? 0.45 : 1)

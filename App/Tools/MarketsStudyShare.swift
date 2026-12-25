@@ -242,11 +242,12 @@ struct MktSwingPage: View {
         let c = items.first.map { daily.closes($0, 504 + window) } ?? []
         let line = pairs(c)
         let v = line.map(\.value)
-        MktStudy(.swings, $items) {
+        MktStudy(.swings, $items, folds: true) {
             if v.count > 1, let last = v.last {
                 let i = min(at ?? v.count - 1, v.count - 1)
                 MktTopLine(big: String(format: "%.1f%%", v[i]), sub: at == nil ? "a year, from the last \(window) days" : MktWhen.day(line[i].day, items[0].market), value: v[i])
-                MktChart(values: v, before: MktSums.mean(v), color: .white, dim: .white.opacity(0.45), under: MktInk.ground, at: $at).frame(height: 150).padding(.horizontal, -16)
+                MktChart(values: v, before: MktSums.mean(v), color: .white, dim: .white.opacity(0.45), under: MktInk.ground, at: $at).frame(height: 150)
+                    .mktSmall(items.first?.name ?? "", String(format: "%.1f%%", last), change: "\(window) days", line: v).padding(.horizontal, -16)
                     .accessibilityValue(String(format: "%.1f percent", last))
             } else { MktWait(busy: daily.busy, why: daily.why, height: 200) }
             MktSegments(all: ["10 days", "30 days", "90 days"], on: "\(window) days") { window = Int($0.prefix { $0.isNumber }) ?? 30; at = nil }
@@ -417,11 +418,12 @@ struct MktDropsPage: View {
     var body: some View {
         let c = items.first.map { daily.closes($0) } ?? []
         let v = MktSums.under(c.map(\.close))
-        MktStudy(.drops, $items) {
+        MktStudy(.drops, $items, folds: true) {
             if v.count > 1 {
                 let i = min(at ?? v.count - 1, v.count - 1)
                 MktTopLine(big: v[i] > -0.05 ? "At its high" : String(format: "%.1f%% below", abs(v[i])), sub: at == nil ? "its highest close so far" : MktWhen.day(c[i].day, items[0].market), value: v[i])
-                MktChart(values: v, color: MktInk.downTop, dim: .white.opacity(0.45), under: MktInk.ground, fill: false, at: $at).frame(height: 150).padding(.horizontal, -16)
+                MktChart(values: v, color: MktInk.downTop, dim: .white.opacity(0.45), under: MktInk.ground, fill: false, at: $at).frame(height: 150)
+                    .mktSmall(items.first?.name ?? "", String(format: "%.1f%%", v[v.count - 1]), change: "from its high", line: v, color: MktInk.downTop).padding(.horizontal, -16)
             } else { MktWait(busy: daily.busy, why: daily.why, height: 200) }
         } sheet: {
             if v.count > 1 {

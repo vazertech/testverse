@@ -24,11 +24,12 @@ struct V2You: View {
     }
 
     private var screen: some View {
-        V2TabPage("You", refresh: { await pull() }) {
+        V2TabPage("you", "You", refresh: { await pull() }) {
             V2TopButton("slider.horizontal.3", "Setup") { link.tab = "setup" }
             if paired { V2TopButton("pencil", "Your page", main: true) { V2Web.open("you") } }
+        } banner: {
+            banner
         } content: {
-            hero
             tiles
             V2HighlightsSection()
             yours
@@ -54,24 +55,33 @@ struct V2You: View {
         return l.first { $0.left >= 0 } ?? l.last
     }
 
-    @ViewBuilder private var hero: some View {
+    @ViewBuilder private var banner: some View {
         if let d = next {
-            V2Hero(d.left < 0 ? "Past its date" : "Next deadline", value: d.leftText, part: d.progress ?? d.timeGone, note: Self.words(d)) {
-                V2Button("Open", .white) { MooRoute.open("deadlines/" + d.id) }
-                V2Button("Add", icon: "plus", .black) { MooRoute.open("deadlines/new") }
+            Button { V2.haptic(); MooRoute.open("deadlines/" + d.id) } label: {
+                VStack(spacing: 0) {
+                    V2BannerRow(icon: "flag.fill", title: d.title, line: Self.words(d)) {
+                        Text(d.leftText).font(.system(size: 17, weight: .semibold)).monospacedDigit().lineLimit(1)
+                    }
+                    if let part = d.progress ?? d.timeGone {
+                        V2Meter(part, on: .white, off: .white.opacity(0.3), height: 5).padding(.horizontal, V2.side).padding(.top, 8)
+                    }
+                }
+                .padding(.bottom, 18)
             }
+            .buttonStyle(PressStyle())
         } else {
-            V2Hero("Next deadline", value: "None yet", note: "Give something a date, and how far it is shows here.") {
-                V2Button("Add a deadline", icon: "plus", .white) { MooRoute.open("deadlines/new") }
+            V2BannerRow(icon: "flag.fill", title: "No deadline", line: "Give something a date to see it here") {
+                V2BannerButton("Add") { MooRoute.open("deadlines/new") }
             }
+            .padding(.bottom, 10)
         }
     }
 
     private static func words(_ d: Deadline) -> String {
-        var s: String = d.title
-        if d.left > 1 { s += ", " + V2YouDay.date(d.date, days: d.left) }
+        let date: String = V2YouDay.date(d.date, days: d.left)
         let pace: String = pace(d)
-        return pace.isEmpty ? s : s + ". " + pace + "."
+        let day: String = date.prefix(1).uppercased() + String(date.dropFirst())
+        return pace.isEmpty ? day : day + ". " + pace + "."
     }
 
     private static func pace(_ d: Deadline) -> String {

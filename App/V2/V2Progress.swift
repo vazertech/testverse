@@ -235,7 +235,7 @@ struct V2HealthRed<Content: View>: View {
             .padding(.top, 6)
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Skin.red)
+            .background(Skin.top)
     }
 }
 
@@ -257,7 +257,8 @@ struct V2HealthPick<T: Hashable>: View {
             V2.haptic()
             withAnimation(.snappy(duration: 0.2)) { pick = key }
         } label: {
-            Text(name).font(.system(size: 15, weight: on ? .semibold : .medium)).lineLimit(1).minimumScaleFactor(0.75)
+            Text(name).font(.system(size: 15, weight: on ? .semibold : .medium)).lineLimit(1)
+                .padding(.horizontal, 8).fixedSize()
                 .foregroundStyle(on ? Color.black : Color.white)
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(on ? Color.white : Color.clear))
@@ -326,7 +327,7 @@ struct V2HealthFoot: View {
     var body: some View {
         HStack(spacing: 0) {
             half(main, Skin.red, go)
-            if !other.isEmpty { half(other, Skin.blackButton, alt) }
+            if !other.isEmpty { half(other, Skin.second, alt) }
         }
     }
 
@@ -1738,7 +1739,7 @@ private struct V2TargetOne: View {
         let values: [Double] = all.map { value($0) ?? 0 }
         let labels: [String] = all.allSatisfy { $0.label.isEmpty } ? [] : all.map(\.label)
         return VStack(spacing: 8) {
-            V2Columns(values: values, labels: labels, lit: i, goal: goal == .gym ? nil : target, height: 124, onRed: true, pick: { k in
+            V2Columns(values: values, labels: labels, lit: i, goal: goal == .gym ? nil : target, height: 124, onTop: true, pick: { k in
                 guard all.indices.contains(k), all[k].from != picked else { return }
                 V2.haptic()
                 picked = all[k].from
@@ -1996,7 +1997,7 @@ private struct V2TargetsWeeks: View {
         let labels: [String] = all.allSatisfy { $0.label.isEmpty } ? [] : all.map(\.label)
         let i = all.firstIndex { $0.from == picked }
         return VStack(alignment: .leading, spacing: 10) {
-            V2Columns(values: values, labels: labels, lit: i ?? all.count - 1, height: 96, onRed: true, pick: { k in
+            V2Columns(values: values, labels: labels, lit: i ?? all.count - 1, height: 96, onTop: true, pick: { k in
                 guard all.indices.contains(k), all[k].from != picked else { return }
                 V2.haptic()
                 picked = all[k].from
@@ -2011,9 +2012,9 @@ private struct V2TargetsWeeks: View {
             Spacer(minLength: 4)
             if b.from == b.to, b.from <= V2HealthDay.today {
                 Button { V2.haptic(); go(.day(b.from)) } label: {
-                    Text("Open the day").font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
+                    Text("Open the day").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).frame(height: 44)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Skin.red))
                 }
                 .buttonStyle(PressStyle())
             }

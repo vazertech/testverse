@@ -58,8 +58,11 @@ struct PCView: View {
             .onChange(of: tabs.pcFocus) { _, _ in focus(proxy) }
             }
             .background(PCLook.ground)
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius: inTab && !Skin.v2 ? 24 : 0, bottomLeadingRadius: 0, bottomTrailingRadius: 0,
-                                              topTrailingRadius: inTab && !Skin.v2 ? 24 : 0, style: .continuous))
+            .mask(alignment: .top) {
+                UnevenRoundedRectangle(topLeadingRadius: inTab && !Skin.v2 ? 24 : 0, bottomLeadingRadius: 0, bottomTrailingRadius: 0,
+                                       topTrailingRadius: inTab && !Skin.v2 ? 24 : 0, style: .continuous)
+                    .padding(.bottom, Skin.v2 ? -600 : 0)
+            }
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 0) }
             .refreshable {

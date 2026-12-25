@@ -10,6 +10,7 @@ struct V2CallStart: View {
     let retry: () -> Void
     let voice: () -> Void
     let picked: () -> Void
+    let says: (Stage?) -> Void
     private let held: Why?
 
     @ObservedObject private var desk = DeskPage.shared
@@ -27,11 +28,12 @@ struct V2CallStart: View {
     @State private var run = 0
 
     init(end: @escaping () -> Void, retry: @escaping () -> Void, voice: @escaping () -> Void,
-         picked: @escaping () -> Void = {}) {
+         picked: @escaping () -> Void = {}, says: @escaping (Stage?) -> Void = { _ in }) {
         self.end = end
         self.retry = retry
         self.voice = voice
         self.picked = picked
+        self.says = says
         held = nil
         _stage = State(initialValue: .ringing)
     }
@@ -42,6 +44,7 @@ struct V2CallStart: View {
         retry = {}
         voice = {}
         picked = {}
+        says = { _ in }
         held = why
         _stage = State(initialValue: stage)
     }
@@ -182,18 +185,24 @@ struct V2CallStart: View {
     }
 
     private func show(_ next: Stage) {
-        withAnimation(calm ? nil : .easeInOut(duration: 0.3)) { stage = next }
+        withAnimation(calm ? nil : .easeInOut(duration: 0.3)) {
+            stage = next
+            says(next)
+        }
     }
 
     private func leave() {
-        withAnimation(calm ? .easeOut(duration: 0.25) : .easeIn(duration: 0.4)) { gone = true }
+        withAnimation(.easeInOut(duration: calm ? 0.25 : 0.55)) {
+            gone = true
+            says(nil)
+        }
     }
 
     private func pause(_ seconds: Double) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 
-    private var leaving: AnyTransition { calm ? .opacity : .offset(y: 1200) }
+    private var leaving: AnyTransition { calm ? .opacity : .opacity.combined(with: .scale(scale: 1.12)) }
 
     private func screen(_ s: V2CallSpace) -> some View {
         ZStack(alignment: .top) {
@@ -201,12 +210,11 @@ struct V2CallStart: View {
             middle.scaleEffect(min(1, s.k)).position(x: s.size.width / 2, y: 372 * s.k)
             V2CallWords(title: title, line: line, quiet: stage == .failed || stage == .waking).padding(.top, 118 * s.k)
             if let loading { meter(loading).position(x: s.size.width / 2, y: 522 * s.k) }
-            foot(s.low)
+            if stage == .failed || stage == .waking { foot(s.low) }
         }
         .frame(width: s.size.width, height: s.size.height)
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { end() }
     }
 
@@ -216,7 +224,7 @@ struct V2CallStart: View {
                 Rectangle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark).transition(.identity)
             }
             V2CallLook.night.opacity(stage == .joining ? 0.45 : 1)
-            Skin.red.opacity(stage == .ringing ? 1 : 0)
+            V2CallGround().opacity(stage == .ringing ? 1 : 0)
             LinearGradient(colors: [Color.black.opacity(0.42), Color.black.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: 150)
         }
@@ -225,7 +233,7 @@ struct V2CallStart: View {
     private var middle: some View {
         ZStack {
             if stage == .ringing || stage == .waking {
-                V2CallRings(light: stage == .ringing ? 1 : 0.5, still: calm)
+                V2CallRings(light: stage == .ringing ? 0.9 : 0.5, still: calm)
             } else {
                 Circle().fill(Color.white.opacity(stage == .joining ? 1 : 0.12)).frame(width: 204, height: 204)
             }
@@ -262,8 +270,7 @@ struct V2CallStart: View {
         let call = V2CallBlock(title: "Voice call", icon: "phone.fill", act: voice)
         let close = V2CallBlock(title: "Close", icon: "chevron.left", act: end)
         switch stage {
-        case .ringing: return [call, V2CallBlock(title: "End", icon: "xmark", tone: .white, act: end)]
-        case .joining: return [call, V2CallBlock(title: "End", icon: "xmark", tone: .red, act: end)]
+        case .ringing, .joining: return []
         case .waking: return [call, close]
         case .failed:
             if why == .unpaired { return [close] }
@@ -283,7 +290,7 @@ struct V2CallStart: View {
         switch stage {
         case .ringing:
             if let loading { return "Getting ready, \(loading)%" }
-            return "Ringing"
+            return "Ringing\u{2026}"
         case .joining: return shown || held != nil ? "Picks up" : "Picks up, video is coming"
         case .waking: return "The call starts once it is on."
         case .failed: return reason
@@ -351,6 +358,23 @@ struct V2CallEnd: View {
         let m = n / 60
         if m < 60 { return "\(m) min with Moo" }
         return "\(m / 60) h \(m % 60) min with Moo"
+    }
+}
+
+struct V2CallTime: View {
+    let name: String
+    let since: Date
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(name).font(.system(size: 17, weight: .semibold))
+            TimelineView(.periodic(from: since, by: 1)) { c in
+                Text(LiveTimer.clock(max(0, c.date.timeIntervalSince(since)), up: true)).font(.system(size: 14, weight: .medium)).monospacedDigit().opacity(0.85)
+            }
+        }
+        .foregroundStyle(Color.white)
+        .shadow(color: .black.opacity(0.4), radius: 6)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -478,6 +502,29 @@ private struct V2CallRings: View {
     }
 }
 
+private struct V2CallGround: View {
+    @State private var her: UIImage?
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack {
+                V2CallLook.night
+                if let her {
+                    Image(uiImage: her).resizable().scaledToFill()
+                        .frame(width: g.size.width, height: g.size.height)
+                        .scaleEffect(1.25)
+                        .blur(radius: 46)
+                        .overlay(Color.black.opacity(0.5))
+                }
+            }
+            .frame(width: g.size.width, height: g.size.height)
+            .clipped()
+        }
+        .onAppear { if her == nil { her = V2CallPicture.kept() } }
+        .accessibilityHidden(true)
+    }
+}
+
 private struct V2CallPicture: View {
     var dim = false
     @State private var her: UIImage?
@@ -503,7 +550,7 @@ private struct V2CallPicture: View {
         }
     }
 
-    @MainActor private static func kept() -> UIImage? {
+    @MainActor static func kept() -> UIImage? {
         if let d = ApiCache.get("/api/avatars")?.0,
            let all = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
            let moo = all["moo"] as? [String: Any], let at = moo["url"] as? String,

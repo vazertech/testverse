@@ -56,8 +56,8 @@ struct MktHit: Identifiable {
         for i in shares {
             guard t == turn, !Task.isCancelled else { return }
             let lead = Markets.main(i.market)
-            if leads[i.market] == nil { leads[i.market] = (try? await box.days(lead)) ?? [] }
-            guard let b = try? await box.days(i) else { continue }
+            if leads[i.market] == nil { leads[i.market] = (try? await box.days(lead, months: 15)) ?? [] }
+            guard let b = try? await box.days(i, months: 15) else { continue }
             let own = events.filter { $0.item.id == i.id }
             let got = await Self.work(i, own, sample: sample, bars: b, index: leads[i.market] ?? [], now: now, price: box.today(i, now), indexPrice: box.today(lead, now))
             guard t == turn else { return }

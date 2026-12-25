@@ -57,19 +57,19 @@ final class StoryDrawer: UIScrollView {
         if let url = tale.picture {
             face.rootView = AnyView(StoryPicture(url: url, fit: fit))
         } else {
-            face.rootView = AnyView(StoryFace(tale: tale, fit: fit, state: state))
+            face.rootView = AnyView(StoryFace(tale: tale, ring: ring.label, fit: fit, state: state))
         }
         strip.rootView = AnyView(Group {
             if tale.picture != nil {
                 StoryPictureStrip(tale: tale, at: at, of: of, fit: fit, state: state, close: close, share: { [weak self] in self.map(share) })
             } else {
-                StoryStrip(tale: tale, at: at, of: of, fit: fit, state: state, close: close, down: { [weak self] in self?.door.shut() },
+                StoryStrip(tale: tale, ring: ring, at: at, of: of, fit: fit, state: state, close: close, down: { [weak self] in self?.door.shut() },
                            share: { [weak self] in self.map(share) }, mute: mute)
             }
         })
         for h in [face, strip] { h.view.backgroundColor = .clear; h.safeAreaRegions = [] }
 
-        red.backgroundColor = StoryInk.redUI
+        red.backgroundColor = StoryInk.topUI
         if !isPicture { addSubview(red) }
         addSubview(face.view)
         if !isPicture {

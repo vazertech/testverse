@@ -188,12 +188,14 @@ import WebKit
             let more = l.filter { $0.link != x.link && !StorySeen.same(StorySeen.words($0.title), StorySeen.words(x.title)) }.prefix(4).compactMap { i in
                 URL(string: i.link).map { TaleRead.More(title: i.title, small: i.source + ", " + MktWhen.ago(i.at), link: $0) }
             }
-            let small = x.source + ", " + MktWhen.ago(x.at), same = l.filter { $0.source != x.source && StorySeen.same(StorySeen.words($0.title), StorySeen.words(x.title)) }.map(\.source)
-            let points = [same.isEmpty ? "Reported by \(small)." : "Reported by \(small), and also by \(same.prefix(3).joined(separator: ", "))."]
+            let small = x.source + ", " + StoryDay.since(x.at), same = l.filter { $0.source != x.source && StorySeen.same(StorySeen.words($0.title), StorySeen.words(x.title)) }.map(\.source)
+            let when = StoryDay.since(x.at)
+            let points = [same.isEmpty ? "Reported by \(x.source), \(when)." : "Reported by \(x.source), \(when), and also by \(same.prefix(3).joined(separator: ", "))."]
             return Tale(id: "k.topic." + x.link, title: n, slim: x.source, head: .words(x.title), small: small,
                         page: { _ in AnyView(TaleRead(points: points, also: Array(more), link: URL(string: x.link))) }, link: URL(string: x.link), seconds: 9, mark: "1")
         }
-        return t.isEmpty ? nil : StoryRing(id: "k.topics", label: "Your topics", icon: "sparkles", tales: t)
+        let tile = Tale.Tile(big: "\(t.count)", unit: t.count == 1 ? "story" : "stories", line: StoryDay.few(t.map(\.title)))
+        return t.isEmpty ? nil : StoryRing(id: "k.topics", label: "Your topics", icon: "sparkles", tales: t.map { x in var x = x; x.tile = tile; return x })
     }
 }
 

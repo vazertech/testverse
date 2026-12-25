@@ -15,8 +15,8 @@ enum MktInk {
     static var down: Color { Skin.v2 ? Skin.act : brick }
     static var warm: Color { Skin.v2 ? Skin.mut : amber }
     static var upTop: Color { Skin.v2 ? .white : MoneyLook.lime }
-    static var downTop: Color { Skin.v2 ? Color.white.opacity(0.66) : rose }
-    static var ground: Color { Skin.v2 ? Skin.red : .black }
+    static var downTop: Color { Skin.v2 ? Color(uiColor: Skin.ui(0xFF4B63)) : rose }
+    static var ground: Color { .black }
     static var quiet: Color { Color.white.opacity(Skin.v2 ? 0.72 : 0.55) }
     static let soft = Color.primary.opacity(0.06)
 
@@ -63,10 +63,20 @@ enum MktWhen {
 
 struct MktPage<Top: View, Sheet: View>: View {
     var title: String
+    var folds = false
     @ViewBuilder var top: () -> Top
     @ViewBuilder var sheet: () -> Sheet
 
     var body: some View {
+        Group {
+            if folds { MktFoldPage(top: top(), sheet: sheet()) } else { still }
+        }
+        .background(TopBar.ground)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .navGround()
+    }
+    private var still: some View {
         VStack(spacing: 0) {
             top().frame(maxWidth: .infinity, alignment: .leading).background(TopBar.ground)
             ScrollView {
@@ -77,12 +87,6 @@ struct MktPage<Top: View, Sheet: View>: View {
             .scrollDismissesKeyboard(.immediately)
             .onSheet()
         }
-        .background(TopBar.ground)
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(TopBar.ground, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
     }
 }
 
@@ -98,8 +102,10 @@ struct MktChart: View {
     var fill = true
     var inScroll = false
     var rest: Int? = nil
+    var open: (() -> Void)? = nil
     @Binding var at: Int?
     @State private var buzz = -1
+    @State private var since: Date?
 
     private var range: (lo: Double, hi: Double) {
         var lo = values.min() ?? 0, hi = values.max() ?? 1
@@ -134,15 +140,32 @@ struct MktChart: View {
             .gesture(DragGesture(minimumDistance: inScroll ? 14 : 0)
                 .onChanged { v in
                     guard n > 1, w > 0 else { return }
+                    if open != nil, at == nil {
+                        let from = since ?? v.time
+                        if since == nil {
+                            since = from
+                            let i = min(max(Int((v.location.x / w * CGFloat(n - 1)).rounded()), 0), n - 1)
+                            Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 260_000_000)
+                                if since == from, at == nil { Haptic.tap(); at = i }
+                            }
+                        }
+                        guard abs(v.translation.width) > 5 || v.time.timeIntervalSince(from) > 0.22 else { return }
+                    }
                     let i = min(max(Int((v.location.x / w * CGFloat(n - 1)).rounded()), 0), n - 1)
                     if at != i { at = i }
                     let b = i * 28 / n
                     if b != buzz { if buzz >= 0 { Haptic.tap() }; buzz = b }
                 }
-                .onEnded { _ in at = nil; buzz = -1 })
+                .onEnded { v in
+                    if let open, at == nil, abs(v.translation.width) < 8, abs(v.translation.height) < 8 { Haptic.tap(); open() }
+                    at = nil; buzz = -1; since = nil
+                })
         }
         .accessibilityElement()
         .accessibilityLabel("Chart")
+        .accessibilityAddTraits(open == nil ? [] : .isButton)
+        .accessibilityAction { open?() }
         .accessibilityValue(values.last.map { "Last \(MktSay.trim(String(format: "%.2f", $0)))" } ?? "Empty")
     }
 
@@ -163,10 +186,11 @@ struct MktChart: View {
 struct MktSpans: View {
     @Binding var span: MktSpan
     var onBlack = true
+    var all: [MktSpan] = MktSpan.allCases
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(MktSpan.allCases) { s in
+            ForEach(all) { s in
                 let on = s == span
                 Button { Haptic.tap(); span = s } label: {
                     Text(s.rawValue).font(.system(size: 14, weight: .medium))

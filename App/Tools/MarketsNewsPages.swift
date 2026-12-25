@@ -149,7 +149,8 @@ struct MarketsReportsPage: View {
 
     private var rows: [MktReport] {
         let w = Set(box.settings.watch.map { "\($0.market.rawValue):\($0.symbol)" })
-        let base = past ? MktDates.past(box.reports, only) : MktDates.coming(box.reports, only)
+        let firm = Set(MktDates.coming(box.reports, nil).map(\.symbol))
+        let base = past ? MktDates.past(box.reports, only) : MktDates.coming(box.reports + box.usual.filter { !firm.contains($0.symbol) }, only)
         return base.filter { r in (!mine || w.contains(r.symbol)) && (sector == nil || MktCompanies.find(r.market, r.ticker)?.sector == sector) }
     }
     var body: some View {
@@ -169,7 +170,7 @@ struct MarketsReportsPage: View {
                 }
             }
             if let f = box.fault("reports") { MktQuiet(text: f, icon: "exclamationmark.triangle") }
-            if all.isEmpty { MktQuiet(text: box.busy.contains("reports") ? "Looking for the dates…" : "No dates here yet. India's come from company notices; the US ones need a free Finnhub key.") }
+            if all.isEmpty { MktQuiet(text: box.busy.contains("reports") ? "Looking for the dates…" : "No dates here yet. India's come from company notices; the US ones from last year's dates of the companies you watch, or exactly with a free Alpha Vantage key.") }
             ForEach(days, id: \.self) { d in
                 let group = all.filter { $0.day == d }
                 MktHead(MktWhen.day(d, group.first?.market ?? .india))
@@ -241,7 +242,7 @@ struct MarketsRates: View {
 
     var body: some View {
         let c = curve, dollar = box.rates.newest["fx.usdinr"]
-        MktPage(title: "Rates and currency") {
+        MktPage(title: "Rates and currency", folds: true) {
             VStack(alignment: .leading, spacing: 12) {
                 MktSegments(all: Mkt.allCases.map(\.name), on: market.name) { n in at = nil; market = Mkt.allCases.first { $0.name == n } ?? .india }.padding(.horizontal, 16)
                 if c.count > 2 {
@@ -253,6 +254,7 @@ struct MarketsRates: View {
                     }
                     .padding(.horizontal, 16)
                     MktChart(values: c.map(\.value), color: .white, dim: Color.white.opacity(0.45), under: MktInk.ground, at: $at).frame(height: 120)
+                        .mktSmall(r.name, r.text, change: market.name, line: c.map(\.value))
                 }
             }
             .padding(.top, 6).padding(.bottom, 16)
@@ -313,12 +315,13 @@ struct MktRatePage: View {
         let l = box.rates.line(rate.id)
         let p = at.flatMap { l.indices.contains($0) ? l[$0] : nil }
         let unit = rate.group == .currency ? "" : "%"
-        MktPage(title: rate.group.word) {
+        MktPage(title: rate.group.word, folds: true) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(rate.name).font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
                 MktBig(text: String(format: "%.2f", p?.value ?? rate.value) + unit, value: p?.value ?? rate.value)
                 Text(MktStamp.day(p?.day ?? rate.day)).font(.system(size: 15)).foregroundStyle(MktInk.quiet)
-                if l.count > 1 { MktChart(values: l.map(\.value), color: .white, dim: Color.white.opacity(0.45), under: MktInk.ground, at: $at).frame(height: 150).padding(.horizontal, -16).padding(.top, 8) }
+                if l.count > 1 { MktChart(values: l.map(\.value), color: .white, dim: Color.white.opacity(0.45), under: MktInk.ground, at: $at).frame(height: 150)
+                    .mktSmall(rate.name, String(format: "%.2f", rate.value) + unit, change: MktStamp.day(rate.day), line: l.map(\.value)).padding(.horizontal, -16).padding(.top, 8) }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 16)
         } sheet: {

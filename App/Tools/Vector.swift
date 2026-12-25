@@ -77,9 +77,7 @@ extension View {
     func blackBar() -> some View {
         mask(alignment: .top) { TopBar.sheet.padding(.bottom, -600) }
             .background(TopBar.ground)
-            .toolbarBackground(TopBar.ground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
+            .navGround()
     }
 }
 

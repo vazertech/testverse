@@ -53,7 +53,7 @@ struct TopStyle: ShapeStyle {
             }
         }
         switch part {
-        case .ground: return Skin.red
+        case .ground: return Skin.top
         case .ink: return .white
         case .dim: return Color.white.opacity(0.78)
         case .button: return Color.white.opacity(0.2)
@@ -64,13 +64,13 @@ struct TopStyle: ShapeStyle {
 extension View {
     @ViewBuilder func v2Bar() -> some View {
         if Skin.v2 {
-            toolbarBackground(Skin.red, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbarColorScheme(.dark, for: .navigationBar)
+            navigationBarTitleDisplayMode(.inline).navGround()
         } else {
             self
         }
     }
+
+    func navGround() -> some View { modifier(NavGround()) }
 
     @ViewBuilder func shrinksBar() -> some View {
         if #available(iOS 18.0, *) {
@@ -83,6 +83,15 @@ extension View {
         } else {
             self
         }
+    }
+}
+
+private struct NavGround: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .toolbarBackground(Color.black, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
     }
 }
 
@@ -131,7 +140,7 @@ private struct DesignMini: View {
             VStack(spacing: 0) {
                 if v2 {
                     VStack(alignment: .leading, spacing: 5) { bar(26, 4, .white.opacity(0.7)); bar(46, 9, .white) }
-                        .padding(9).frame(maxWidth: .infinity, alignment: .leading).background(red)
+                        .padding(9).frame(maxWidth: .infinity, alignment: .leading).background(Color.black)
                     HStack(spacing: 0) { Color(white: 0.95).frame(height: 24); Color(white: 0.9).frame(height: 24) }
                 } else {
                     VStack(alignment: .leading, spacing: 5) { bar(26, 4, .black.opacity(0.25)); bar(46, 9, .black) }

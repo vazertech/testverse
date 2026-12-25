@@ -19,6 +19,7 @@ enum Skin {
     }
 
     static let red = pair(0xE60023, 0xD10020)
+    static let top = pair(0x000000, 0x000000)
     static let act = pair(0xE60023, 0xFF3B55)
     static let page = pair(0xFFFFFF, 0x000000)
     static let ink = pair(0x000000, 0xFFFFFF)
@@ -26,7 +27,7 @@ enum Skin {
     static let hair = pair(0xE4E4E4, 0x2A2A2A)
     static let soft = pair(0xF2F2F2, 0x1A1A1A)
     static let soft2 = pair(0xE5E5E5, 0x272727)
-    static let blackButton = pair(0x111111, 0x000000)
+    static let second = pair(0x2A2A2A, 0x2A2A2A)
     static let grayButton = pair(0xE2E2E2, 0x2E2E2E)
 
     static func r(_ classic: CGFloat) -> CGFloat {

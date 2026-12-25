@@ -233,11 +233,15 @@ struct MktFigurePage: View {
 
     var body: some View {
         let l = box.economy.line(figure)
-        MktPage(title: figure.name) {
+        MktPage(title: figure.name, folds: true) {
             if l.count > 1 {
                 let p = l[min(max(at ?? l.count - 1, 0), l.count - 1)]
+                VStack(alignment: .leading, spacing: 12) {
                 MktTopLine(big: figure.text(p.value), sub: "\(p.says). \(figure.says)", value: p.value)
-                MktChart(values: l.map(\.value), color: .white, dim: .white.opacity(0.45), under: MktInk.ground, at: $at).frame(height: 150).padding(.horizontal, -16)
+                MktChart(values: l.map(\.value), color: .white, dim: .white.opacity(0.45), under: MktInk.ground, at: $at).frame(height: 150)
+                    .mktSmall(figure.name, figure.text(p.value), change: p.says, line: l.map(\.value)).padding(.horizontal, -16)
+                }
+                .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 16)
             } else {
                 MktWait(busy: box.busy.contains("economy"), why: box.faults["economy"] ?? "No figures yet. Pull down to try again.")
             }

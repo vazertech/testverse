@@ -4,8 +4,8 @@ import SwiftUI
 extension V2Shots {
     static func story(_ name: String) -> AnyView? {
         switch name {
-        case "v2ring": return overCall(V2CallStart(held: .ringing))
-        case "v2ringjoin": return overCall(V2CallStart(held: .joining))
+        case "v2ring": return AnyView(VideoCall(held: .ringing))
+        case "v2ringjoin": return AnyView(VideoCall(held: .joining))
         case "v2ringfail": return overCall(V2CallStart(held: .failed, why: .asleep))
         case "v2callend": return overCall(V2CallEnd(seconds: 754, again: {}, close: {}))
         default: return nil

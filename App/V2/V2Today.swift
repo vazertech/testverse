@@ -17,6 +17,7 @@ struct V2Today: View {
     @Environment(\.scenePhase) private var phase
     @AppStorage("routine.back") private var backOn = ""
     @AppStorage("routine.swiped") private var swiped = 0
+    @AppStorage("routine.nowSwiped") private var nowSwiped = 0
     @State private var picked: String?
     @State private var now = Date()
     @State private var up: Up?
@@ -24,7 +25,8 @@ struct V2Today: View {
     @State private var doneOpen = false
     @State private var allTodos = false
     @State private var line = ""
-    @State private var past = false
+    @State private var tasks = false
+    @State private var calendar = false
     @State private var game: GameBoard?
     @State private var days: [Today] = []
     @FocusState private var typing: Bool
@@ -36,6 +38,7 @@ struct V2Today: View {
         _picked = State(initialValue: day)
         _game = State(initialValue: made?.game)
         _days = State(initialValue: made?.days ?? [])
+        _tasks = State(initialValue: at == "list")
         self.at = at
         self.made = made
     }
@@ -53,15 +56,17 @@ struct V2Today: View {
 
     private struct Press {
         let title: String
+        var icon = "checkmark"
         let go: () -> Void
     }
 
     private struct Beside: Identifiable {
-        let id: String
+        let block: RBlock
         let title: String
         let line: String
-        var press: Press?
-        let open: () -> Void
+        var right: Press?
+        var left: Press?
+        var id: String { block.id }
     }
 
     private struct Head {
@@ -70,7 +75,6 @@ struct V2Today: View {
         var sub = ""
         var from: Date?
         var to: Date?
-        var tail = ""
         var block: RBlock?
         var main: Press?
         var other: Press?
@@ -100,12 +104,9 @@ struct V2Today: View {
         var stands: [String: Stand] = [:]
         var coming: [Line] = []
         var gone: [Line] = []
-        var pieces: [V2Ribbon.Piece] = []
         var marks: [Bool] = []
         var count = 0
         var since = ""
-        var first = ""
-        var last = ""
         var answered: Int { marks.count }
     }
 
@@ -114,17 +115,16 @@ struct V2Today: View {
         let run: [RoutineOn] = isToday ? store.on(now) : []
         var p = Plan()
         if isToday { p.head = head(run) }
-        var red: Set<String> = Set(p.head.beside.map(\.id))
-        if let b = p.head.block { red.insert(b.id) }
+        var up: Set<String> = Set(p.head.beside.map(\.id))
+        if let b = p.head.block { up.insert(b.id) }
         for b in all {
             let s = stand(b, said[b.key], run.first { $0.id == b.id })
             let over = isToday ? b.end <= cur : day < today
             p.stands[b.id] = s
-            if s.on == nil && !red.contains(b.id) {
+            if s.on == nil && !up.contains(b.id) {
                 let row = Line(block: b, stand: s)
                 if s.off || s.ended || (over && !s.due) { p.gone.append(row) } else { p.coming.append(row) }
             }
-            p.pieces.append(V2Ribbon.Piece(minutes: Double(b.mins), state: piece(b, s, red.contains(b.id), cur)))
             guard b.of.isEmpty, s.a != nil || !s.off else { continue }
             p.count += 1
             if s.ended && s.on == nil {
@@ -132,17 +132,7 @@ struct V2Today: View {
                 p.marks.append(!s.gone)
             }
         }
-        p.first = all.first?.at ?? ""
-        p.last = all.last?.at ?? ""
         return p
-    }
-
-    private func piece(_ b: RBlock, _ s: Stand, _ red: Bool, _ cur: Int) -> V2Ribbon.State {
-        if let on = s.on { return .now(RtOnFace.part(on, now)) }
-        if s.gone { return .off }
-        if s.ended { return .done }
-        if red && b.start <= cur { return .now(Double(cur - b.start) / Double(max(1, b.mins))) }
-        return .later
     }
 
     private func stand(_ b: RBlock, _ a: RoutineAnswer?, _ on: RoutineOn?) -> Stand {
@@ -179,7 +169,11 @@ struct V2Today: View {
         } else if let o = run.first {
             h = isOn(o)
             h.beside = run.dropFirst().map { x in alsoOn(x, till: false) }
-            if let late { h.beside.append(alsoWaits(late.bed, "Sleep delayed, since " + late.since)) }
+            if let late {
+                var x = alsoWaits(late.bed, "Sleep delayed, since " + late.since)
+                x.left = Press(title: "Not now", icon: "xmark") { put("why", late.bed) }
+                h.beside.append(x)
+            }
             h.beside += wait.map { w in alsoWaits(w, since(w)) }
         } else if let late {
             h = sleepLate(late.bed, late.since)
@@ -204,13 +198,12 @@ struct V2Today: View {
         h.title = RoutineStore.head(o.title)
         h.sub = onLine(o)
         h.from = o.start
-        h.tail = "since " + from
         h.block = o.block
         if let n = o.then {
             let bed = n.kind == "bed" && n.start - RTime.nowRel(now) <= 60
-            if bed || store.step(day, n, now).direct { h.main = Press(title: store.startWord(n)) { go(n) } }
+            if bed || store.step(day, n, now).direct { h.main = Press(title: store.startWord(n), icon: "play.fill") { go(n) } }
         }
-        h.other = Press(title: "Something else") { put("now") }
+        h.other = Press(title: "Something else", icon: "arrow.triangle.swap") { put("now") }
         return h
     }
 
@@ -230,10 +223,9 @@ struct V2Today: View {
         h.title = RoutineStore.head(b.title)
         h.sub = about(b)
         h.from = RTime.moment(day, b.at)
-        h.tail = "since " + b.at
         h.block = b
         h.main = Press(title: store.step(day, b, now).title) { go(b) }
-        h.other = Press(title: "Cancel") { drop(b) }
+        h.other = Press(title: "Cancel", icon: "xmark") { drop(b) }
         return h
     }
 
@@ -249,13 +241,13 @@ struct V2Today: View {
         h.title = RoutineStore.head(b.title)
         h.sub = about(b)
         h.to = RTime.moment(day, b.at)
-        h.tail = "at " + b.at
         h.block = b
         if b.kind == "wake" {
             h.main = Press(title: "I'm up already") { go(b) }
         } else if soon <= (bed ? 60 : 90) {
-            h.main = Press(title: store.startWord(b) + (bed ? "" : " now")) { go(b) }
+            h.main = Press(title: store.startWord(b) + (bed ? "" : " now"), icon: "play.fill") { go(b) }
         }
+        h.other = Press(title: "Cancel", icon: "xmark") { drop(b) }
         return h
     }
 
@@ -265,10 +257,9 @@ struct V2Today: View {
         h.title = "Awake"
         h.sub = store.sleepLine(day, now)
         h.from = RTime.moment(day, since)
-        h.tail = "since " + since
         h.block = b
         h.main = Press(title: "Going to bed") { put("open", b) }
-        h.other = Press(title: "Not now") { put("why", b) }
+        h.other = Press(title: "Not now", icon: "xmark") { put("why", b) }
         return h
     }
 
@@ -279,7 +270,7 @@ struct V2Today: View {
         h.title = "In bed"
         h.sub = "Since " + a.at + "."
         if let t = store.wakeTime(after: day) { h.sub += " Up at " + t + (short ? ", then a quick face wash and work." : ".") }
-        h.tail = "since " + a.at
+        h.other = Press(title: "Undo", icon: "arrow.uturn.backward") { [store] in store.undo(a) }
         return h
     }
 
@@ -297,11 +288,12 @@ struct V2Today: View {
     }
 
     private func alsoOn(_ x: RoutineOn, till: Bool) -> Beside {
-        Beside(id: x.id, title: x.title, line: till ? "On since " + RTime.clock(x.from) + ", until you start the next" : x.line) { show(x.block) }
+        Beside(block: x.block, title: x.title, line: till ? "On since " + RTime.clock(x.from) + ", until you start the next" : x.line)
     }
 
     private func alsoWaits(_ w: RBlock, _ line: String) -> Beside {
-        Beside(id: w.id, title: w.title, line: line, press: Press(title: store.step(day, w, now).title) { go(w) }) { show(w) }
+        Beside(block: w, title: w.title, line: line, right: Press(title: store.step(day, w, now).title) { go(w) },
+               left: Press(title: "Cancel", icon: "xmark") { drop(w) })
     }
 
     private func about(_ b: RBlock) -> String {
@@ -321,7 +313,6 @@ struct V2Today: View {
             picked = d == today ? nil : d
             doneOpen = false
         }
-        past = false
     }
 
     private func show(_ b: RBlock) {
@@ -359,6 +350,9 @@ struct V2Today: View {
         clocked(framed(p))
             .sheet(item: $up, onDismiss: { clock() }) { u in shown(u) }
             .fullScreenCover(isPresented: $protein, onDismiss: { clockSoon() }) { V2Targets(back: { protein = false }, goal: .protein) }
+            .fullScreenCover(isPresented: $calendar, onDismiss: { clockSoon() }) {
+                V2Days(back: { calendar = false }, pick: { d in calendar = false; pick(d) })
+            }
             .onReceive(Self.tick) { t in now = t }
             .onReceive(NotificationCenter.default.publisher(for: .mooBoard)) { _ in look() }
             .onChange(of: phase) { _, new in if new == .active { now = Date() } }
@@ -367,13 +361,12 @@ struct V2Today: View {
 
     private func framed(_ p: Plan) -> some View {
         ScrollViewReader { roll in
-            V2TabPage(name, note: note, refresh: { await refresh() }, trailing: { top }, content: { page(p) })
-                .overlay(alignment: .top) { if red { bar(p).transition(.opacity) } }
-                .coordinateSpace(.named("v2today"))
+            V2TabPage("updates", name, note: isToday ? V2HealthDay.full(day) : "", open: { calendar = true }, refresh: { await refresh() },
+                      trailing: { top }, content: { page(p) })
                 .task {
                     guard !at.isEmpty else { return }
                     try? await Task.sleep(nanoseconds: 500_000_000)
-                    roll.scrollTo(at, anchor: .top)
+                    roll.scrollTo(at == "list" ? "next" : at, anchor: .top)
                 }
         }
     }
@@ -384,7 +377,6 @@ struct V2Today: View {
         if day == RTime.add(today, -1) { return "Yesterday" }
         return V2HealthDay.full(day)
     }
-    private var note: String { name == V2HealthDay.full(day) ? "" : V2HealthDay.full(day) }
 
     private func load() async {
         guard made == nil else { return }
@@ -419,7 +411,6 @@ struct V2Today: View {
 
     private var top: some View {
         HStack(spacing: 10) {
-            if !isToday { V2TopButton("arrow.uturn.backward", "Back to today") { pick(today) } }
             V2TopButton("bell.fill", "Alarms") { put("alarms") }
             Menu { adds } label: { V2TopButton.face("plus", main: true) }
                 .accessibilityLabel("Add")
@@ -436,18 +427,16 @@ struct V2Today: View {
     }
 
     @ViewBuilder private func page(_ p: Plan) -> some View {
-        strip
+        strip.padding(.top, 4)
+        if isToday { active(p).padding(.top, 14) }
         band
         if isToday {
-            hero(p)
             V2HighlightsSection()
-            next(p).id("next")
+            doing(p).id("next")
             deadlines
-            list.id("list")
             insights.id("insights")
             V2NotesSection()
         } else {
-            summary(p)
             next(p).id("next")
         }
         more
@@ -471,18 +460,7 @@ struct V2Today: View {
         }
     }
 
-    private func part(_ d: String) -> Double {
-        guard d <= today else { return 0 }
-        let said = store.answers(d), over = store.dayData(d).finished ?? [:]
-        var n = 0, all = 0
-        for b in store.blocks(d) where b.of.isEmpty {
-            let told = said[b.key] != nil
-            if !told && store.isOff(b, d) { continue }
-            all += 1
-            if told || over[b.id] != nil { n += 1 }
-        }
-        return all > 0 ? Double(n) / Double(all) : 0
-    }
+    private func part(_ d: String) -> Double { store.share(d, today: today) }
 
     @ViewBuilder private var band: some View {
         if let off = store.dayData(day).off {
@@ -504,48 +482,71 @@ struct V2Today: View {
         }
     }
 
-    private func hero(_ p: Plan) -> some View {
+    private func active(_ p: Plan) -> some View {
         let h = p.head
-        return VStack(alignment: .leading, spacing: 0) {
-            words(h, p)
-            if h.main != nil || h.other != nil { presses(h).padding(.top, 16) }
-            ForEach(h.beside) { b in beside(b) }
-            V2Ribbon(pieces: p.pieces).padding(.top, 18)
-            ends(p).padding(.top, 8)
+        let icon = h.block.map { Routine.icon($0) } ?? (h.other == nil ? "checkmark" : "moon.zzz.fill")
+        let right = h.main ?? h.block.map { fallback($0, p.stands[$0.id] ?? Stand()) }
+        let face = V2ActiveRow(icon: icon, title: h.title, line: Self.line(h), live: h.from != nil) {
+            if h.from != nil || h.to != nil {
+                TimelineView(.everyMinute) { c in Text(Self.gap(h.from, h.to, c.date)) }
+            }
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, V2.side)
-        .padding(.top, 16)
-        .padding(.bottom, 18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Skin.red)
-        .onGeometryChange(for: Bool.self) { $0.frame(in: .named("v2today")).maxY < 64 } action: { on in
-            if on != past { withAnimation(.easeOut(duration: 0.15)) { past = on } }
+        return VStack(alignment: .leading, spacing: 0) {
+            row(face, h.block, p, right, h.other, hold: RoutinePage.held["now"] ?? 0)
+            ForEach(h.beside) { b in
+                Rectangle().fill(Skin.soft2).frame(height: 1)
+                also(b, p)
+            }
+            if nowSwiped < 3, let r = h.main, let l = h.other { ways(r, l) }
         }
     }
 
-    private func words(_ h: Head, _ p: Plan) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(h.word).font(.system(size: 16, weight: .medium))
-                Spacer(minLength: 8)
-                if h.from != nil || h.to != nil {
-                    TimelineView(.everyMinute) { c in Text(Self.gap(h.from, h.to, c.date)).font(.system(size: 16, weight: .semibold)).monospacedDigit() }
-                }
-            }
-            .lineLimit(1)
-            Text(h.title).font(.system(size: 40, weight: .semibold)).kerning(-1.4)
-                .lineLimit(2).minimumScaleFactor(0.6).padding(.top, 2)
-            if !h.sub.isEmpty { Text(h.sub).font(.system(size: 17)).lineLimit(3).padding(.top, 4) }
+    private func also(_ b: Beside, _ p: Plan) -> some View {
+        let face = V2ActiveRow(icon: Routine.icon(b.block), title: b.title, line: b.line, live: true) { EmptyView() }
+        return row(face, b.block, p, b.right ?? fallback(b.block, p.stands[b.id] ?? Stand()), b.left)
+    }
+
+    private func fallback(_ b: RBlock, _ s: Stand) -> Press {
+        if s.right == .start { return Press(title: "Start", icon: "play.fill") { go(b) } }
+        return Press(title: "Edit", icon: "square.and.pencil") { show(b) }
+    }
+
+    private func row(_ face: some View, _ b: RBlock?, _ p: Plan, _ right: Press?, _ left: Press?, hold: CGFloat = 0) -> some View {
+        let yes: (() -> Void)? = right.map { r in { nowSwiped += 1; r.go() } }
+        let no: (() -> Void)? = left.map { l in { nowSwiped += 1; l.go() } }
+        return face
+            .background(Skin.soft)
+            .contentShape(Rectangle())
+            .onTapGesture { if let b { V2.haptic(); show(b) } }
+            .contextMenu { if let b { menu(b, p.stands[b.id] ?? Stand()) } }
+            .modifier(PulseDrag(right: yes, left: no, rightIcon: right?.icon ?? "", leftIcon: left?.icon ?? "",
+                                rightWord: right?.title ?? " ", leftWord: left?.title ?? " ", hold: hold, far: true))
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(b == nil ? [] : .isButton)
+            .accessibilityAction { if let b { show(b) } }
+            .accessibilityAction(named: Text(right?.title ?? "Open")) { if let yes { yes() } }
+            .accessibilityAction(named: Text(left?.title ?? "Close")) { if let no { no() } }
+    }
+
+    private static func line(_ h: Head) -> String {
+        var word = h.word
+        for w in ["Now, ", "Today"] where word.hasPrefix(w) { word = String(word.dropFirst(w.count)) }
+        return cap([word, word.isEmpty ? h.sub : low(h.sub)].filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+
+    private func ways(_ right: Press, _ left: Press) -> some View {
+        HStack(spacing: 12) {
+            Label(right.title, systemImage: "arrow.right")
+            Spacer(minLength: 0)
+            HStack(spacing: 6) { Text(left.title); Image(systemName: "arrow.left") }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Skin.red)
-        .contentShape(Rectangle())
-        .onTapGesture { if let b = h.block { show(b) } }
-        .contextMenu { if let b = h.block { menu(b, p.stands[b.id] ?? Stand()) } }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(h.block == nil ? [] : .isButton)
-        .accessibilityAction { if let b = h.block { show(b) } }
+        .labelStyle(V2TightLabel())
+        .font(.system(size: 14, weight: .medium))
+        .lineLimit(1)
+        .foregroundStyle(Skin.mut)
+        .padding(.horizontal, V2.side)
+        .padding(.top, 8)
+        .accessibilityHidden(true)
     }
 
     private static func gap(_ from: Date?, _ to: Date?, _ now: Date) -> String {
@@ -558,97 +559,29 @@ struct V2Today: View {
         return m < 1 ? "Now" : "In " + Routine.span(m)
     }
 
-    private func presses(_ h: Head) -> some View {
-        HStack(spacing: 8) {
-            if let m = h.main { V2Button(m.title, .white) { m.go() } }
-            if let o = h.other { V2Button(o.title, .black) { o.go() } }
-        }
-    }
-
-    private func beside(_ b: Beside) -> some View {
-        HStack(spacing: 12) {
-            Button { V2.haptic(); b.open() } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(b.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                    Text(b.line).font(.system(size: 15)).lineLimit(2)
-                }
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if let press = b.press {
-                Button { V2.haptic(); press.go() } label: {
-                    Text(press.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                        .padding(.horizontal, 14)
-                        .frame(height: 44)
-                        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.white.opacity(0.2)))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressStyle())
-            }
-        }
-        .padding(.top, 12)
-    }
-
-    private func ends(_ p: Plan) -> some View {
-        ZStack {
-            Text("\(p.answered) of \(p.count) done")
-            HStack { Text(p.first); Spacer(); Text(p.last) }
-        }
-        .font(.system(size: 14))
-        .monospacedDigit()
-    }
-
-    private func bar(_ p: Plan) -> some View {
-        let h = p.head, press = h.main ?? h.other
-        let title: Text = Text(h.title).fontWeight(.semibold)
-        let full: Text = h.tail.isEmpty ? title : title + Text(" " + h.tail)
-        return VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                full.font(.system(size: 19)).lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-                if let press {
-                    Button { V2.haptic(); press.go() } label: {
-                        Text(press.title).font(.system(size: 16, weight: .semibold)).lineLimit(1).foregroundStyle(Color.black)
-                            .padding(.horizontal, 15)
-                            .frame(height: 40)
-                            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.white))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressStyle())
-                }
-            }
-            .padding(.horizontal, V2.side)
-            .frame(height: 56)
-            V2Ribbon(pieces: p.pieces, height: 5, gap: 2)
-        }
-        .foregroundStyle(.white)
-        .background(Skin.red.ignoresSafeArea(edges: .top))
-        .contentShape(Rectangle())
-        .onTapGesture { NotificationCenter.default.post(name: .v2Top, object: nil) }
-    }
-
-    private func summary(_ p: Plan) -> some View {
+    private func doing(_ p: Plan) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(day < today ? "\(p.answered)" : "\(p.count)").font(.system(size: 34, weight: .semibold)).kerning(-0.8).monospacedDigit()
-                Text(day < today ? "of \(p.count) done" : p.count == 1 ? "activity" : "activities").font(.system(size: 18, weight: .medium))
-            }
-            V2ArtView(art: .steps(p.answered, of: p.count)).padding(.top, 10)
-            HStack { Text(p.first); Spacer(); Text(p.last) }
-                .font(.system(size: 14)).monospacedDigit().foregroundStyle(Skin.mut).padding(.top, 8)
+            V2Names(names: [(false, "Next"), (true, "Tasks")], pick: $tasks, count: tasks ? taskCount : "").padding(.top, 14)
+            if tasks { list } else { nextRows(p) }
         }
-        .padding(.horizontal, V2.side)
-        .padding(.top, 14)
-        .padding(.bottom, 16)
-        .background(Skin.soft)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var lists: PulseLists? { made?.lists ?? (pulse.hasKey ? pulse.lists : nil) }
+    private var taskCount: String {
+        guard let l = lists, !l.today.isEmpty else { return "" }
+        return "\(l.today.count - l.todayOpen) of \(l.today.count)"
     }
 
     private func next(_ p: Plan) -> some View {
         let old = day < today
-        return V2Section(isToday ? "Next" : old ? "What was on" : "Planned") {
+        let count = old ? "\(p.answered) of \(p.count) done" : p.count == 1 ? "1 activity" : "\(p.count) activities"
+        return V2Section(old ? "What was on" : "Planned", count: count, link: "Today", go: { pick(today) }) { nextRows(p) }
+    }
+
+    @ViewBuilder private func nextRows(_ p: Plan) -> some View {
+        let old = day < today
+        Group {
             comingRows(p)
             if isToday && swiped < 3 && !p.coming.isEmpty { hint }
             missedRow
@@ -941,22 +874,16 @@ struct V2Today: View {
     }
 
     @ViewBuilder private var list: some View {
-        if let l = made?.lists ?? (pulse.hasKey ? pulse.lists : nil) {
-            V2Section("Today's list", count: l.today.isEmpty ? "" : "\(l.today.count - l.todayOpen) of \(l.today.count)") {
-                lines(l)
-                todos(l)
-                foot(l)
-            }
+        if let l = lists {
+            lines(l)
+            todos(l)
+            foot(l)
         } else if pulse.hasKey {
-            V2Section("Today's list") {
-                V2Row(pulse.problem.isEmpty ? "Loading\u{2026}" : pulse.problem, sub: "Tap to try again", lead: .icon("arrow.clockwise"), last: true,
-                      action: { Task { await pulse.look(force: true) } })
-            }
+            V2Row(pulse.problem.isEmpty ? "Loading\u{2026}" : pulse.problem, sub: "Tap to try again", lead: .icon("arrow.clockwise"), last: true,
+                  action: { Task { await pulse.look(force: true) } })
         } else {
-            V2Section("Today's list") {
-                V2Row("Set up Pulse", sub: "Add its address and key: your list and to-dos show here", lead: .icon("checklist"), last: true,
-                      action: { MooLink.shared.tab = "setup" })
-            }
+            V2Row("Set up Pulse", sub: "Add its address and key: your list and to-dos show here", lead: .icon("checklist"), last: true,
+                  action: { MooLink.shared.tab = "setup" })
         }
     }
 
@@ -1241,12 +1168,10 @@ struct V2Today: View {
         }
     }
 
-    private var red: Bool { past && isToday }
-
     private func clock() {
         guard made != nil || TabState.shared.nativePage else { return }
         let sheet = up != nil && up?.what != "late" && up?.what != "sunday"
-        if red || sheet { StatusBar.light() } else { StatusBar.back() }
+        if sheet { StatusBar.light() } else { StatusBar.back() }
     }
 
     private func clockSoon() {
@@ -1258,7 +1183,6 @@ struct V2Today: View {
 
     private func clocked(_ page: some View) -> some View {
         page
-            .onChange(of: red) { _, _ in clock() }
             .onChange(of: up?.id) { _, _ in clock() }
             .onReceive(TabState.shared.$webOpened) { _ in clockSoon() }
             .onReceive(TabState.shared.$webPage) { _ in clockSoon() }

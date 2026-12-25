@@ -31,7 +31,7 @@ struct V2WebTop: View {
                 V2OpenedTop(tab == "updates" ? "All of Activity" : tab == "health" ? "All of Health" : "All of You", back: { V2Web.close() }) { EmptyView() }
                 Spacer(minLength: 0)
             }
-            .background(alignment: .top) { Skin.red.frame(height: 56).ignoresSafeArea(edges: .top) }
+            .background(alignment: .top) { Skin.top.frame(height: 56).ignoresSafeArea(edges: .top) }
             .transition(.opacity)
         }
     }

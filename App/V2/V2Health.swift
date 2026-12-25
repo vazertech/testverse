@@ -651,7 +651,7 @@ struct V2Health: View {
 
     var body: some View {
         let _ = (waterMark, sleepMark)
-        V2TabPage("Health", note: V2HealthDay.full(today), refresh: { await load() }, trailing: { top }, content: { page })
+        V2TabPage("health", "Health", refresh: { await load() }, trailing: { top }, banner: { banner }, content: { page })
             .task { await load() }
             .onChange(of: phase) { _, p in if p == .active { book.look(); book.touch() } }
             .fullScreenCover(item: $cover) { c in covered(c) }
@@ -691,6 +691,7 @@ struct V2Health: View {
             Button { undoWater() } label: { Label("Take back the last water", systemImage: "arrow.uturn.backward") }
         }
         Button { addFood() } label: { Label("Food", systemImage: "fork.knife") }
+        Button { sheet = .scan } label: { Label("Scan a pack", systemImage: "barcode.viewfinder") }
         Button { sheet = .weight(today) } label: { Label("Weight", systemImage: "scalemass") }
         Button { sheet = .sleep } label: { Label("Last night's sleep", systemImage: "moon") }
     }
@@ -712,11 +713,14 @@ struct V2Health: View {
     }
 
     private func addFood() {
+        if let one = mealNow { sheet = .meal(today, one.block) } else { V2Web.open("health", "tracker") }
+    }
+
+    private var mealNow: V2HealthMeal? {
         let meals = book.eaten(today).meals, now = RTime.nowRel()
         let said = RoutineStore.shared.answers(today)
         let open = meals.filter { said[$0.block.key] == nil }
-        let one = open.last { $0.block.start <= now } ?? open.first ?? meals.last
-        if let one { sheet = .meal(today, one.block) } else { V2Web.open("health", "tracker") }
+        return open.last { $0.block.start <= now } ?? open.first ?? meals.last
     }
 
     private func openGym() {
@@ -724,42 +728,61 @@ struct V2Health: View {
     }
 
     @ViewBuilder private var page: some View {
-        hero
         V2Tiles(height: 146, tiles: tiles)
         eatenToday
         thisWeek
         more
     }
 
-    @ViewBuilder private var hero: some View {
-        if let t = book.target(.kcal), t > 0 {
-            let v: Double = book.value(.kcal, today) ?? 0
-            V2Hero("Food today", value: Fmt.n(v.rounded()), unit: "of \(Fmt.n(t.rounded())) kcal", part: v / t, note: foodNote) {
-                V2Button("Add food", .white) { addFood() }
-                V2Button("Scan", icon: "barcode.viewfinder", .black) { sheet = .scan }
-            }
-        } else {
-            let t: Double = book.target(.water) ?? 3
-            let v: Double = book.value(.water, today) ?? 0
-            V2Hero("Water today", value: V2HealthGoal.water.text(v), unit: "of \(V2HealthGoal.water.text(t)) L", part: v / max(0.1, t),
-                   note: book.line(.water, today)) {
-                V2Button("A glass", .white) { drink(250) }
-                V2Button("A bottle", .black) { drink(500) }
-            }
+    @ViewBuilder private var banner: some View {
+        let left = pending
+        HStack(alignment: .top, spacing: 24) {
+            ForEach(left) { g in figure(g) }
         }
+        .padding(.horizontal, V2.side)
+        .padding(.top, 6)
+        if left != [.water] { mealLine } else { Color.clear.frame(height: 18) }
     }
 
-    private var foodNote: String {
-        var out: [String] = []
-        if let t = book.target(.protein) {
-            let v: Double = book.value(.protein, today) ?? 0
-            out.append("\(Fmt.n(v.rounded())) of \(Fmt.n(t.rounded())) g protein")
+    private var pending: [V2HealthGoal] {
+        let food: [V2HealthGoal] = [.kcal, .protein].filter { (book.target($0) ?? 0) > 0 }
+        return food.isEmpty ? [.water] : food
+    }
+
+    private func figure(_ g: V2HealthGoal) -> some View {
+        let t: Double = book.target(g) ?? 3, v: Double = book.value(g, today) ?? 0
+        let over = v > t * 1.02
+        let what: String = g == .kcal ? "kcal" : g == .protein ? "g protein" : "L water"
+        return Button { V2.haptic(); cover = .goal(g) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(g.text(abs(t - v))).font(.system(size: 34, weight: .semibold)).kerning(-0.8).monospacedDigit()
+                    .minimumScaleFactor(0.7).contentTransition(.numericText())
+                Text(what + (over ? " over" : " left")).font(.system(size: 15, weight: .medium)).opacity(0.9)
+                V2Meter(v / max(0.1, t), on: .white, off: .white.opacity(0.3), height: 5).padding(.top, 9)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        let now = RTime.nowRel()
-        if let m = book.eaten(today).meals.first(where: { !$0.eaten && $0.block.start > now }) {
-            out.append("\(m.title.lowercased()) at \(m.block.at)")
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("\(g.said(v)) of \(g.said(t))")
+    }
+
+    private var mealLine: some View {
+        HStack(spacing: 10) {
+            Text(mealWords).font(.system(size: 16)).lineLimit(1).minimumScaleFactor(0.85)
+            Spacer(minLength: 6)
+            V2BannerButton("Add food") { addFood() }
         }
-        return out.joined(separator: ", ")
+        .padding(.horizontal, V2.side)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+    }
+
+    private var mealWords: String {
+        guard let m = mealNow else { return "Nothing planned to eat" }
+        if m.block.start > RTime.nowRel() { return m.title + " at " + m.block.at }
+        return RoutineStore.shared.answers(today)[m.block.key] == nil ? m.title + " not logged yet" : "All meals logged"
     }
 
     private var tiles: [V2Tiles.Tile] {

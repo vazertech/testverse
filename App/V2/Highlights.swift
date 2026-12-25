@@ -45,18 +45,17 @@ final class V2Highlights: ObservableObject {
         }
         let seen = StoryDay.shared.seen
         var c = V2Cover(id: r.id, name: r.label, icon: r.icon, parts: r.tales.count, fresh: r.tales.filter { seen.fresh($0.id, $0.mark) }.count)
+        if let t = first.tile {
+            (c.big, c.unit, c.line) = (t.big, t.unit, t.line)
+            return c
+        }
         switch first.head {
         case .number(let n):
             (c.big, c.unit) = Self.split(n.say(n.value))
-            c.line = r.tales.count > 1 ? [first.title, first.small].filter { !$0.isEmpty }.joined(separator: ", ") : first.small
+            c.line = first.title == r.label ? first.small : first.title
         case .words(let w):
             if r.tales.count > 1 { c.big = "\(r.tales.count)"; c.unit = "stories" }
-            c.line = w
-        }
-        switch first.drawing {
-        case .line(let l) where l.values.count > 2: c.art = .line(Self.thin(l.values))
-        case .bars(let b) where b.count > 1 && b.contains(where: { $0.value > 0 }): c.art = .bars(b.map(\.value), lit: b.firstIndex(where: \.lit))
-        default: break
+            c.line = first.title == r.label ? w : first.title
         }
         return c
     }

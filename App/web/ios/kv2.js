@@ -63,6 +63,28 @@
   let due = 0;
   const later = () => { if (!due) due = requestAnimationFrame(() => { due = 0; look(); }); };
 
+  let now = null;
+  const clock = ms => {
+    const t = Math.max(0, Math.round(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = String(t % 60).padStart(2, "0");
+    return h ? h + ":" + String(m).padStart(2, "0") + ":" + s : m + ":" + s;
+  };
+  const chip = () => {
+    const box = document.querySelector("#uiHead .v2-hr");
+    let b = document.getElementById("kvNow");
+    if (!on || !now || !now.open || !box) { if (b) b.remove(); return; }
+    if (!b) {
+      b = document.createElement("button");
+      b.type = "button";
+      b.id = "kvNow";
+      b.addEventListener("click", () => { if (now) post({ open: now.open }); });
+      box.prepend(b);
+    }
+    const t = now.word || (now.waits ? now.title : now.to ? clock(now.to - Date.now()) : now.from ? clock(Date.now() - now.from) : now.title);
+    if (b.textContent !== t) b.textContent = t;
+    b.classList.toggle("waits", !!now.waits);
+    if (b.getAttribute("aria-label") !== now.said) b.setAttribute("aria-label", now.said || t);
+  };
+
   const size = s => { run = 0; if (s !== small) { small = s; post({ kv: { small: s } }); } };
   addEventListener("scroll", e => {
     if (!on) return;
@@ -81,6 +103,8 @@
     new MutationObserver(later).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
     addEventListener("hashchange", later);
     setInterval(() => { if (on && !document.hidden) { hers(); notes(); } }, 6000);
+    setInterval(() => { if (on && now && !document.hidden) chip(); }, 1000);
+    post({ kv: { now: 1 } });
     look();
   };
 
@@ -91,8 +115,10 @@
       opened = null;
       small = false; sheet = false; told = ""; sent = null;
       look();
+      chip();
       if (on) notes();
     },
+    now(x) { now = x && x.open ? x : null; chip(); },
     async read(id) {
       const T = tales();
       if (!T) return "[]";

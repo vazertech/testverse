@@ -164,6 +164,11 @@ final class TabState: ObservableObject {
     @Published var pcFocus: String?
     @Published var money = false
     @Published var moneyOpened = false
+    @Published private(set) var whiteTops: Set<String> = ["updates"]
+    func whiteTop(_ tab: String, _ on: Bool) {
+        guard whiteTops.contains(tab) != on else { return }
+        if on { whiteTops.insert(tab) } else { whiteTops.remove(tab) }
+    }
     @Published var gym = false
     @Published var chats = ""
     @Published var updates = ""
@@ -334,12 +339,14 @@ struct Root: View {
         VStack(spacing: 0) {
             window
                 .overlay(alignment: .bottom) {
-                    if showBar && gym.live != nil {
+                    if design.v2 {
+                        V2NowFeed()
+                    } else if showBar && gym.live != nil {
                         if link.tab != "gymlive" && link.tab != "gymstart" {
-                            GymMiniBar().padding(.bottom, 12 + under).onAppear { bar.pill("gym", true) }.onDisappear { bar.pill("gym", false) }
+                            GymMiniBar().padding(.bottom, 12).onAppear { bar.pill("gym", true) }.onDisappear { bar.pill("gym", false) }
                         }
                     } else if showBar {
-                        RtMiniBar(activity: bar.lit == "updates", gymPage: bar.gym && bar.lit == "health").padding(.bottom, 12 + under)
+                        RtMiniBar(activity: bar.lit == "updates", gymPage: bar.gym && bar.lit == "health").padding(.bottom, 12)
                     }
                 }
             if showBar && !design.v2 { MooTabBar(state: bar) }
@@ -350,6 +357,7 @@ struct Root: View {
                     if showBar { V2TabBar(state: bar).transition(.move(edge: .bottom).combined(with: .opacity)) }
                 }
                 .animation(.snappy(duration: 0.25), value: showBar)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .ignoresSafeArea(.container, edges: .bottom)
             }
         }
@@ -454,8 +462,6 @@ struct Root: View {
     }
     private func open(_ url: URL) { MooRoute.open(url) }
 
-    private var under: CGFloat { design.v2 && showBar ? V2.room - 6 : 0 }
-
     private var opened: Bool {
         if bar.pc || bar.gym && bar.tab == "health" { return true }
         if bar.money { return bar.moneyOpened }
@@ -463,13 +469,18 @@ struct Root: View {
         return bar.webOpened || bar.webPage == bar.tab
     }
 
+    private var darkTop: Bool {
+        if opened { return true }
+        return (bar.money || bar.nativePage) && !bar.whiteTops.contains(bar.lit)
+    }
+
     private var base: Color {
         guard design.v2 else { return .black }
-        return bar.inCall || bar.story ? .black : opened ? Skin.red : Skin.page
+        return bar.inCall || bar.story ? .black : darkTop ? Skin.top : Skin.page
     }
 
     private var darkClock: Bool {
-        design.v2 && scheme == .light && !opened && !bar.inCall && !bar.story
+        design.v2 && scheme == .light && !darkTop && !bar.inCall && !bar.story
             && !["pulsechat", "gmailchat", "reels", "video", "gymstart", "gymlive"].contains(link.tab)
     }
 
@@ -869,60 +880,59 @@ struct VideoCall: View {
     @State private var since: Date?
     @State private var lasted: TimeInterval?
 
-    init(drawer: Bool = false) { _drawer = State(initialValue: drawer) }
+    @State private var here = false
+    @State private var stage: V2CallStart.Stage?
+    private var held: V2CallStart.Stage?
+
+    init(drawer: Bool = false, held: V2CallStart.Stage? = nil) {
+        _drawer = State(initialValue: drawer)
+        _stage = State(initialValue: Skin.v2 ? held ?? .ringing : nil)
+        self.held = held
+    }
+
+    static func cut(_ go: () -> Void) {
+        var how = Transaction()
+        how.disablesAnimations = Skin.v2
+        withTransaction(how, go)
+    }
+
+    private func leave(_ go: @escaping () -> Void) {
+        guard Skin.v2 else { go(); return }
+        withAnimation(.easeIn(duration: 0.22)) { here = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { Self.cut(go) }
+    }
+
+    private var early: Bool { stage == .ringing || stage == .joining }
+    private var buttons: Bool { !aside && (stage == nil || early) }
 
     var body: some View {
+        call
+            .opacity(here || !Skin.v2 ? 1 : 0)
+            .scaleEffect(here || !Skin.v2 ? 1 : 1.06)
+            .onAppear { if !here { withAnimation(.easeOut(duration: 0.3)) { here = true } } }
+            .presentationBackground { if Skin.v2 { Color.clear } else { Color.black } }
+    }
+
+    private var call: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if lasted == nil { WebPage(path: "/desk?call=1").ignoresSafeArea() }
+            if lasted == nil && held == nil { WebPage(path: "/desk?call=1").ignoresSafeArea() }
+            if Skin.v2 && lasted == nil { start }
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    top("waveform", desk.hearing == "listening" ? "Listening" : desk.hearing == "ready" ? "Waiting for Momo" : "Momo",
-                        dot: desk.hearing == "listening" ? Color.blue : desk.hearing == "ready" ? Color.green : nil) { desk.tap("wake-button") }
-                    Spacer()
-                    if desk.face.momo {
-                        top("tshirt.fill", "Her wardrobe") { dress(true) }
-                            .disabled(!desk.face.ready).opacity(desk.face.ready ? 1 : 0.45)
-                    }
-                    top("slider.horizontal.3", "Settings") { drawer = true }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
+                heads
                 Spacer()
-                Label(muted ? "Muted" : desk.drive ? "Hands-free · just talk" : holding ? "Release to send" : "Hold to talk",
-                      systemImage: muted ? "mic.slash.fill" : desk.drive ? "waveform" : "mic.fill")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 20).frame(height: 46)
-                    .glass(Pill(), tint: holding || desk.drive ? Color.blue : nil,
-                           fallback: holding || desk.drive ? Color.blue.opacity(0.55) : Color.white.opacity(0.18))
-                    .scaleEffect(holding ? 0.95 : 1)
-                    .animation(.easeOut(duration: 0.12), value: holding)
-                    .contentShape(Pill())
-                    .gesture(DragGesture(minimumDistance: 0)
-                        .onChanged { _ in if !holding && !muted { holding = true; desk.talk("pointerdown") } }
-                        .onEnded { _ in if holding { holding = false; desk.talk("pointerup") } })
-                    .accessibilityLabel(muted ? "Muted" : desk.drive ? "Hands-free, just talk" : "Hold to talk")
-                    .padding(.bottom, 18)
-                HStack(spacing: 22) {
-                    round(muted ? "mic.slash.fill" : "mic.fill", muted ? "Unmute" : "Mute",
-                          muted ? Color.white.opacity(0.9) : Color.white.opacity(0.22), dark: muted) { mute(!muted) }
-                    round("phone.fill", "Voice", Color.white.opacity(0.22)) { link.switchCall(drive: false) }
-                    round("car.fill", desk.drive ? "Drive on" : "Drive", desk.drive ? Color.blue : Color.white.opacity(0.22)) {
-                        if muted { mute(false) }
-                        desk.setDrive(!desk.drive)
-                    }
-                    round("phone.down.fill", "End", Color.red) { hangUp() }
-                }
-                .padding(.bottom, 24)
+                talk
+                rounds
             }
             .zIndex(1)
-            .opacity(aside ? 0 : 1)
-            .allowsHitTesting(!aside)
-            .animation(.easeOut(duration: 0.2), value: aside)
+            .opacity(buttons ? 1 : 0)
+            .allowsHitTesting(buttons)
+            .animation(.easeOut(duration: 0.2), value: buttons)
+            .animation(.easeOut(duration: 0.35), value: early)
             if dressing { Wardrobe { dress(false) }.zIndex(2).transition(.opacity) }
         }
         .environment(\.colorScheme, .dark)
-        .overlay { if Skin.v2 { ends } }
+        .overlay { if Skin.v2, let lasted { ended(lasted) } }
         .sheet(isPresented: $drawer) {
             CallDrawer {
                 drawer = false
@@ -941,19 +951,81 @@ struct VideoCall: View {
         .onDisappear { if muted { mute(false) } }
     }
 
+    private var heads: some View {
+        HStack(spacing: 10) {
+            top("waveform", desk.hearing == "listening" ? "Listening" : desk.hearing == "ready" ? "Waiting for Momo" : "Momo",
+                dot: desk.hearing == "listening" ? Color.blue : desk.hearing == "ready" ? Color.green : nil) { desk.tap("wake-button") }
+            Spacer()
+            if desk.face.momo {
+                top("tshirt.fill", "Her wardrobe") { dress(true) }
+                    .disabled(!desk.face.ready).opacity(desk.face.ready ? 1 : 0.45)
+            }
+            top("slider.horizontal.3", "Settings") { drawer = true }
+        }
+        .overlay { if Skin.v2, let since { V2CallTime(name: desk.face.momo ? "Momo" : "Moo", since: since) } }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .opacity(early ? 0 : 1).allowsHitTesting(!early)
+    }
+
+    private var talk: some View {
+        Label(muted ? "Muted" : desk.drive ? "Hands-free · just talk" : holding ? "Release to send" : "Hold to talk",
+              systemImage: muted ? "mic.slash.fill" : desk.drive ? "waveform" : "mic.fill")
+            .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+            .padding(.horizontal, 20).frame(height: 46)
+            .glass(Pill(), tint: holding || desk.drive ? lit : nil,
+                   fallback: holding || desk.drive ? lit.opacity(0.55) : Color.white.opacity(0.18))
+            .scaleEffect(holding ? 0.95 : 1)
+            .animation(.easeOut(duration: 0.12), value: holding)
+            .contentShape(Pill())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { _ in if !holding && !muted { holding = true; desk.talk("pointerdown") } }
+                .onEnded { _ in if holding { holding = false; desk.talk("pointerup") } })
+            .accessibilityLabel(muted ? "Muted" : desk.drive ? "Hands-free, just talk" : "Hold to talk")
+            .padding(.bottom, 18)
+            .opacity(early ? 0 : 1).allowsHitTesting(!early)
+    }
+
+    private var rounds: some View {
+        HStack(spacing: 22) {
+            round(muted ? "mic.slash.fill" : "mic.fill", muted ? "Unmute" : "Mute",
+                  muted ? Color.white.opacity(0.9) : Color.white.opacity(0.22), dark: muted) { mute(!muted) }
+                .opacity(early ? 0.4 : 1).disabled(early)
+            round("phone.fill", "Voice", Color.white.opacity(0.22)) { leave { link.switchCall(drive: false) } }
+            round("car.fill", desk.drive ? "Drive on" : "Drive",
+                  desk.drive ? (Skin.v2 ? Color.white.opacity(0.9) : Color.blue) : Color.white.opacity(0.22), dark: Skin.v2 && desk.drive) {
+                if muted { mute(false) }
+                desk.setDrive(!desk.drive)
+            }
+            .opacity(early ? 0.4 : 1).disabled(early)
+            round("phone.down.fill", "End", Color.red) { hangUp() }
+        }
+        .padding(.bottom, 24)
+    }
+
+    private var lit: Color { Skin.v2 ? Skin.red : Color.blue }
     private var aside: Bool { desk.prefsOpen || dressing }
 
-    @ViewBuilder private var ends: some View {
-        if let lasted {
-            V2CallEnd(seconds: lasted, again: { since = nil; self.lasted = nil; desk.feel(true) }, close: { link.tab = "moo" })
-        } else {
-            V2CallStart(end: { link.tab = "moo" }, retry: { desk.callAgain() },
-                        voice: { link.switchCall(drive: false) }, picked: { since = Date() })
-        }
+    @ViewBuilder private var start: some View {
+        #if targetEnvironment(simulator)
+        if let held { V2CallStart(held: held) } else { starts }
+        #else
+        starts
+        #endif
+    }
+
+    private var starts: some View {
+        V2CallStart(end: { leave { link.tab = "moo" } }, retry: { desk.callAgain() },
+                    voice: { leave { link.switchCall(drive: false) } }, picked: { since = Date() }, says: { stage = $0 })
+    }
+
+    private func ended(_ lasted: TimeInterval) -> some View {
+        V2CallEnd(seconds: lasted, again: { since = nil; stage = .ringing; self.lasted = nil; desk.feel(true) },
+                  close: { leave { link.tab = "moo" } })
     }
 
     private func hangUp() {
-        guard Skin.v2, let since else { link.tab = "moo"; return }
+        guard Skin.v2, let since else { leave { link.tab = "moo" }; return }
         if holding { holding = false; desk.talk("pointercancel") }
         if muted { mute(false) }
         desk.drive = false
@@ -1284,7 +1356,7 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         if d["wake"] != nil { Task { @MainActor in await MooLink.shared.wake() } }
         if d["pair"] != nil { MooLink.shared.tab = "setup" }
         if let p = d["panel"] as? String, p == "pc" || p == "setup" { MooLink.shared.tab = p }
-        if d["video"] != nil { MooLink.shared.tab = "video" }
+        if d["video"] != nil { VideoCall.cut { MooLink.shared.tab = "video" } }
         if let h = d["deskHear"] as? String { DeskPage.shared.hearing = h }
         if let v = d["deskDrive"] as? NSNumber { DeskPage.shared.drive = v.boolValue }
         if let v = d["deskPrefs"] as? NSNumber { DeskPage.shared.prefsOpen = v.boolValue }
@@ -1306,6 +1378,7 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         if let k = d["kv"] as? [String: Any] {
             if let on = k["opened"] as? Bool, TabState.shared.webOpened != on { TabState.shared.webOpened = on }
             if let small = k["small"] as? Bool, !TabState.shared.nativePage { V2Bar.shared.set(small) }
+            if k["now"] != nil { V2NowFeed.tell() }
             if let up = k["sheet"] as? Bool, TabState.shared.webSheet != up { TabState.shared.webSheet = up }
             if let l = k["hers"] as? [[String: Any]] { V2Highlights.shared.take(l) }
             if let l = k["notes"] as? [[String: Any]] { V2Notes.shared.take(l) }

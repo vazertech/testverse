@@ -1,6 +1,6 @@
 
 html.v2.ios-app[data-look="v2"] {
-  --kv: #E60023; --kv-act: #E60023; --kv-mut: #666666; --kv-hair: #E4E4E4; --kv-soft: #F2F2F2; --kv-soft2: #E5E5E5; --kv-btn: #E2E2E2;
+  --kv: #E60023; --kv-top: #000000; --kv-act: #E60023; --kv-mut: #666666; --kv-hair: #E4E4E4; --kv-soft: #F2F2F2; --kv-soft2: #E5E5E5; --kv-btn: #E2E2E2;
   --bg: #FFFFFF; --side: #FFFFFF; --ground: #FFFFFF; --card: #FFFFFF; --ink: #000000; --ink-2: #333333; --muted: #666666;
   --fill: #F2F2F2; --hover: #E5E5E5; --bubble: #F2F2F2; --line: #E4E4E4; --line-2: #D6D6D6; --soft: #F2F2F2; --soft-2: #E5E5E5;
   --accent: var(--kv); --accent-ink: #FFFFFF; --accent-soft: #F2F2F2; --chip: #F2F2F2; --chip-line: transparent;
@@ -40,6 +40,9 @@ html.v2.ios-app[data-look="v2"] #uiHead::after { display: none; }
 html.v2.ios-app[data-look="v2"] .ios-seg { gap: 18px; }
 html.v2.ios-app[data-look="v2"] .ios-seg button, html.v2.ios-app[data-look="v2"] .ios-seg button.on { font: 600 26px/44px var(--sans); letter-spacing: -.5px; }
 html.v2.ios-app[data-look="v2"] #uiCompose { width: 40px; height: 40px; border-radius: 13px; background: var(--kv) !important; color: #FFFFFF !important; }
+html.v2.ios-app[data-look="v2"] #kvNow { height: 40px; max-width: 118px; margin-right: 8px; padding: 0 12px; border: 0; border-radius: 13px; background: var(--soft); color: var(--ink);
+  font: 600 15px/40px var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.v2.ios-app[data-look="v2"] #kvNow.waits { background: var(--kv); color: #FFFFFF; }
 html.v2.ios-app[data-look="v2"] .side-search { height: 44px; margin: 0 6px 10px !important; border-radius: 13px !important; background: var(--soft) !important;
   box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.v2.ios-app[data-look="v2"] .ios-chips { gap: 7px; padding: 1px 20px; margin-bottom: 8px; }
@@ -99,17 +102,17 @@ html.v2.ios-app[data-look="v2"][data-tab="health"] .v2-stack { background: var(-
 
 html.v2.ios-app[data-look="v2"].kv-sub .v2-page { background: var(--bg) !important; isolation: isolate; overflow-x: hidden; }
 html.v2.ios-app[data-look="v2"].kv-sub .v2-page > .v2-ph { position: relative; }
-html.v2.ios-app[data-look="v2"].kv-sub .v2-page > .v2-ph::before { content: ""; position: absolute; z-index: -1; left: -16px; right: -16px; top: -600px; bottom: 0; background: var(--kv); }
+html.v2.ios-app[data-look="v2"].kv-sub .v2-page > .v2-ph::before { content: ""; position: absolute; z-index: -1; left: -16px; right: -16px; top: -600px; bottom: 0; background: var(--kv-top); }
 html.v2.ios-app[data-look="v2"].kv-sub .v2-page > .v2-ph h1 { color: #FFFFFF; font-size: 20px; letter-spacing: -.3px; }
 html.v2.ios-app[data-look="v2"].kv-sub .v2-page > .v2-ph p { color: rgba(255, 255, 255, .8); }
 html.v2.ios-app[data-look="v2"].kv-sub .v2-page > .v2-ph .v2-pback { background: none !important; color: #FFFFFF; }
 html.v2.ios-app[data-look="v2"].kv-sub .v2-ph .ios-hplus { background: rgba(255, 255, 255, .2); }
 html.v2.ios-app[data-look="v2"].kv-sub .v2-page > .v2-stack { position: relative; background: var(--bg) !important; }
-html.v2.ios-app[data-look="v2"].kv-sub #iosNav { background: var(--kv); color: #FFFFFF; }
+html.v2.ios-app[data-look="v2"].kv-sub #iosNav { background: var(--kv-top); color: #FFFFFF; }
 html.v2.ios-app[data-look="v2"].kv-sub #iosNav .ios-navback { color: #FFFFFF; }
 
 html.v2.ios-app[data-look="v2"] .top, html.v2.ios-app[data-look="v2"] .sk-chat > .sk-top, html.v2.ios-app[data-look="v2"] .sk-thread > .sk-top,
-html.v2.ios-app[data-look="v2"] .sk-side > .sk-top { background: var(--kv) !important; color: #FFFFFF; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.v2.ios-app[data-look="v2"] .sk-side > .sk-top { background: var(--kv-top) !important; color: #FFFFFF; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.v2.ios-app[data-look="v2"] .top { min-height: 56px; padding-bottom: 8px; }
 html.v2.ios-app[data-look="v2"] .top :is(#uiBack, .ios-cap, .icon-btn, #chatTitle, .v2-presence, #uiBackN), html.v2.ios-app[data-look="v2"] .sk-top :is(.sk-back, .sk-who, .sk-ht small, .sk-t2, button) {
   color: #FFFFFF !important; background: none !important; }
@@ -139,7 +142,7 @@ html.v2.ios-app[data-look="v2"] .sk-send { width: 40px; height: 40px; border-rad
 
 html.v2.ios-app[data-look="v2"] :is(#sheet, .sheet, .v2-sheet) { border-radius: 14px 14px 0 0 !important; }
 html.v2.ios-app[data-look="v2"] .v2-note { border-radius: 14px !important; background: #111111 !important; color: #FFFFFF !important; }
-html.v2.ios-app[data-look="v2"] #call { background: var(--kv) !important; }
+html.v2.ios-app[data-look="v2"] #call { background: var(--kv-top) !important; }
 html.v2.ios-app[data-look="v2"] .call-ico { border-radius: 16px !important; }
 
 html.v2.ios-app[data-look="v2"] .mav:not(:has(img)) { background: var(--kv-soft2) !important; color: var(--ink) !important; }

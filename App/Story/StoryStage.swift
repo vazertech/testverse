@@ -89,13 +89,13 @@ import UIKit.UIGestureRecognizerSubclass
         dim.backgroundColor = .black
         dim.alpha = 0
         halo.isUserInteractionEnabled = false
-        halo.layer.borderColor = StoryInk.redUI.resolvedColor(with: traitCollection).cgColor
+        halo.layer.borderColor = StoryInk.topUI.resolvedColor(with: traitCollection).cgColor
         card.clipsToBounds = true
         card.layer.cornerCurve = .continuous
-        card.backgroundColor = StoryInk.redUI
+        card.backgroundColor = StoryInk.topUI
         inner.layer.anchorPoint = .zero
         cover.isUserInteractionEnabled = false
-        cover.backgroundColor = StoryInk.redUI
+        cover.backgroundColor = StoryInk.topUI
         for v in [dim, halo, card] { view.addSubview(v) }
         card.addSubview(inner)
         card.addSubview(cover)
@@ -469,8 +469,7 @@ import UIKit.UIGestureRecognizerSubclass
         }
     }
     private func read(_ at: CGPoint, _ p: StoryPane) {
-        let bars: Bool = { if case .bars = p.tale.drawing { return true }; return false }()
-        let x = bars ? StoryMath.clamp(Double((at.x - 20) / (fit.w - 40))) : StoryMath.clamp(Double(at.x / fit.w))
+        let x = StoryMath.clamp(Double(at.x / fit.w))
         p.state.read = x
         let s = p.tale.step(x)
         if s != reading { if reading != nil { StoryFeel.tick() }; reading = s }
@@ -587,8 +586,10 @@ import UIKit.UIGestureRecognizerSubclass
     func pose(pull: Double? = nil, side s: Double? = nil, down: Double? = nil, read r: Double? = nil) {
         guard let p = pane else { return }
         away = true
+        if boxPull != nil { boxPull = nil; box = full; draw(); arrived() }
+        pagePull = nil; side = nil
         if let pull { p.put(pull * Double(fit.open)) }
-        if let s { pos = Double(cur) + s; arrange() }
+        if let s { pos = Double(cur) + s; arrange(); panes.values.forEach { $0.fill(in: self) } }
         if let r { p.state.hold = true; p.state.read = r }
         if let down { box0 = full; grab = CGPoint(x: fit.w * 0.6, y: fit.red * 0.5); follow(CGPoint(x: -20, y: down)) }
     }
@@ -626,7 +627,7 @@ struct StoryDisc: View {
     var body: some View {
         GeometryReader { g in
             ZStack {
-                Circle().fill(StoryInk.red)
+                Circle().fill(StoryInk.top)
                 Image(systemName: ring.icon).font(.system(size: g.size.width * 0.36, weight: .semibold)).foregroundStyle(.white)
             }
         }

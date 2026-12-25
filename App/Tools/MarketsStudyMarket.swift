@@ -150,6 +150,7 @@ struct MktMapPage: View {
     private func tone(_ v: Double?) -> Color {
         guard let v, abs(v) >= period.full * 0.02 else { return Color.white.opacity(0.13) }
         let k = min(abs(v) / period.full, 1)
+        if Skin.v2 { return v > 0 ? Color.white.opacity(0.16 + 0.34 * k) : Skin.red.opacity(0.34 + 0.62 * k) }
         return (v > 0 ? Color(red: 0.07, green: 0.55, blue: 0.27) : Color(red: 0.80, green: 0.22, blue: 0.17)).opacity(0.32 + 0.68 * k)
     }
     private func spot(_ x: Spot) -> some View {

@@ -3,6 +3,11 @@ import SwiftUI
 
 @MainActor
 enum MarketsShots {
+    private static func chart(_ box: Markets, _ i: MktItem, _ name: String) {
+        box.settings.chart = name == "mktchartall" ? MktOver.allCases.map(\.rawValue) : name == "mktcharthand" ? ["Candles", "Volume"] : name == "mktchartwide" ? ["Levels"] : []
+        guard let p = MktMade.line(i, .day, MktMade.now).last?.close else { return }
+        box.settings.alerts = [MktAlert(item: i, over: false, value: MktPlot.fit(p * 0.994, i)), MktAlert(item: i, over: true, value: MktPlot.fit(p * 1.05, i))]
+    }
     static func view(_ name: String) -> AnyView {
         let box = Markets.shared
         var s = MktSettings()
@@ -11,6 +16,7 @@ enum MarketsShots {
         s.plans = plans()
         box.settings = s
         if name != "mktkeycard" { box.sample(true) }
+        MktFoldShot.move = name.hasSuffix("half") ? "half" : name.hasSuffix("small") ? "small" : name.hasSuffix("letgo") ? "let go" : nil
         let nifty = MktCompanies.start[0]
         let company = MktCompanies.item(MktCompanies.india[0])
         let few = MktCompanies.india.prefix(4).map(MktCompanies.item)
@@ -20,14 +26,18 @@ enum MarketsShots {
         switch name {
         case "mktlist", "mktboard": return nav(MarketsHome())
         case "mktlistlow", "mktboardlow": return low(MarketsHome())
-        case "mktstock": return nav(MarketsDetail(item: company))
+        case "mktstock", "mktstockhalf", "mktstocksmall", "mktstockletgo": return nav(MarketsDetail(item: company))
+        case "mktchart", "mktchartalert", "mktchartwide", "mktcharthand", "mktchartall":
+            chart(box, company, name)
+            return AnyView(MktChartView(item: company, span: name == "mktchartall" ? .year : name == "mktcharthand" ? .month : .day,
+                                        shot: name == "mktchartalert" ? "alert" : name == "mktchartwide" ? "wide" : name == "mktcharthand" ? "read" : "plain").task { await run() })
         case "mktstocklow": return low(MarketsDetail(item: company))
         case "mktindex": return nav(MarketsDetail(item: nifty))
         case "mktchain":
             let e = MktMade.expiries(nifty, Markets.now)
             return nav(MktChainPage(item: nifty, dates: e.days, lot: e.lot))
         case "mktnews": return nav(MarketsNewsPage())
-        case "mktrates": return nav(MarketsRates())
+        case "mktrates", "mktratessmall": return nav(MarketsRates())
         case "mktresults": return nav(MarketsReportsPage())
         case "mktipos": return nav(MarketsIPOs(.issues))
         case "mktiponews": return nav(MarketsIPOs(.news))
@@ -37,7 +47,7 @@ enum MarketsShots {
         case "mktpaper": return nav(MarketsPaper(.mine))
         case "mktready": return nav(MarketsPaper(.ready))
         case "mktcosts": return nav(MarketsPaper(.costs))
-        case "mktplan": return nav(MktPlanPage(id: "shot-trend"))
+        case "mktplan", "mktplansmall": return nav(MktPlanPage(id: "shot-trend"))
         case "mktplanlow": return low(MktPlanPage(id: "shot-trend"))
         case "mktrule": return AnyView(MktRuleEditor(id: "shot-trend"))
         case "mktkeys": return nav(MarketsKeysPage())
@@ -49,7 +59,7 @@ enum MarketsShots {
         case "mkttools": return nav(MktToolsPage())
         case "mktcompare": return tool(.compare, few)
         case "mktpast": return tool(.past, [company])
-        case "mktswing": return tool(.swings, [company])
+        case "mktswing", "mktswingsmall": return tool(.swings, [company])
         case "mktbeta": return tool(.beta, [company])
         case "mktmonths": return tool(.months, [company])
         case "mktdrops": return tool(.drops, [company])

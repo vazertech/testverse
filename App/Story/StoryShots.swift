@@ -6,7 +6,7 @@ struct TaleShot: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Activity").font(.system(size: 26, weight: .semibold)).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 10)
-            if ready { StoryCircles() } else { Color.clear.frame(height: 100) }
+            if ready { V2HighlightsSection() } else { Color.clear.frame(height: 220) }
             TaleTiles(tiles: [.init(name: "Steps", value: "6,240"), .init(name: "Water", value: "1.5 L")]).padding(.top, 14)
             TaleTitle(text: "Today")
             TaleRow(name: "Lunch", small: "13:30")
@@ -21,6 +21,7 @@ struct TaleShot: View {
 
     private func run() async {
         StoryInk.forced = true
+        try? FileManager.default.removeItem(at: Self.flag)
         let name = String(Shots.name.dropFirst(4))
         TaleRead.startFull = name.hasSuffix("full")
         Self.fill()
@@ -28,7 +29,15 @@ struct TaleShot: View {
         StoryDay.shared.make()
         ready = true
         try? await Task.sleep(nanoseconds: 300_000_000)
-        guard name != "row" else { return }
+        if name.hasPrefix("row") {
+            let v = V2Highlights.shared
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            if name == "rowseen" { v.pretend(v.covers.enumerated().map { n, c in var c = c; c.fresh = n == 1 ? 1 : 0; return c }) }
+            if name == "rowend" { v.show = v.covers.last?.id }
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            Self.say()
+            return
+        }
         let ends = ["mid", "open", "full", "read"], end = ends.first { name.hasSuffix($0) } ?? ""
         let what = String(name.dropLast(end.count))
         var rings = StoryDay.shared.rings
@@ -38,8 +47,18 @@ struct TaleShot: View {
         let at = ["market": "k.markets", "dollar": "k.markets", "share": "k.watch", "news": "k.news", "topic": "k.topics", "money": "k.money", "morning": "k.morning",
                   "workout": "k.workout", "work": "k.work", "pulse": "k.pulse", "hers": "daily", "wait": "wait", "picture": "picture", "side": "k.news", "down": "k.money"][what] ?? "k.markets"
         StoryStage.open(rings, at: at, tale: what == "dollar" ? "k.dollar" : nil, from: CGRect(x: 26, y: 128, width: 60, height: 60))
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
-        guard let s = StoryStage.now else { return }
+        var posed = 0
+        for _ in 0..<80 {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard let s = StoryStage.now else { continue }
+            Self.pose(s, end, what)
+            posed += 1
+            if posed == (end == "full" ? 9 : 4) { Self.say() }
+        }
+    }
+    static let flag = FileManager.default.temporaryDirectory.appendingPathComponent("tale-ready")
+    static func say() { try? Data("1".utf8).write(to: flag) }
+    @MainActor private static func pose(_ s: StoryStage, _ end: String, _ what: String) {
         switch end {
         case "mid": s.pose(pull: 0.5)
         case "open", "full": s.pose(pull: 1)
@@ -47,6 +66,13 @@ struct TaleShot: View {
         default: s.pose(pull: what == "side" || what == "down" ? nil : 0, side: what == "side" ? 0.42 : nil, down: what == "down" ? 250 : nil)
         }
     }
+
+    static let paper = """
+    <!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><style>body{margin:0;font:19px/1.55 Georgia,serif;color:#111;background:#fff}
+    header{font-size:25px;font-weight:700;text-align:center;padding:14px;border-bottom:1px solid #ddd}main{padding:18px 20px}h1{font-size:30px;line-height:1.15;margin:0 0 10px}
+    small{color:#666;font-size:15px}div{height:210px;background:#d8d8d8;margin:18px -20px}</style><header>Sample Post</header><main><h1>A made-up headline for this picture</h1>
+    <small>By a sample writer</small><div></div><p>This page stands in for the paper a story comes from. On the phone the real page loads here.</p><p>It scrolls inside the drawer, and pulling it down from its top brings the story back.</p></main>
+    """
 
     @MainActor static func fill() {
         let box = Markets.shared

@@ -98,18 +98,22 @@ import SwiftUI
         if bars.count > 1, let last = bars.last {
             var part = 1.0
             if open, let s = MktClock.session(key, m, i.board) { part = StoryMath.clamp(last.end.timeIntervalSince(s.open) / max(s.close.timeIntervalSince(s.open), 1), 0.06, 1) }
-            drawing = .line(Tale.Line(values: bars.map(\.close), base: before, part: part, read: { n in
+            var l = Tale.Line(values: bars.map(\.close), base: before, part: part, read: { n in
                 let b = bars[min(max(n, 0), bars.count - 1)]
                 return (MktSay.price(b.close, m), MktStamp.clock(b.end, m) + ", " + MktSay.change((b.close / before - 1) * 100))
-            }))
+            })
+            if let s = MktClock.session(key, m, i.board) { l.from = MktStamp.clock(s.open, m); l.to = MktStamp.clock(s.close, m) }
+            l.baseSays = "Last close " + MktSay.price(before, m)
+            drawing = .line(l)
         } else if let l = q.low, let h = q.high {
             drawing = .facts([Tale.Fact(name: "Lowest today", value: MktSay.price(l, m)), Tale.Fact(name: "Highest today", value: MktSay.price(h, m))])
         }
         let made = q.stamp.kind(now: now, m, i.board) == .sample
-        let when = made ? "" : key == MktClock.key(now, m) ? " today" : ", " + MktStamp.day(key)
+        let when = made ? "" : key == MktClock.key(now, m) ? "today" : "on " + MktStamp.day(key), move = MktSay.change(p)
         return Tale(id: "k.price." + i.id, title: i.name, slim: nil, slimValue: MktSay.price(q.price, m), sample: made,
                     head: .number(Tale.Number(value: q.price, from: before, say: { MktSay.price($0, m) })),
-                    small: MktSay.change(p) + when, drawing: drawing, page: page, seconds: 8, mark: key + (open ? "o" : "c"))
+                    small: when, drawing: drawing, page: page, seconds: 8, mark: key + (open ? "o" : "c"), chip: move,
+                    tile: Tale.Tile(big: String(move.dropLast()), unit: "%", line: Self.short(i)))
     }
 
     private func dollar() -> Tale? {
@@ -121,14 +125,17 @@ import SwiftUI
         let rows = ["fx.usdinr", "in.call", "in.t91", "us.sofr", "us.10yr"].compactMap { id in
             box.rates.newest[id].map { (name: $0.name, small: MktStamp.day($0.day) + ", " + $0.source, value: $0.text) }
         }
+        var line = Tale.Line(values: days.map(\.value), base: nil, part: 1, read: { n in
+            let d = days[min(max(n, 0), days.count - 1)]
+            return ("₹" + String(format: "%.2f", d.value), MktStamp.day(d.key))
+        })
+        line.from = MktStamp.day(days[0].key); line.to = MktStamp.day(days[days.count - 1].key)
+        let still = abs(up) < 0.005
         return Tale(id: "k.dollar", title: "A dollar in rupees", slim: "Dollar", slimValue: "₹" + r.text, sample: made,
                     head: .number(Tale.Number(value: r.value, from: days[0].value, say: { "₹" + String(format: "%.2f", $0) })),
-                    small: abs(up) < 0.005 ? "The same as the day before" : String(format: "%.2f", abs(up)) + (up > 0 ? " more" : " less") + " than the day before",
-                    drawing: .line(Tale.Line(values: days.map(\.value), base: nil, part: 1, read: { n in
-                        let d = days[min(max(n, 0), days.count - 1)]
-                        return ("₹" + String(format: "%.2f", d.value), MktStamp.day(d.key))
-                    })),
-                    page: { _ in AnyView(TaleRates(rows: rows)) }, seconds: 7, mark: r.day)
+                    small: still ? "The same as the day before" : "than the day before", drawing: .line(line),
+                    page: { _ in AnyView(TaleRates(rows: rows)) }, seconds: 7, mark: r.day,
+                    chip: still ? "" : String(format: "%.2f", abs(up)) + (up > 0 ? " more" : " less"), tile: Tale.Tile(big: "₹" + r.text, line: "A dollar"))
     }
 
     private func issues() -> Tale? {
@@ -141,7 +148,7 @@ import SwiftUI
         let facts = open.prefix(3).map { Tale.Fact(name: $0.name, value: $0.closes.map { "to " + MktStamp.day($0) } ?? "open") }
         return Tale(id: "k.issues", title: "New issues", sample: box.settings.sample, head: .words(open.count == 1 ? "One new share is open for bids" : "\(open.count) new shares are open for bids"),
                     small: next.isEmpty ? "" : "\(next.count) more coming", drawing: .facts(Array(facts)), page: { _ in AnyView(TaleRates(rows: Array(rows))) }, seconds: 8,
-                    mark: open.map(\.name).sorted().joined(separator: ","))
+                    mark: open.map(\.name).sorted().joined(separator: ","), tile: Tale.Tile(big: "\(open.count)", unit: "open", line: "New issues"))
     }
 
     private func topNews() -> [MktNews] {
@@ -157,24 +164,24 @@ import SwiftUI
     }
 
     private func news() -> StoryRing? {
-        let top = topNews()
+        let top = topNews(), tile = Tale.Tile(big: "\(top.count)", unit: top.count == 1 ? "story" : "stories", line: Self.few(top.compactMap(\.sector)))
         let t = top.enumerated().map { n, x -> Tale in
             let shares = x.symbols.prefix(4).compactMap(Self.item)
-            let facts = shares.compactMap { i in box.quote(i)?.percent.map { Tale.Fact(name: i.name, value: MktSay.change($0)) } }.prefix(3)
+            let facts = shares.compactMap { i in box.quote(i)?.percent.map { Tale.Fact(name: Self.short(i), value: MktSay.change($0)) } }.prefix(3)
             let next = (top[(n + 1)...] + top[..<n]).prefix(3).map { TaleRead.Next(id: "k.news." + $0.link, title: $0.title, small: $0.source + ", " + MktWhen.ago($0.at, dayOnly: $0.dayOnly)) }
             let points = self.points(x, Array(shares))
             return Tale(id: "k.news." + x.link, title: x.sector ?? (x.kind == .news ? x.market.name : x.tag), slim: x.source, sample: box.settings.sample, head: .words(x.title),
-                        small: x.source + ", " + MktWhen.ago(x.at, dayOnly: x.dayOnly), drawing: facts.isEmpty ? .none : .facts(Array(facts)),
+                        small: x.source + ", " + Self.since(x.at, dayOnly: x.dayOnly), drawing: facts.isEmpty ? .none : .facts(Array(facts)),
                         page: { _ in AnyView(TaleRead(points: points, shares: Array(shares), next: Array(next), link: URL(string: x.link),
                                                       more: ("All market news", { MooRoute.open("money/markets") }))) },
-                        link: URL(string: x.link), seconds: 9, mark: "1")
+                        link: URL(string: x.link), seconds: 9, mark: "1", tile: tile)
         }
         return t.isEmpty ? nil : StoryRing(id: "k.news", label: "News", icon: "newspaper.fill", tales: t)
     }
 
     private func points(_ n: MktNews, _ shares: [MktItem]) -> [String] {
         var out: [String] = []
-        let time = MktWhen.ago(n.at, dayOnly: n.dayOnly)
+        let time = Self.since(n.at, dayOnly: n.dayOnly)
         out.append(n.also.isEmpty ? "Reported by \(n.source), \(time)." : "Reported by \(n.source), \(time), and also by \(n.also.prefix(3).joined(separator: ", ")).")
         for i in shares.prefix(3) {
             guard let q = box.quote(i), let p = q.percent else { continue }
@@ -191,16 +198,39 @@ import SwiftUI
         return Array(out.prefix(6))
     }
 
+    static func since(_ d: Date, dayOnly: Bool = false) -> String {
+        let t = MktWhen.ago(d, dayOnly: dayOnly)
+        if t == "now" { return "just now" }
+        if t == "Today" { return "today" }
+        return t.hasSuffix(" min") || t.hasSuffix(" h") ? t + " ago" : t
+    }
+    static func few(_ l: [String]) -> String {
+        var out: [String] = []
+        for x in l where !out.contains(x) { out.append(x) }
+        let two = out.prefix(2).joined(separator: ", ")
+        return two.count <= 17 ? two : out.first ?? ""
+    }
+    static func short(_ i: MktItem) -> String {
+        if i.name.count <= 13 { return i.name }
+        if i.symbol.count <= 6 { return i.symbol }
+        var out = ""
+        for w in i.name.split(separator: " ") { if !out.isEmpty, out.count + w.count + 1 > 13 { break }; out += (out.isEmpty ? "" : " ") + String(w) }
+        return out
+    }
+
     private func morning() -> StoryRing? {
         let r = RoutineStore.shared, day = RTime.today()
         guard let mins = r.slept(day) ?? HealthLog.sleepToday.map({ Int(($0.hours * 60).rounded()) }), mins > 0 else { return nil }
         let nights = (0..<7).reversed().map { n -> (day: String, mins: Int?) in let d = RTime.add(day, -n); return (d, n == 0 ? mins : r.slept(d)) }
         let known = nights.compactMap(\.mins), old = nights.dropLast().compactMap(\.mins)
         let average = known.reduce(0, +) / max(known.count, 1)
-        var small = "Last night"
+        var small = "Last night", chip = "", line = "Slept"
         if old.count >= 2 {
             let d = mins - old.reduce(0, +) / old.count
-            small = abs(d) < 10 ? "As long as your other nights" : Routine.span(abs(d)) + (d > 0 ? " more" : " less") + " than your other nights"
+            if abs(d) < 10 { small = "As long as your other nights"; line = "As usual" } else {
+                chip = Routine.span(abs(d)) + (d > 0 ? " more" : " less"); line = chip
+                small = "than your other nights"
+            }
         }
         let a = r.answers(day)["wake"], bed = r.answers(RTime.add(day, -1))["bed"]
         var night: [(name: String, value: String)] = []
@@ -232,7 +262,8 @@ import SwiftUI
         }
         let t = Tale(id: "k.morning", title: "Slept", slimValue: Routine.span(mins), head: .number(Tale.Number(value: Double(mins), say: { Routine.span(Int($0.rounded())) })), small: small,
                      drawing: known.count >= 3 ? .bars(bars) : .facts(night.prefix(3).map { Tale.Fact(name: $0.name, value: $0.value) }),
-                     page: { [tiles, say, night] _ in AnyView(TaleMorning(tiles: tiles, say: say, night: night)) }, seconds: 7, mark: day)
+                     page: { [tiles, say, night] _ in AnyView(TaleMorning(tiles: tiles, say: say, night: night)) }, seconds: 7, mark: day, chip: chip,
+                     tile: Tale.Tile(big: Routine.span(mins).replacingOccurrences(of: " min", with: mins < 60 ? " min" : ""), line: line))
         return StoryRing(id: "k.morning", label: "Morning", icon: "sun.horizon.fill", tales: [t])
     }
     static func weekday(_ day: String, _ letters: Int) -> String {
@@ -250,14 +281,18 @@ import SwiftUI
         let days = st.daysSoFar, cal = Calendar.current
         var sum = 0.0
         let run = st.daily.prefix(days).map { v -> Double in sum += v; return sum }
-        var small = ""
+        var small = "", chip = "", line = "This month"
         if st.budget > 0 {
-            small = st.spent > st.budget ? MoneyFmt.rupees((st.spent - st.budget).rounded()) + " over your budget" : MoneyFmt.rupees((st.budget - st.spent).rounded()) + " left of your budget"
+            let over = st.spent > st.budget, d = abs(st.budget - st.spent)
+            chip = MoneyFmt.rupees(d.rounded()) + (over ? " over" : " left"); small = over ? "your budget" : "of your budget"
+            line = MoneyFmt.short(d) + (over ? " over" : " left")
         } else if let p = cal.date(byAdding: .month, value: -1, to: st.start) {
             let was = MoneyStats(book: book, month: p).daily.prefix(days).reduce(0, +)
             if was > 0 {
                 let d = st.spent - was
-                small = abs(d) < was * 0.03 ? "About the same as by now last month" : MoneyFmt.short(abs(d)) + (d > 0 ? " more" : " less") + " than by now last month"
+                let same = abs(d) < was * 0.03
+                chip = same ? "" : MoneyFmt.short(abs(d)) + (d > 0 ? " more" : " less")
+                small = same ? "About the same as by now last month" : "than by now last month"
             }
         }
         if small.isEmpty { small = MoneyFmt.short(st.perDay) + " a day" }
@@ -273,13 +308,17 @@ import SwiftUI
             (name: e.payee.isEmpty ? MoneyKind.of(e.category).name : e.payee, small: f.string(from: e.at) + ", " + MoneyKind.of(e.category).name, value: MoneyFmt.rupees(e.amount.rounded()))
         }
         let start = st.start, of = max(st.daily.count, 2)
-        let drawing: Tale.Drawing = run.count > 1 ? .line(Tale.Line(values: [0] + run, base: st.budget > 0 ? st.budget : nil, part: Double(days) / Double(of), read: { n in
+        var chart = Tale.Line(values: [0] + run, base: st.budget > 0 ? st.budget : nil, part: Double(days) / Double(of), read: { n in
             let d = cal.date(byAdding: .day, value: max(n - 1, 0), to: start) ?? start
             return (MoneyFmt.rupees(n == 0 ? 0 : run[min(n - 1, run.count - 1)].rounded()), "by " + f.string(from: d))
-        })) : .none
+        })
+        chart.from = f.string(from: start); chart.to = f.string(from: cal.date(byAdding: .day, value: of - 1, to: start) ?? start)
+        chart.baseSays = "Budget " + MoneyFmt.rupees(st.budget.rounded())
+        let drawing: Tale.Drawing = run.count > 1 ? .line(chart) : .none
         let t = Tale(id: "k.money", title: "Spent this month", slimValue: MoneyFmt.short(st.spent),
                      head: .number(Tale.Number(value: st.spent.rounded(), say: { MoneyFmt.rupees($0.rounded()) })), small: small, drawing: drawing,
-                     page: { _ in AnyView(TaleMoney(tiles: tiles, bars: Array(bars), big: Array(big))) }, seconds: 8, mark: "\(LifeDay.key(st.start))-\(st.entries.count)")
+                     page: { _ in AnyView(TaleMoney(tiles: tiles, bars: Array(bars), big: Array(big))) }, seconds: 8, mark: "\(LifeDay.key(st.start))-\(st.entries.count)", chip: chip,
+                     tile: Tale.Tile(big: MoneyFmt.short(st.spent), line: line))
         return StoryRing(id: "k.money", label: "Money", icon: "indianrupeesign", tales: [t])
     }
 
@@ -307,9 +346,10 @@ import SwiftUI
         }
         let t = Tale(id: "k.workout", title: book.title(s), slimValue: s.volume > 0 ? kg(s.volume) : "\(s.doneSets) sets",
                      head: s.volume > 0 ? .number(Tale.Number(value: s.volume.rounded(), say: { kg($0) })) : .number(Tale.Number(value: Double(s.doneSets), say: { "\(Int($0.rounded())) sets" })),
-                     small: "\(s.doneSets) sets in \(Routine.span(mins))",
+                     small: "in \(Routine.span(mins))",
                      drawing: lifts ? .bars(bars) : .facts([Tale.Fact(name: "Exercises", value: "\(done.count)"), Tale.Fact(name: "Time", value: Routine.span(mins))]),
-                     page: { _ in AnyView(TaleWorkout(tiles: tiles, muscles: muscles, list: list)) }, seconds: 8, mark: s.id)
+                     page: { _ in AnyView(TaleWorkout(tiles: tiles, muscles: muscles, list: list)) }, seconds: 8, mark: s.id, chip: s.volume > 0 ? "\(s.doneSets) sets" : "",
+                     tile: s.volume > 0 ? Tale.Tile(big: MktSay.count(s.volume.rounded(), .india), line: "kg lifted") : Tale.Tile(big: "\(s.doneSets)", unit: "sets", line: "in " + Routine.span(mins)))
         return StoryRing(id: "k.workout", label: "Workout", icon: "dumbbell.fill", tales: [t])
     }
     private static func weight(_ v: Double) -> String { (v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)) + " kg" }
@@ -330,11 +370,18 @@ import SwiftUI
             if bars.isEmpty { for case .bars(_, _, let b) in s.slides where bars.isEmpty { bars = b } }
             let number = Double(head), show = bars.prefix(7)
             let big: Tale.Head = number == nil ? .words(head) : .number(Tale.Number(value: number ?? 0, say: { "\(Int($0.rounded()))" }))
-            let high = show.map(\.value).max()
+            let high = show.map(\.value).max(), top = show.firstIndex { $0.value == high }
+            var chip = ""
+            if id == "review" {
+                var said = small.components(separatedBy: " · ").filter { !$0.isEmpty && !$0.hasPrefix("0 ") }
+                chip = said.isEmpty ? "" : said.removeFirst()
+                small = chip.isEmpty ? "Nothing urgent or past due" : said.isEmpty ? "" : "and " + said.joined(separator: ", ")
+            }
             return Tale(id: "k.pulse." + id, title: s.title, slimValue: number == nil ? nil : head,
                         head: big, small: small,
-                        drawing: show.isEmpty ? .none : .bars(show.enumerated().map { n, b in Tale.Bar(id: n, label: b.label, value: b.value, says: b.note.isEmpty ? "\(Int(b.value))" : b.note, about: b.label, lit: b.value == high) }),
-                        page: { _ in AnyView(TaleSlides(slides: s.slides)) }, seconds: 7, mark: Stories.mark(id, st))
+                        drawing: show.isEmpty ? .none : .bars(show.enumerated().map { n, b in Tale.Bar(id: n, label: b.label, value: b.value, says: b.note.isEmpty ? "\(Int(b.value))" : b.note, about: b.label, lit: n == top) }),
+                        page: { _ in AnyView(TaleSlides(slides: s.slides)) }, seconds: 7, mark: Stories.mark(id, st), chip: chip,
+                        tile: Tale.Tile(big: number == nil ? "" : head, line: s.title))
         }
         return t.isEmpty ? nil : StoryRing(id: "k.pulse", label: "Pulse", icon: "square.stack.3d.up.fill", tales: t)
     }
@@ -352,12 +399,13 @@ import SwiftUI
                             about: on.isEmpty ? (n == 0 ? "Today" : Self.weekday(d, 0)) : on.prefix(3).map(\.key).joined(separator: ", "), lit: n == 0)
         }
         let n = late.count + now.count + week.count
-        let small = [now.isEmpty ? "" : "\(now.count) today", late.isEmpty ? "" : "\(late.count) late"].filter { !$0.isEmpty }.joined(separator: ", ")
+        let today1 = now.isEmpty ? "" : "\(now.count) today", late1 = late.isEmpty ? "" : "\(late.count) late", both = [today1, late1].filter { !$0.isEmpty }
         let t = Tale(id: "k.work", title: "Your work due this week", slim: "Due this week", slimValue: "\(n)", head: .number(Tale.Number(value: Double(n), say: { "\(Int($0.rounded()))" })),
-                     small: small.isEmpty ? "Nothing due today" : small, drawing: now.isEmpty && week.isEmpty ? .none : .bars(bars),
+                     small: both.count > 1 ? "and " + late1 : both.isEmpty ? "Nothing due today" : "", drawing: now.isEmpty && week.isEmpty ? .none : .bars(bars),
                      page: { _ in AnyView(TaleWork(parts: parts, day: { i in
                          i.due < today ? "Late, " + MktStamp.day(i.due) : i.due == today ? "Today" : i.due < end ? Self.weekday(i.due, 3) : MktStamp.day(i.due)
-                     })) }, seconds: 7, mark: today + (late + now + week).map(\.key).joined(separator: ","))
+                     })) }, seconds: 7, mark: today + (late + now + week).map(\.key).joined(separator: ","), chip: both.first ?? "",
+                     tile: Tale.Tile(big: "\(n)", unit: "due", line: both.isEmpty ? "This week" : both.joined(separator: ", ")))
         return StoryRing(id: "k.work", label: "My work", icon: "checklist", tales: [t])
     }
 }

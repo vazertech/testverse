@@ -44,7 +44,7 @@ struct MarketsHome: View {
     }
 
     var body: some View {
-        MktPage(title: "Markets") {
+        MktPage(title: "Markets", folds: !board) {
             if board { boardTop } else { MktHero(item: Markets.main(lead), span: $span) }
         } sheet: {
             if box.settings.sample { MktSampleNote() } else if !box.prices(.india) || !box.prices(.us) { MktKeyCard() }
@@ -70,7 +70,7 @@ struct MarketsHome: View {
 
     private func loadLines() async {
         guard !board else { return }
-        for i in box.settings.watch where lines[i.id] == nil && box.prices(i.market) {
+        for i in box.settings.watch where lines[i.id] == nil && box.full(i.market) {
             if Task.isCancelled { return }
             if let b = try? await box.line(i, .day), b.count > 1 { lines[i.id] = b.map(\.close) }
         }
@@ -209,17 +209,14 @@ struct MktHero: View {
     @State private var at: Int?
     @State private var why: String?
     @State private var loading = false
+    @State private var large = false
 
     init(item: MktItem, span: Binding<MktSpan>) { self.item = item; _span = span }
 
     private var touched: MktBar? { at.flatMap { bars.indices.contains($0) ? bars[$0] : nil } }
     private var price: Double? { touched?.close ?? box.quote(item)?.price ?? bars.last?.close }
-    private var base: Double? { span == .day ? (box.quote(item)?.before ?? bars.first?.open) : bars.first?.open }
-    private var part: Double {
-        guard span == .day, let last = bars.last, let s = Markets.session(Markets.now, item.market, item.board)?.s,
-              s.close > Markets.now, last.start >= s.open else { return 1 }
-        return min(max(last.end.timeIntervalSince(s.open) / s.close.timeIntervalSince(s.open), 0.04), 1)
-    }
+    private var base: Double? { box.base(item, span, bars) }
+    private var part: Double { Markets.part(item, span, bars) }
     private var caption: String {
         if let t = touched { return span == .day ? MktWhen.time(t.end) : span.daily ? MktWhen.day(MktClock.key(t.start, item.market), item.market) : MktWhen.show(t.end, "EEE d MMM, HH:mm") }
         if span == .day, let q = box.quote(item) {
@@ -231,6 +228,7 @@ struct MktHero: View {
 
     var body: some View {
         let p = price, b = base, d = p.flatMap { p in b.map { p - $0 } }
+        let much: Double? = d.flatMap { d in b.flatMap { $0 != 0 ? d / $0 * 100 : nil } }
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
@@ -248,23 +246,37 @@ struct MktHero: View {
                 .font(.system(size: 16, weight: .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
             }
             .padding(.horizontal, 16)
+            .allowsHitTesting(false)
             ZStack {
                 if bars.count > 1 {
-                    MktChart(values: bars.map(\.close), before: span == .day ? base : nil, part: part, color: MktInk.of(d, top: true), dim: Color.white.opacity(0.45), under: MktInk.ground, at: $at)
+                    MktChart(values: bars.map(\.close), before: span == .day ? base : nil, part: part, color: MktInk.of(d, top: true), dim: Color.white.opacity(0.45), under: MktInk.ground, open: { large = true }, at: $at)
                 } else if loading {
                     ProgressView().tint(.white)
                 } else {
                     Text(why ?? "No chart yet").font(.system(size: 14)).foregroundStyle(MktInk.quiet).multilineTextAlignment(.center).padding(.horizontal, 40)
                 }
             }
-            .frame(height: 168).frame(maxWidth: .infinity).padding(.top, 10)
-            MktSpans(span: $span).padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 14)
+            .frame(height: 168).frame(maxWidth: .infinity)
+            .mktSmall(item.name, p.map { MktSay.count($0, item) } ?? "–", change: much.map { MktSay.change($0) } ?? "", moved: d,
+                      line: bars.map(\.close), part: part, color: MktInk.of(d, top: true)) { large = true }
+            .padding(.top, 10)
+            HStack(spacing: 4) {
+                MktSpans(span: $span, all: box.spans(item))
+                Button { Haptic.tap(); large = true } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.white.opacity(0.8))
+                        .frame(width: 40, height: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Open the chart")
+            }
+            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 14)
         }
         .padding(.top, 4)
-        .task(id: "\(item.id)\(span.rawValue)\(box.prices(item.market))") { await load() }
+        .fullScreenCover(isPresented: $large) { MktChartView(item: item, span: span) }
+        .task(id: "\(item.id)\(span.rawValue)\(box.full(item.market))") { await load() }
     }
 
     private func load() async {
+        guard box.spans(item).contains(span) else { span = .month; return }
         at = nil; why = nil; loading = true
         defer { loading = false }
         do {
@@ -277,23 +289,19 @@ struct MktHero: View {
 }
 
 struct MktKeyCard: View {
-    @ObservedObject private var box = Markets.shared
-
-    private var text: String {
-        let none = Mkt.allCases.filter { !box.prices($0) }
-        return none.count == 2 ? "Prices need a free data key" : "\(none.first?.name ?? "") prices need a free data key"
-    }
+    var text = "Prices for the US need a free key"
+    var more = "Two minutes and an email address. Prices for India, news and rates work without one."
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(text).font(.system(size: 17, weight: .semibold))
-            Text("News, rates and new issues work without one.").font(.system(size: 15)).foregroundStyle(.secondary)
+            Text(more).font(.system(size: 15)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 NavigationLink { MarketsKeysPage() } label: {
                     Text("Add a key").font(.system(size: 15, weight: .medium)).foregroundStyle(MoneyLook.onSolid)
                         .padding(.horizontal, 16).frame(height: 38).background(Pill().fill(MoneyLook.solid))
                 }
                 .buttonStyle(.plain)
-                Button { Haptic.tap(); box.sample(true) } label: {
+                Button { Haptic.tap(); Markets.shared.sample(true) } label: {
                     Text("Try made-up prices").font(.system(size: 15, weight: .medium))
                         .padding(.horizontal, 16).frame(height: 38).background(Pill().fill(MktInk.soft))
                 }
@@ -430,7 +438,7 @@ struct MktSearch: View {
                 }
             }
             if rows.isEmpty, !busy, said.tool == nil { MktQuiet(text: q.isEmpty ? "Type a name, such as Infosys or Apple. Add a tool to open it: “Apple vs Microsoft” or “Infosys months”." : "Nothing found for “\(q)”.") }
-            if !box.prices(.india) || !box.prices(.us) { MktQuiet(text: "Without a data key only the big companies and the main indices are here.") }
+            if !box.prices(.us) { MktQuiet(text: "Without a key only the big companies and the main funds of the US are here.") }
         }
         .onAppear { typing = q.isEmpty && !MktMade.shot }
         .task(id: "\(q)|\(only?.rawValue ?? "")") {

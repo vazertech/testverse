@@ -1,13 +1,16 @@
 import Foundation
 
 struct MktAsk: Equatable {
-    enum From: String, CaseIterable { case upstox, alpaca, alpacaList, finnhub, massive, secData, secSearch, treasury, newYorkFed, frankfurter, labour, mospi, oecd, news }
+    enum From: String, CaseIterable { case nse, alpha, upstox, alpaca, alpacaList, finnhub, massive, secData, secSearch, treasury, newYorkFed, frankfurter, labour, mospi, oecd, news }
 
     var from: From
     var url: URL
+    private(set) var body: Data? = nil
 
     static func allowed(_ f: From) -> (host: String, paths: [String]) {
         switch f {
+        case .nse: return ("mcp.nseindia.in", ["/bhavcopy/cm/mcp", "/cmmkt/mcp"])
+        case .alpha: return ("www.alphavantage.co", ["/query"])
         case .upstox: return ("api.upstox.com", ["/v3/market-quote/quotes", "/v3/historical-candle/", "/v2/option/chain", "/v2/option/contract",
                                                   "/v2/instruments/search", "/v2/ipos", "/v2/news", "/v2/fundamentals/", "/v2/market/holidays"])
         case .alpaca: return ("data.alpaca.markets", ["/v2/stocks/snapshots", "/v2/stocks/bars", "/v1beta1/news", "/v1beta1/options/snapshots/"])
@@ -38,6 +41,11 @@ struct MktAsk: Equatable {
         }
         guard let u = URL(string: c), MktAsk.reads(from, u) else { return nil }
         self.from = from; url = u
+    }
+    init?(_ q: MktNSE.Ask) {
+        self.init(.nse, q.path)
+        guard let b = q.body else { return nil }
+        body = b
     }
     init?(feed address: String) {
         guard MktFeedList.all.contains(where: { $0.address == address }), let u = URL(string: address) else { return nil }
@@ -163,6 +171,10 @@ struct MktChain: Codable, Equatable {
 }
 
 enum MktRead {
+    static func key(_ s: String) -> String {
+        let out = CharacterSet.whitespacesAndNewlines.union(.controlCharacters).union(.illegalCharacters)
+        return String(String.UnicodeScalarView(s.unicodeScalars.filter { !out.contains($0) }))
+    }
     static func num(_ v: Any?) -> Double? {
         if v is NSNull { return nil }
         if let s = v as? String {
@@ -355,11 +367,24 @@ enum MktAlpaca {
         if let page { q.append(("page_token", page)) }
         return MktAsk(.alpacaList, "/v2/options/contracts", q)
     }
+    static func pair(_ typed: [String]) -> [String] {
+        let t = typed.map(MktRead.key)
+        guard t.count == 2, t[1].count < t[0].count, t[1].hasPrefix("PK") || t[1].hasPrefix("AK"), !t[0].hasPrefix("PK"), !t[0].hasPrefix("AK") else { return t }
+        return [t[1], t[0]]
+    }
+    static func why(id: String, secret: String, code: Int, list: Int) -> String {
+        if (200..<300).contains(list) { return "Your paper keys are right, but Alpaca gives them no prices yet (\(code)). They are saved: try again later." }
+        if id.lowercased().contains("http") || secret.lowercased().contains("http") { return "That is Alpaca's web address, not a key. Copy the two lines under it." }
+        if id.hasPrefix("AK") { return "This key ID starts with AK, so it looks like a live account's. In Alpaca, switch to the paper account and make a new pair there." }
+        if id.hasPrefix("PK") { return "The key ID looks like a paper one, so the kind of account is fine. But Alpaca doesn't know it with this secret (\(secret.count) characters). Make a new pair there and copy both." }
+        return "This doesn't look like a paper key ID: those start with PK. Make a new pair in Alpaca's paper account and copy both."
+    }
     static func share(_ s: String) -> MktAsk? { MktAsk(.alpacaList, "/v2/assets/\(MktAsk.part(s))") }
 
     static func refusal(_ status: Int) -> String {
         switch status {
-        case 401, 403: return "Alpaca does not accept this key pair."
+        case 401: return "Alpaca does not accept this key pair."
+        case 403: return "Alpaca doesn't give this with a free account."
         case 429: return "Alpaca asks to wait a little."
         case 500...: return "Alpaca is not answering right now."
         default: return "Alpaca could not answer (\(status))."

@@ -361,7 +361,7 @@ enum MktIPORead {
         }
         return out
     }
-    private static func rank(_ i: MktIPO) -> Int { ["SEC": 0, "Finnhub": 1, "Massive": 2, "Upstox": 2][i.source] ?? 0 }
+    private static func rank(_ i: MktIPO) -> Int { ["SEC": 0, "Alpha Vantage": 1, "Finnhub": 1, "Massive": 2, "Upstox": 2][i.source] ?? 0 }
 
     static func shell(_ name: String) -> Bool {
         let n = name.lowercased()

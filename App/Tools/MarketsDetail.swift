@@ -16,7 +16,7 @@ struct MarketsDetail: View {
     private var hasOptions: Bool { item.kind == .share || item.kind == .index || (item.kind == .fund && m == .us) }
 
     var body: some View {
-        MktPage(title: item.symbol) { MktHero(item: item, span: $span) } sheet: {
+        MktPage(title: item.symbol, folds: true) { MktHero(item: item, span: $span) } sheet: {
             if box.settings.sample { MktSampleNote() } else if !box.prices(m) { MktKeyCard() }
             if let f = box.fault("prices.\(m.rawValue)") { MktQuiet(text: f, icon: "exclamationmark.triangle") }
             if box.settings.look == .board { MktHoursCard(market: m) }
@@ -136,7 +136,9 @@ struct MarketsDetail: View {
 
     @ViewBuilder private var news: some View {
         let id = "\(m.rawValue):\(item.symbol)"
-        let rep = box.reports.filter { $0.symbol == id }.sorted { $0.day > $1.day }.prefix(3)
+        let told = box.reports.filter { $0.symbol == id }
+        let guess = told.contains { $0.day >= MktClock.key(Markets.now, m) } ? [] : box.usual.filter { $0.symbol == id }
+        let rep = (told + guess).sorted { $0.day > $1.day }.prefix(3)
         let n = box.news.filter { $0.symbols.contains(id) }.sorted { $0.at > $1.at }.prefix(6)
         if item.kind == .share || !n.isEmpty {
             MktHead("Results and news")

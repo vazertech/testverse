@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 enum MktKey: String, CaseIterable, Identifiable {
-    case upstox, alpacaID, alpacaSecret, finnhub, massive, contact
+    case upstox, alpacaID, alpacaSecret, alpha, finnhub, massive, contact
     var id: String { rawValue }
 
     private static let service = "moo.markets"
@@ -36,6 +36,7 @@ enum MktKey: String, CaseIterable, Identifiable {
 struct MktFault: Error, Equatable {
     var says: String
     var noKey = false
+    var code = 0
 }
 
 actor MktPace {
@@ -47,6 +48,8 @@ actor MktPace {
         case .finnhub: return 1.1
         case .alpaca, .alpacaList: return 0.35
         case .upstox: return 0.13
+        case .nse: return 0.06
+        case .alpha: return 1.2
         default: return 0.2
         }
     }
@@ -87,6 +90,9 @@ final class MktNet: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         case .secData, .secSearch:
             if let c = MktKey.contact.read() { h["User-Agent"] = "MarketsReader/1.0 (\(c))" }
             return (h, false)
+        case .nse:
+            h["Accept"] = "application/json, text/event-stream"; h["Content-Type"] = "application/json"; h["MCP-Protocol-Version"] = "2025-06-18"
+            return (h, false)
         case .treasury: h["Accept"] = "text/csv,*/*"; return (h, false)
         case .news: h["Accept"] = "application/rss+xml,application/xml,text/xml,*/*"; return (h, false)
         default: return (h, false)
@@ -97,11 +103,17 @@ final class MktNet: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func get(_ ask: MktAsk?) async throws -> Data {
         guard let ask else { throw MktFault(says: "That address isn't allowed") }
         let h = try Self.headers(ask.from)
+        var url = ask.url
+        if ask.from == .alpha {
+            guard let k = MktKey.alpha.read() else { throw MktFault(says: "Add the Alpha Vantage key in Setup", noKey: true) }
+            url.append(queryItems: [URLQueryItem(name: "apikey", value: k)])
+        }
         try await MktPace.shared.turn(ask.from)
-        var r = URLRequest(url: ask.url)
+        var r = URLRequest(url: url)
         r.httpMethod = "GET"
+        if ask.from == .nse, let b = ask.body { r.httpMethod = "POST"; r.httpBody = b }
         for (k, v) in h.all { r.setValue(v, forHTTPHeaderField: k) }
-        let guardian = MktRedirect(from: ask.from, secret: h.secret)
+        let guardian = MktRedirect(from: ask.from, secret: h.secret || ask.from == .alpha || ask.body != nil)
         let d: Data, resp: URLResponse
         do { (d, resp) = try await session.data(for: r, delegate: guardian) }
         catch let e as URLError {
@@ -112,15 +124,18 @@ final class MktNet: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         guard (200..<300).contains(code) else {
             switch ask.from {
             case .upstox: throw MktFault(says: MktUpstox.refusal(d, code), noKey: code == 401)
-            case .alpaca, .alpacaList: throw MktFault(says: MktAlpaca.refusal(code), noKey: code == 401 || code == 403)
+            case .alpaca, .alpacaList: throw MktFault(says: MktAlpaca.refusal(code), noKey: code == 401, code: code)
             default: throw MktFault(says: code == 401 || code == 403 ? "\(Self.name(ask.from)) refused the request" : code == 429 ? "\(Self.name(ask.from)) asks us to slow down" : "\(Self.name(ask.from)) had a problem (\(code))")
             }
         }
+        if ask.from == .alpha, let no = MktAlpha.refusal(d) { throw MktFault(says: no) }
         return d
     }
 
     static func name(_ f: MktAsk.From) -> String {
         switch f {
+        case .nse: return "NSE"
+        case .alpha: return "Alpha Vantage"
         case .upstox: return "Upstox"
         case .alpaca, .alpacaList: return "Alpaca"
         case .finnhub: return "Finnhub"

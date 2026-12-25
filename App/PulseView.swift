@@ -288,6 +288,7 @@ struct PulseView: View {
                 ProgressView().controlSize(.small).tint(TopBar.ink)
             }
             Spacer(minLength: 0)
+            if Skin.v2 { V2NowChip() }
             if segment == 0 && inbox.unread > 0 {
                 TopButton(icon: "envelope.open", label: "Mark all read") { inbox.markAllRead() }
             }
@@ -1530,12 +1531,13 @@ struct PulseDrag: ViewModifier {
     var rightWord = ""
     var leftWord = ""
     var hold: CGFloat = 0
+    var far = false
     @State private var dx: CGFloat = 0
     @State private var armed = false
 
     private var wide: Bool { Skin.v2 && !(rightWord + leftWord).isEmpty }
-    private var limit: CGFloat { wide ? 128 : 76 }
-    private var fire: CGFloat { wide ? 84 : 58 }
+    private var limit: CGFloat { far ? 176 : wide ? 128 : 76 }
+    private var fire: CGFloat { far ? 96 : wide ? 84 : 58 }
 
     @ViewBuilder func body(content: Content) -> some View {
         if right == nil && left == nil {

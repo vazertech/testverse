@@ -10,9 +10,9 @@ enum StoryInk {
     private static func pair(_ light: UInt32, _ dark: UInt32) -> UIColor {
         UIColor { $0.userInterfaceStyle == .dark ? ui(dark) : ui(light) }
     }
-    static let redUI = pair(0xE60023, 0xD10020)
+    static let topUI = pair(0x000000, 0x1A1A1A)
     static let pageUI = pair(0xFFFFFF, 0x000000)
-    static let red = Color(uiColor: redUI)
+    static let top = Color(uiColor: topUI)
     static let act = Color(uiColor: pair(0xE60023, 0xFF3B55))
     static let page = Color(uiColor: pageUI)
     static let ink = Color(uiColor: pair(0x000000, 0xFFFFFF))
@@ -44,7 +44,10 @@ struct Tale: Identifiable {
         var base: Double?
         var part = 1.0
         var read: (Int) -> (big: String, small: String)
+        var from = "", to = ""
+        var baseSays = ""
     }
+    struct Tile { var big = ""; var unit = ""; var line = "" }
     struct Fact: Identifiable {
         var name: String
         var value: String
@@ -71,7 +74,10 @@ struct Tale: Identifiable {
     var voice: Voice?
     var seconds = 8.0
     var mark = ""
+    var chip = ""
+    var tile: Tile?
 
+    var isNumber: Bool { if case .number = head { return true }; return false }
     var barTitle: String { slim ?? title }
 }
 
@@ -122,7 +128,9 @@ struct StoryFit: Equatable {
     var red: CGFloat { (h * 452 / 874).rounded() }
     var slim: CGFloat { top + 47 }
     var open: CGFloat { red - slim }
-    var headY: CGFloat { top + 63 }
+    var titleY: CGFloat { top + 74 }
+    var headY: CGFloat { top + 88 }
+    var wordY: CGFloat { top + 68 }
     func big(_ s: String) -> CGFloat {
         let n = CGFloat(max(s.count, 1)), wide = (w - 40) / (n * 0.56)
         return min(68, max(34, wide))

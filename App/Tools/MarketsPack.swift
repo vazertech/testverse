@@ -26,7 +26,7 @@ import SwiftUI
                 for i in some {
                     g.addTask {
                         if sample { return (i, MktMade.days(i, now)) }
-                        return (i, try? await Markets.shared.days(i))
+                        return (i, try? await Markets.shared.days(i, months: 15))
                     }
                 }
                 for await (i, b) in g { if let b { got.append((i, b)) } else { fails += 1 } }

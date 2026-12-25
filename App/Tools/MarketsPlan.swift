@@ -13,7 +13,7 @@ struct MktPlanPage: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        MktPage(title: box.plan(id)?.rule.name ?? "Paper rule") {
+        MktPage(title: box.plan(id)?.rule.name ?? "Paper rule", folds: true) {
             if let p = box.plan(id) { top(p) }
         } sheet: {
             if let p = box.plan(id) { sheet(p) } else { MktQuiet(text: "This rule was removed") }
@@ -58,7 +58,10 @@ struct MktPlanPage: View {
             if pts.count > 1 {
                 MktChart(values: pts.map(\.value), second: second(pts), split: split(p, pts),
                          color: MktInk.of(s?.gain, top: true), dim: MktInk.quiet, under: MktInk.ground, inScroll: true, at: $at)
-                    .frame(height: 180).padding(.horizontal, -16)
+                    .frame(height: 180)
+                    .mktSmall(p.rule.name, pts.last.map { MktSay.money($0.value, m, whole: true) } ?? "–", change: s.map { "Dummy money, \(MktPaper.rate($0.gain))" } ?? "", moved: s?.gain,
+                              line: pts.map(\.value), color: MktInk.of(s?.gain, top: true))
+                    .padding(.horizontal, -16)
                 if part == nil {
                     Text("Before the dashed line: practice years. After it: check years.")
                         .font(.system(size: 12)).foregroundStyle(MktInk.quiet).fixedSize(horizontal: false, vertical: true)

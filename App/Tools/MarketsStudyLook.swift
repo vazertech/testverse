@@ -5,10 +5,10 @@ import SwiftUI
     @Published private(set) var busy = false
     @Published private(set) var why: String?
 
-    func load(_ items: [MktItem]) async {
+    func load(_ items: [MktItem], practice: Bool = false) async {
         let box = Markets.shared
         why = nil
-        let want = items.filter { bars[$0.id] == nil && box.prices($0.market) }
+        let want = items.filter { bars[$0.id] == nil && (practice ? box.full($0.market) : box.prices($0.market)) }
         guard !want.isEmpty else { return }
         busy = true; defer { busy = false }
         for i in want {
@@ -30,25 +30,33 @@ struct MktStudy<Top: View, Sheet: View>: View {
     let tool: MktTool
     @Binding var items: [MktItem]
     var most = 1
+    var folds = false
     @ViewBuilder var top: () -> Top
     @ViewBuilder var sheet: () -> Sheet
     @ObservedObject private var box = Markets.shared
     @State private var picking: MktPick?
     @State private var info: MktInfo?
 
-    init(_ tool: MktTool, _ items: Binding<[MktItem]>, most: Int = 1, @ViewBuilder top: @escaping () -> Top, @ViewBuilder sheet: @escaping () -> Sheet) {
-        self.tool = tool; _items = items; self.most = most; self.top = top; self.sheet = sheet
+    init(_ tool: MktTool, _ items: Binding<[MktItem]>, most: Int = 1, folds: Bool = false, @ViewBuilder top: @escaping () -> Top, @ViewBuilder sheet: @escaping () -> Sheet) {
+        self.tool = tool; _items = items; self.most = most; self.folds = folds; self.top = top; self.sheet = sheet
     }
 
     var body: some View {
-        MktPage(title: tool.name) {
+        MktPage(title: tool.name, folds: folds) {
             VStack(alignment: .leading, spacing: 12) {
                 if most > 0 { names }
                 top()
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 16)
         } sheet: {
-            if box.settings.sample, tool != .curve, tool != .bond { MktSampleNote() } else if tool.needsPrices, !items.isEmpty, !items.contains(where: { box.prices($0.market) }) { MktKeyCard() }
+            let strict = tool == .mix || tool.group == .options
+            if box.settings.sample, tool != .curve, tool != .bond { MktSampleNote() }
+            else if tool.needsPrices, !items.isEmpty, !items.contains(where: { strict ? box.full($0.market) : box.prices($0.market) }) {
+                if strict, items.contains(where: { $0.market == .india }) {
+                    MktKeyCard(text: "This needs the Upstox key", more: tool == .mix ? "NSE's free prices may be shown, but not used for a made-up holding. Shares of the US work with a free key."
+                               : "Options in India come from Upstox only. For the US a free key is enough.")
+                } else { MktKeyCard() }
+            }
             sheet()
         }
         .toolbar {
@@ -160,7 +168,7 @@ struct MktPicker: View {
 enum MktHue {
     static let all: [Color] = [.white, Color(red: 0.80, green: 0.95, blue: 0.35), Color(red: 0.45, green: 0.72, blue: 1.0),
                                Color(red: 1.0, green: 0.72, blue: 0.35), Color(red: 0.95, green: 0.56, blue: 0.82)]
-    static let v2: [Color] = [.white, .black, .white.opacity(0.55), .black.opacity(0.5), .white.opacity(0.32)]
+    static let v2: [Color] = [.white, .white.opacity(0.5), Color(uiColor: Skin.ui(0xFF4B63)), .white.opacity(0.3), Color(uiColor: Skin.ui(0xFF4B63)).opacity(0.55)]
     static func at(_ n: Int) -> Color { let l = Skin.v2 ? v2 : all; return l[n % l.count] }
 }
 

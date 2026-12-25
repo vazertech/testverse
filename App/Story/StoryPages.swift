@@ -159,6 +159,11 @@ struct TaleShare: View {
         return (MktSay.price(b.close, m), when + ", " + pc(b.close))
     }
 
+    private var tone: Color {
+        guard let first = bars.first, let last = bars.last else { return StoryInk.ink }
+        let from: Double = span == .day ? (box.quote(item)?.before ?? first.close) : first.close
+        return last.close < from ? StoryInk.act : StoryInk.ink
+    }
     private var chart: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -171,7 +176,7 @@ struct TaleShare: View {
             ZStack {
                 if bars.count > 1 {
                     StoryLineDrawing(line: Tale.Line(values: bars.map(\.close), base: span == .day ? box.quote(item)?.before : nil, read: { _ in ("", "") }),
-                                     draw: part, read: read, color: StoryInk.act, under: StoryInk.page, width: 2.6)
+                                     draw: part, read: read, color: tone, under: StoryInk.page, width: 2.6)
                 }
                 TaleFinger { x in
                     read = x
@@ -346,6 +351,9 @@ private struct TaleWebView: UIViewRepresentable {
         w.uiDelegate = context.coordinator
         w.allowsBackForwardNavigationGestures = false
         context.coordinator.watch(w)
+        #if targetEnvironment(simulator)
+        if StoryInk.forced { w.loadHTMLString(TaleShot.paper, baseURL: nil); door.inner = w.scrollView; return w }
+        #endif
         w.load(URLRequest(url: link, timeoutInterval: 25))
         door.inner = w.scrollView
         return w
@@ -415,7 +423,10 @@ struct TaleMorning: View {
             }
             if !night.isEmpty {
                 TaleTitle(text: "Last night")
-                ForEach(Array(night.enumerated()), id: \.offset) { n, r in TaleRow(name: r.name, value: r.value, last: n == night.count - 1) }
+                ForEach(Array(night.enumerated()), id: \.offset) { n, r in
+                    let long = r.value.count > 18
+                    TaleRow(name: r.name, small: long ? r.value : "", value: long ? "" : r.value, last: n == night.count - 1)
+                }
             }
             TaleMore(text: "Open your day") { MooRoute.open("routine") }
         }
@@ -443,16 +454,16 @@ struct TaleSlides: View {
     let slides: [StorySlide]
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(slides.enumerated()), id: \.offset) { _, s in
+            ForEach(Array(slides.enumerated()), id: \.offset) { at, s in
                 switch s {
                 case .big(let k, let n, let c, let b):
-                    TaleTitle(text: k, small: n)
+                    TaleTitle(text: k, small: n, first: at == 0)
                     if b.isEmpty { Text(c).font(.system(size: 17)).foregroundStyle(StoryInk.mut).padding(.horizontal, 20) } else { bars(b) }
                 case .bars(let k, let t, let b):
-                    TaleTitle(text: t.isEmpty ? k : t)
+                    TaleTitle(text: t.isEmpty ? k : t, first: at == 0)
                     bars(b)
                 case .list(let k, let t, let r):
-                    TaleTitle(text: t.isEmpty ? k : t)
+                    TaleTitle(text: t.isEmpty ? k : t, first: at == 0)
                     ForEach(Array(r.enumerated()), id: \.offset) { n, x in
                         TaleRow(name: x.title, small: x.note, note: x.key, act: x.hot, lines: 2, last: n == r.count - 1)
                     }
@@ -473,7 +484,7 @@ struct TaleWork: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(parts) { p in
-                TaleTitle(text: p.name, small: "\(p.items.count)")
+                TaleTitle(text: p.name, small: "\(p.items.count)", first: p.id == parts.first?.id)
                 ForEach(Array(p.items.prefix(8).enumerated()), id: \.element.key) { n, i in
                     TaleRow(name: i.title.isEmpty ? i.key : i.title, small: i.key + (i.state.isEmpty ? "" : ", " + i.state.replacingOccurrences(of: "_", with: " ")), value: "", note: day(i),
                             act: i.overdue, lines: 2, last: n == min(p.items.count, 8) - 1)

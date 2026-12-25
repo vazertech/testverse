@@ -79,10 +79,11 @@ struct V2Money: View {
 
     private var screen: some View {
         let sp = MoneyMonthSplit(stats: MoneyStats(book: store.book, month: month), book: store.book)
-        return V2TabPage("Money", refresh: { await pull() }) {
+        return V2TabPage("money", "Money", refresh: { await pull() }) {
             topButtons
+        } banner: {
+            banner(sp)
         } content: {
-            hero(sp)
             look
             recent
             buckets(sp)
@@ -103,25 +104,46 @@ struct V2Money: View {
         .accessibilityLabel("Add")
     }
 
-    private func hero(_ sp: MoneyMonthSplit) -> some View {
+    private func banner(_ sp: MoneyMonthSplit) -> some View {
         let plan: Double = store.book.budget
-        let part: Double? = plan > 0 ? sp.spent / plan : nil
-        let line: String = isThisMonth ? "Spent this month" : "Spent in " + V2MoneyDay.month(month)
-        return V2Hero(line, value: MoneyFmt.rupees(sp.spent.rounded()), part: part, note: heroNote(sp.spent, plan)) {
-            V2Button("Add expense", .white) { new(income: false) }
-            V2Button("Report", .black) { page = .report }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(MoneyFmt.rupees(sp.spent.rounded())).font(.system(size: 34, weight: .semibold)).kerning(-0.8).monospacedDigit()
+                        .contentTransition(.numericText())
+                    Text("spent").font(.system(size: 17, weight: .medium)).opacity(0.9)
+                }
+                .lineLimit(1).minimumScaleFactor(0.6)
+                Spacer(minLength: 4)
+                months
+            }
+            if plan > 0 { V2Meter(sp.spent / plan, on: .white, off: .white.opacity(0.3), height: 5).padding(.top, 8) }
+            Button { V2.haptic(); page = .report } label: {
+                HStack(spacing: 6) {
+                    Text(heroNote(sp.spent, plan)).font(.system(size: 16)).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 8)
+                    Text("Report").font(.system(size: 16, weight: .semibold))
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
         }
-        .overlay(alignment: .topTrailing) { arrows }
+        .padding(.horizontal, V2.side)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
         .modifier(V2MoneyFlick { n in shift(n) })
     }
 
-    private var arrows: some View {
+    private var months: some View {
         HStack(spacing: 0) {
             arrow("chevron.left", "The month before", off: false) { shift(-1) }
+            Text(month.formatted(.dateTime.month(.abbreviated))).font(.system(size: 16, weight: .semibold))
             arrow("chevron.right", "The month after", off: isThisMonth) { shift(1) }
         }
-        .padding(.trailing, 8)
-        .padding(.top, 2)
+        .fixedSize()
+        .padding(.trailing, -14)
     }
 
     private func arrow(_ icon: String, _ label: String, off: Bool, _ go: @escaping () -> Void) -> some View {
@@ -519,8 +541,8 @@ private struct V2MoneyBucketPage: View {
         let unit: String = goal > 0 ? "of " + MoneyFmt.rupees(goal.rounded()) : ""
         let change: String = isSaved ? (goal > 0 ? "Change goal" : "Set a goal") : (goal > 0 ? "Change plan" : "Set a plan")
         return V2Hero(V2MoneyDay.month(month), value: MoneySaving.signed(v.rounded(), full: true), unit: unit, part: part, note: note(v, now)) {
-            V2Button(isSaved ? "Add money" : "Add expense", .white) { add() }
-            V2Button(change, .black) { plan = BucketOpen(bucket: bucket, isNew: false) }
+            V2Button(isSaved ? "Add money" : "Add expense", .red) { add() }
+            V2Button(change, .dark) { plan = BucketOpen(bucket: bucket, isNew: false) }
         }
     }
 
