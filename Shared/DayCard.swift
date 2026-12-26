@@ -82,12 +82,18 @@ struct DayButtons: View {
     var body: some View {
         HStack(spacing: 10) {
             if let w = n.asks(over) {
-                Button(intent: DayStart(tag: w.tag)) { label(w.yes, scheme == .dark ? Color.black : Color.white, acc) }.buttonStyle(.plain)
+                yes(w) { label(w.yes, scheme == .dark ? Color.black : Color.white, acc) }
                 Button(intent: DayCancel(tag: w.tag)) { label("Cancel", Color.primary, quiet) }.buttonStyle(.plain)
             } else {
-                if let x = n.next { Button(intent: DayStart(tag: x.tag)) { label(x.early, Color.primary, quiet) }.buttonStyle(.plain) }
+                if let x = n.next { yes(x) { label(x.early, Color.primary, quiet) } }
                 if n.more && !over { Button(intent: DayMore(tag: n.tag)) { label("+15 min", Color.primary, quiet) }.buttonStyle(.plain) }
             }
+        }
+    }
+
+    @ViewBuilder private func yes<L: View>(_ w: DayWait, @ViewBuilder _ face: () -> L) -> some View {
+        if w.tag.hasSuffix("|bed") { Button(intent: DayBed(tag: w.tag), label: face).buttonStyle(.plain) } else {
+            Button(intent: DayStart(tag: w.tag), label: face).buttonStyle(.plain)
         }
     }
 
@@ -126,6 +132,22 @@ struct DayFace: View {
 
 struct DayStart: LiveActivityIntent {
     static let title: LocalizedStringResource = "Start"
+    static let isDiscoverable = false
+    @available(iOS 26.0, *) static var supportedModes: IntentModes { [.background, .foreground(.deferred)] }
+
+    @Parameter(title: "What") var tag: String
+
+    init() {}
+    init(tag: String) { self.tag = tag }
+
+    @MainActor func perform() async throws -> some IntentResult {
+        await LiveTimer.dayAct?(tag, "start")
+        return .result()
+    }
+}
+
+struct DayBed: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Going to bed"
     static let isDiscoverable = false
 
     @Parameter(title: "What") var tag: String

@@ -4,7 +4,8 @@ import SwiftUI
 extension V2Shots {
     static func today(_ name: String) -> AnyView? {
         guard name.hasPrefix("v2today") else { return nil }
-        let day = RTime.today(), made = madeUpToday(day)
+        let day = RTime.today()
+        var made = madeUpToday(day)
         switch name {
         case "v2today": return todayPage(V2Today(made: made))
         case "v2todayon":
@@ -17,6 +18,20 @@ extension V2Shots {
         case "v2todaylow":
             workOn(day)
             return todayPage(V2Today(at: "next", made: made))
+        case "v2todayticks", "v2todayedit":
+            workOn(day)
+            let store = RoutineStore.shared
+            if let a = store.answers(day)["brk1"] { store.undo(a) }
+            let later = store.blocks(day).filter { $0.start > RTime.nowRel() && store.canTick(day, $0) }
+            store.tick(day, Dictionary(later.dropFirst().prefix(2).map { ($0.key, true) }, uniquingKeysWith: { $1 }))
+            made.editing = name == "v2todayedit"
+            return todayPage(V2Today(at: "next", made: made))
+        case "v2todayinputs":
+            RoutineStore.shared.start(day, id: "lunch")
+            return AnyView(todayPage(V2Today(made: made)).task { RtInputs.shared.want(day, "lunch") })
+        case "v2todayreopen":
+            RoutineStore.shared.start(day, id: "lunch")
+            return AnyView(todayPage(V2Today(made: made)).task { _ = RtInputs.shared.reopen(day, "lunch") })
         case "v2todayswipe":
             workOn(day)
             let ahead = RoutineStore.shared.blocks(day).filter { $0.start > RTime.nowRel() }
@@ -33,6 +48,10 @@ extension V2Shots {
             workOn(day)
             RoutinePage.held["now"] = -176
             return todayPage(V2Today(made: made))
+        case "v2todaygoals":
+            workOn(day)
+            _ = Shots.year("")
+            return todayPage(V2Today(at: "year", made: made))
         case "v2todaymonth": return days(.month)
         case "v2todayyear": return days(.year)
         case "v2todaylife": return days(.life)

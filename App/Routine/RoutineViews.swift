@@ -164,6 +164,7 @@ struct RoutinePage: View {
     @ObservedObject private var look = Look.shared
     @State private var open: RBlock?
     @State private var sheet: String?
+    @State private var year: V2Days.Ask?
     @State private var act: Act?
     @State private var day = RTime.today()
     @State private var now = Date()
@@ -199,6 +200,10 @@ struct RoutinePage: View {
                 .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 40)
             }
             .background(Paper.page)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                V2GoalLine(day: day) { sheet = "goal" }.padding(.horizontal, 20).padding(.bottom, 4)
+                    .background(Paper.page.ignoresSafeArea(edges: .top))
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -212,6 +217,7 @@ struct RoutinePage: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) { menu }
             }
+            .fullScreenCover(item: $year) { a in V2Days(back: { year = nil }, pick: { d in year = nil; day = d }, ask: a) }
             .sheet(item: $open) { b in BlockSheet(day: day, block: b) }
             .sheet(item: $act) { a in
                 NavigationStack {
@@ -237,6 +243,7 @@ struct RoutinePage: View {
                 case "late": NavigationStack { LateSheet(day: day) }.presentationDetents([.medium, .large])
                 case "sunday": NavigationStack { SundaySheet(day: day) }.presentationDetents([.medium, .large])
                 case "week": NavigationStack { RoutineWeek() }
+                case "goal": NavigationStack { YearAimForm(day) { sheet = nil } }
                 case "ticks": NavigationStack { RtTickOff(day: day) { sheet = nil } }
                 case "alarms": NavigationStack { RtAlarms() }
                 case "timer": NavigationStack { RtTimerPage() }
@@ -260,6 +267,7 @@ struct RoutinePage: View {
                 }
                 Spacer(minLength: 8)
                 if !isToday { RtChip(title: "Today", on: false) { withAnimation(.snappy(duration: 0.2)) { day = RTime.today(now) } } }
+                RtChip(title: "Your year", on: false) { year = V2Days.Ask() }
             }
             RtWeekStrip(day: $day, today: RTime.today(now), tone: look.accent.color)
         }
@@ -394,7 +402,7 @@ struct RoutinePage: View {
     }
 
     private func show(_ b: RBlock) {
-        if GymRoom.opens(day, b) { GymStart.openGymPage() } else { open = b }
+        if GymRoom.opens(day, b) { GymStart.openGymPage() } else if !RtInputs.shared.reopen(day, b.id) { open = b }
     }
 
     private func drop(_ b: RBlock) {
@@ -408,6 +416,7 @@ struct RoutinePage: View {
     private func go(_ b: RBlock) {
         guard store.step(day, b, now).direct else { open = b; return }
         store.start(day, id: b.id)
+        RtInputs.shared.want(day, b.id)
         now = Date()
         Haptic.done()
         Task { await RoutineSync.shared.hush(day, b.key) }
@@ -535,7 +544,7 @@ struct RoutinePage: View {
         .onTapGesture { show(b) }
         .contextMenu {
             if let on {
-                Button { open = b } label: { Label(b.kind == "meal" ? "Change what you eat" : "Add details", systemImage: "square.and.pencil") }
+                Button { if !RtInputs.shared.reopen(day, b.id) { open = b } } label: { Label(b.kind == "meal" ? "Change what you eat" : "Change details", systemImage: "square.and.pencil") }
                 Button { sheet = "now" } label: { Label("Something else now", systemImage: "arrow.triangle.swap") }
                 if store.canAdd(on) { Button { store.more(day, id: b.id) } label: { Label("15 min more", systemImage: "plus") } }
                 if a == nil || a?.choice == "going" {
@@ -636,6 +645,7 @@ struct RoutinePage: View {
 
     private var menu: some View {
         Menu {
+            Button { year = V2Days.Ask() } label: { Label("Your year", systemImage: "circle.grid.3x3.fill") }
             Button { sheet = "calendar" } label: { Label("Calendar and shortcuts", systemImage: "calendar.badge.clock") }
             Button { sheet = "planDate" } label: { Label("Plan a date", systemImage: "calendar") }
             Button { sheet = "weekRules" } label: { Label("Weekday rules", systemImage: "calendar.badge.checkmark") }

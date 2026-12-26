@@ -328,6 +328,26 @@ struct ShotView: View {
             return AnyView(BlockSheet(day: day, block: lunch, full: true, plate: RtEaten(n: ["roti": 2, "dal": 1], order: ["roti", "dal"], typed: ["home pickle"])))
         case "foodsearch": return AnyView(BlockSheet(day: day, block: lunch, full: true, plate: RtEaten(n: ["roti": 3], order: ["roti"], q: "pan")))
         case "answer": return AnyView(BlockSheet(day: day, block: lunch, full: true))
+        case "inputsmeal", "inputsfood", "inputslist":
+            let b = find(Shots.name == "inputslist" ? "bath" : "lunch")
+            if b.id == "bath", let a = store.answers(day)["bath"] { store.undo(a) }
+            store.start(day, id: b.id)
+            let s = RtInputsState(day, b)
+            if Shots.name == "inputsfood" { s.turn(true); s.eaten = RtEaten(n: ["roti": 2, "dal": 1], order: ["roti", "dal"]) }
+            return AnyView(RtInputsPage(state: s) {})
+        case "inputswork", "inputsinstead", "inputsbreak", "inputsagain":
+            working(store, day, cur, 34)
+            if Shots.name == "inputsbreak" {
+                if let a = store.answers(day)["brk1"] { store.undo(a) }
+                store.start(day, id: "brk1")
+            }
+            if Shots.name == "inputsagain" { store.setNote(day, find("f1"), "Write the release note; waiting for the client's logo") }      // tapped again while it is on
+            let s = RtInputsState(day, find(Shots.name == "inputsbreak" ? "brk1" : "f1"), again: Shots.name == "inputsagain")
+            if Shots.name == "inputsinstead" { s.turn(true) } else if Shots.name == "inputswork" { s.pick("Fix the header on small phones") }
+            return AnyView(RtInputsPage(state: s, made: ["Fix the header on small phones", "Write the release note", "Check the new form"]) {})
+        case "yearplan", "yearpicked", "yearread", "yearempty", "yearwater", "yeardone", "yearmonth", "yearnext", "yearform", "yearformonce", "yearedit", "yeargoal":
+            return Shots.year(Shots.name)
+        case "yearday": return AnyView(RoutinePage())
         case "focus": return AnyView(BlockSheet(day: day, block: focus))
         case "bath": return AnyView(BlockSheet(day: day, block: find("bath")).onAppear { if let a = store.answers(day)["bath"] { store.undo(a) } })
         case "bed": return AnyView(BlockSheet(day: day, block: bed))
@@ -602,6 +622,11 @@ struct ShotView: View {
             store.answer(last, find("bed", last), "bed", at: "01:20")
             store.answer(day, find("wake", day), "up", rating: 5, at: "09:40", asleep: 15)
             return AnyView(BlockSheet(day: day, block: find("wake", day), full: true))
+        case "inputswake", "inputswakebed":
+            if Shots.name == "inputswake" { store.answer(last, find("bed", last), "bed", at: "01:20") }
+            store.move(day, find("wake", day), to: RTime.clock(cur - 50), every: false, push: false)
+            store.start(day, id: "wake")
+            return AnyView(RtInputsPage(state: RtInputsState(day, find("wake", day))) {})
         case "up", "upplain", "quick", "quickday":
             if Shots.name != "upplain" { store.answer(last, find("bed", last), "bed", at: "03:30") }
             if Shots.name.hasPrefix("quick") {

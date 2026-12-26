@@ -360,9 +360,11 @@ final class RoutineStore: ObservableObject {
         }
         let ids = blocks(a.day).filter { $0.key == a.block }.map { $0.id }
         change(a.day) { d in for id in ids { d.finished?[id] = nil } }
-        if !["wake", "meal"].contains(blocks(a.day).first { $0.key == a.block }?.kind ?? ""), !on().contains(where: { $0.day == a.day && $0.block.key == a.block }) {
+        if ["wake", "meal"].contains(blocks(a.day).first { $0.key == a.block }?.kind ?? "") {
+            change(a.day) { d in for id in ids { d.begun?[id] = nil } }
+        } else if !on().contains(where: { $0.day == a.day && $0.block.key == a.block }) {
             change(a.day) { d in for id in ids { d.begun?[id] = nil; d.started?[id] = nil } }
-        } else { change(a.day) { d in for id in ids { d.begun?[id] = nil } } }
+        }
         let next = RTime.add(a.day, 1)
         if a.block == "bed", dayData(next).late != nil, answers(next)["wake"] == nil { lateStart(next, nil) }
         write()
@@ -691,24 +693,27 @@ final class RoutineStore: ObservableObject {
         if p.count > 1, p[0] == RTime.today(), let b = blocks(p[0]).first(where: { $0.id == p[1] }) {
             switch act {
             case "more": if on().contains(where: { $0.tag == tag }) { more(p[0], id: b.id) }
-            case "start": start(p[0], id: b.id)
+            case "start":
+                start(p[0], id: b.id)
+                RtInputs.shared.want(p[0], b.id)
             case "cancel" where answers(p[0])[b.key] == nil:
                 cancel(p[0], b)
                 if answers(p[0])[b.key] != nil { askWhy(p[0], b) }
             default: break
             }
-            Task { await RoutineSync.shared.hush(p[0], b.key) }
+            RtInputs.after { await RoutineSync.shared.hush(p[0], b.key) }
         }
         live()
         await RoutineAlarms.shared.apply()
         await LiveTimer.settled()
-        await flush()
+        RtInputs.after { await RoutineStore.shared.flush() }
     }
 
     func startNow(_ day: String, id: String) -> Bool {
         guard day == RTime.today(), let b = blocks(day).first(where: { $0.id == id }), step(day, b).direct else { return false }
         start(day, id: id)
         Haptic.done()
+        RtInputs.shared.want(day, id)
         Task { await RoutineSync.shared.hush(day, b.key) }
         return true
     }
@@ -897,6 +902,7 @@ final class RoutineStore: ObservableObject {
         return answers(day)[b.key] != nil
     }
     func askWhy(_ day: String, _ b: RBlock) {
+        RtInputs.shared.close()
         askDay = day
         askBlock = b.id
         askWhat = "cancel"

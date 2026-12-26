@@ -153,11 +153,12 @@ struct V2TabPage<Trailing: View, Banner: View, Content: View>: View {
     let banner: () -> Banner
     let content: () -> Content
     private let plain: Bool
+    private let line: AnyView?
     @State private var small = false
     @State private var past: Bool
 
     init(_ tab: String, _ title: String, note: String = "", open: (() -> Void)? = nil, refresh: (() async -> Void)? = nil,
-         plain: Bool = false,
+         plain: Bool = false, line: AnyView? = nil,
          @ViewBuilder trailing: @escaping () -> Trailing, @ViewBuilder banner: @escaping () -> Banner,
          @ViewBuilder content: @escaping () -> Content) {
         self.tab = tab
@@ -166,6 +167,7 @@ struct V2TabPage<Trailing: View, Banner: View, Content: View>: View {
         self.open = open
         self.refresh = refresh
         self.plain = plain
+        self.line = line
         _past = State(initialValue: plain)
         self.trailing = trailing
         self.banner = banner
@@ -175,6 +177,10 @@ struct V2TabPage<Trailing: View, Banner: View, Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             top
+            if let line {
+                line.padding(.horizontal, V2.side).padding(.bottom, 4)
+                    .foregroundStyle(past ? Skin.ink : Color.white).background(past ? Skin.page : Skin.top)
+            }
             ScrollViewReader { roll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -248,9 +254,9 @@ struct V2TabPage<Trailing: View, Banner: View, Content: View>: View {
 }
 
 extension V2TabPage where Banner == EmptyView {
-    init(_ tab: String, _ title: String, note: String = "", open: (() -> Void)? = nil, refresh: (() async -> Void)? = nil,
+    init(_ tab: String, _ title: String, note: String = "", open: (() -> Void)? = nil, refresh: (() async -> Void)? = nil, line: AnyView? = nil,
          @ViewBuilder trailing: @escaping () -> Trailing, @ViewBuilder content: @escaping () -> Content) {
-        self.init(tab, title, note: note, open: open, refresh: refresh, plain: true, trailing: trailing, banner: { EmptyView() }, content: content)
+        self.init(tab, title, note: note, open: open, refresh: refresh, plain: true, line: line, trailing: trailing, banner: { EmptyView() }, content: content)
     }
 }
 
@@ -286,12 +292,6 @@ struct V2ActiveRow<Trailing: View>: View {
         .foregroundStyle(Skin.ink)
         .padding(.horizontal, V2.side)
         .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
-    }
-}
-
-struct V2TightLabel: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 6) { configuration.icon; configuration.title }
     }
 }
 
@@ -639,13 +639,18 @@ struct V2Section<Content: View>: View {
     var count: String
     var link: String
     var go: (() -> Void)?
+    var edit: String
+    var onEdit: (() -> Void)?
     let content: () -> Content
 
-    init(_ title: String, count: String = "", link: String = "", go: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
+    init(_ title: String, count: String = "", link: String = "", go: (() -> Void)? = nil, edit: String = "", onEdit: (() -> Void)? = nil,
+         @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.count = count
         self.link = link
         self.go = go
+        self.edit = edit
+        self.onEdit = onEdit
         self.content = content
     }
 
@@ -655,13 +660,8 @@ struct V2Section<Content: View>: View {
                 Text(title).font(.system(size: 19, weight: .semibold)).kerning(-0.3).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 if !count.isEmpty { Text(count).font(.system(size: 15)).foregroundStyle(Skin.mut).monospacedDigit() }
-                if !link.isEmpty, let go {
-                    Button { V2.haptic(); go() } label: {
-                        Text(link).font(.system(size: 16, weight: .medium)).foregroundStyle(Skin.act)
-                            .padding(.vertical, 8).padding(.leading, 12).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
+                if !edit.isEmpty, let onEdit { V2Link(edit, go: onEdit) }
+                if !link.isEmpty, let go { V2Link(link, go: go) }
             }
             .frame(minHeight: 36)
             .padding(.horizontal, V2.side)
@@ -673,10 +673,30 @@ struct V2Section<Content: View>: View {
     }
 }
 
+struct V2Link: View {
+    let title: String
+    let go: () -> Void
+
+    init(_ title: String, go: @escaping () -> Void) {
+        self.title = title
+        self.go = go
+    }
+
+    var body: some View {
+        Button { V2.haptic(); go() } label: {
+            Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(Skin.act).lineLimit(1)
+                .padding(.vertical, 8).padding(.leading, 12).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 struct V2Names<T: Hashable>: View {
     let names: [(T, String)]
     @Binding var pick: T
     var count = ""
+    var link = ""
+    var go: () -> Void = {}
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -698,6 +718,7 @@ struct V2Names<T: Hashable>: View {
             }
             Spacer(minLength: 8)
             if !count.isEmpty { Text(count).font(.system(size: 15)).foregroundStyle(Skin.mut).monospacedDigit() }
+            if !link.isEmpty { V2Link(link, go: go) }
         }
         .padding(.horizontal, V2.side)
     }

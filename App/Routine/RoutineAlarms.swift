@@ -198,7 +198,7 @@ final class RoutineAlarms: ObservableObject {
         var ring: [String: Routine.Ring] = [:]
         var want: [RoutineSet] = []
         for r in toSet(now).sorted(by: { (Routine.rank($0, now), $0.at) < (Routine.rank($1, now), $1.at) }) {
-            let says = Self.title(r.block, store: store, again: r.n, day: r.day) + "|" + Routine.press(r.block.kind).text + "|\(secs)|v2"
+            let says = Self.title(r.block, store: store, again: r.n, day: r.day) + "|" + Routine.press(r.block.kind).text + "|\(secs)|v3"
             let s = RoutineSet(at: Int(r.at.timeIntervalSince1970), day: r.day, block: r.block.id, says: says)
             ring[s.key] = r
             want.append(s)
@@ -264,7 +264,8 @@ final class RoutineAlarms: ObservableObject {
                                yes: AlarmButton(text: LocalizedStringResource(stringLiteral: press.text), textColor: .black, systemImageName: press.icon))
         let attributes = AlarmAttributes<RoutineRing>(presentation: AlarmPresentation(alert: alert),
                                                       metadata: RoutineRing(day: r.day, block: r.block.id), tintColor: Skin.c(.orange))
-        let go = RoutineRingStart(alarmID: id.uuidString, day: r.day, block: r.block.id)
+        let go: any LiveActivityIntent = r.block.kind == "bed" ? RoutineRingBed(alarmID: id.uuidString, day: r.day, block: r.block.id)
+            : RoutineRingStart(alarmID: id.uuidString, day: r.day, block: r.block.id)
         let config = AlarmManager.AlarmConfiguration<RoutineRing>(
             countdownDuration: nil, schedule: .fixed(r.at), attributes: attributes,
             stopIntent: RoutineRingStop(alarmID: id.uuidString, day: r.day, block: r.block.id),
@@ -474,10 +475,7 @@ struct RoutineRingAnswer: LiveActivityIntent {
         let d = day, b = block
         await MainActor.run {
             RoutineStore.shared.start(d, id: b)
-            RoutineStore.shared.askDay = d
-            RoutineStore.shared.askBlock = b
-            RoutineStore.shared.askWhat = ""
-            MooLink.shared.tab = "routineask"
+            RtInputs.shared.want(d, b)
         }
         await RoutineAlarms.shared.apply()
         await RoutineSync.shared.hush(d, b)
@@ -488,6 +486,34 @@ struct RoutineRingAnswer: LiveActivityIntent {
 @available(iOS 26.0, *)
 struct RoutineRingStart: LiveActivityIntent {
     static let title: LocalizedStringResource = "Start"
+    static var supportedModes: IntentModes { [.background, .foreground(.deferred)] }
+    @Parameter(title: "Alarm") var alarmID: String
+    @Parameter(title: "Day") var day: String
+    @Parameter(title: "Block") var block: String
+    init(alarmID: String, day: String, block: String) { self.alarmID = alarmID; self.day = day; self.block = block }
+    init() {}
+    func perform() async throws -> some IntentResult {
+        if let id = UUID(uuidString: alarmID) { try? AlarmManager.shared.stop(id: id) }
+        let d = day, b = block
+        await MainActor.run {
+            RoutineStore.shared.start(d, id: b)
+            RtInputs.shared.want(d, b)
+        }
+        await RoutineAlarms.shared.apply()
+        await LiveTimer.settled()
+        await MainActor.run {
+            RtInputs.after {
+                await RoutineSync.shared.hush(d, b)
+                await RoutineStore.shared.flush()
+            }
+        }
+        return .result()
+    }
+}
+
+@available(iOS 26.0, *)
+struct RoutineRingBed: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Going to bed"
     @Parameter(title: "Alarm") var alarmID: String
     @Parameter(title: "Day") var day: String
     @Parameter(title: "Block") var block: String
@@ -498,7 +524,7 @@ struct RoutineRingStart: LiveActivityIntent {
         let d = day, b = block
         await MainActor.run { RoutineStore.shared.start(d, id: b) }
         await RoutineAlarms.shared.apply()
-        if b == "bed" { await MainActor.run { RoutineAlarms.shared.goodNight(d) } }
+        await MainActor.run { RoutineAlarms.shared.goodNight(d) }
         await LiveTimer.settled()
         await RoutineSync.shared.hush(d, b)
         await RoutineStore.shared.flush()

@@ -17,6 +17,7 @@ struct MooApp: App {
         UNUserNotificationCenter.current().setNotificationCategories([PlannedCalls.categories()])
         _ = CallRing.shared
         LiveTimer.gymDone = { GymBook.shared.tickNext() }
+        RtInputs.shared.begin()
         LiveTimer.dayAct = { tag, act in await RoutineStore.shared.liveButton(tag, act) }
     }
     var body: some Scene { WindowGroup { first } }
@@ -307,7 +308,7 @@ final class TabState: ObservableObject {
             chats = (t["chats"] as? String) ?? ""
             updates = PulseStore.shared.badge ?? ((t["updates"] as? String) ?? "")
         }
-        if let c = d["call"] as? Bool { inCall = c; if c { pc = false; StoryStage.drop() } }
+        if let c = d["call"] as? Bool { inCall = c; if c { pc = false; StoryStage.drop(); RtInputs.shared.close() } }
         if let s = d["me"] as? String {
             if let i = s.range(of: "base64,"), let data = Data(base64Encoded: String(s[i.upperBound...])),
                let img = UIImage(data: data) {
@@ -571,6 +572,7 @@ enum MooRoute {
         let link = MooLink.shared, bar = TabState.shared
         let parts = what.split(separator: "/").map(String.init)
         guard let key = parts.first, free.contains(link.tab) else { return }
+        if key != "routine" { RtInputs.shared.close() }
         if ["money", "pc", "chats", "updates", "health", "journal", "gym", "pulse", "todo"].contains(key) {
             bar.dismissPageDrawers()
         }
@@ -598,6 +600,8 @@ enum MooRoute {
             if parts.count > 3, parts[3] == "cancel", let b = RoutineStore.shared.blocks(parts[1]).first(where: { $0.id == parts[2] }),
                !RoutineStore.shared.drop(parts[1], b) { return }
 
+            if parts.count == 3 || parts.count == 4 && parts[3] == "details", RtInputs.shared.takes(parts[1], parts[2]) { return }
+            RtInputs.shared.close()
             if parts.count == 3, let b = RoutineStore.shared.blocks(parts[1]).first(where: { $0.id == parts[2] }), GymRoom.opens(parts[1], b) {
                 GymStart.openGymPage()
                 return
