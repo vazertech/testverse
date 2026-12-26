@@ -17,10 +17,22 @@ extension RoutineStore {
 
 struct V2Days: View {
     enum Span: Hashable { case month, year, life }
+    struct Ask: Identifiable {
+        let id = UUID()
+        var day = ""
+        var goal: String?
+        var add = false
+    }
+    private struct Form: Identifiable { let id = UUID(); let goal: YearGoal?; let year: Int }
+    private struct Aim: Identifiable { let id = UUID(); let day: String; let yearly: Bool }
 
     let back: () -> Void
     let pick: (String) -> Void
     @ObservedObject private var store = RoutineStore.shared
+    @ObservedObject private var goals = YearStore.shared
+    @State private var chosen: String?
+    @State private var form: Form?
+    @State private var aim: Aim?
     @AppStorage("kosmos.born") private var born = ""
     @State private var span: Span
     @State private var focus: String
@@ -32,13 +44,17 @@ struct V2Days: View {
     @State private var profile = ""
     private let today = RTime.today()
     private let made: Bool
+    private let adds: Bool
 
-    init(back: @escaping () -> Void, pick: @escaping (String) -> Void, span: Span = .month, made: (born: String, counts: [String: Int])? = nil) {
+    init(back: @escaping () -> Void, pick: @escaping (String) -> Void, span: Span = .year, ask: Ask = Ask(), made: (born: String, counts: [String: Int])? = nil) {
         self.back = back
         self.pick = pick
         self.made = made != nil
         _span = State(initialValue: span)
-        _focus = State(initialValue: RTime.today())
+        let day = ask.day.isEmpty ? RTime.today() : ask.day
+        _focus = State(initialValue: day)
+        _chosen = State(initialValue: ask.goal)
+        adds = ask.add
         _counts = State(initialValue: made?.counts ?? [:])
         _profile = State(initialValue: made?.born ?? "")
     }
@@ -57,8 +73,20 @@ struct V2Days: View {
         }
         .v2HealthDigits()
         .task { await load() }
+        .task {
+            guard adds else { return }
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            form = Form(goal: nil, year: y)
+        }
         .onChange(of: focus) { _, _ in fill() }
         .onChange(of: span) { _, s in if s != .life { decade = nil } }
+        .onChange(of: y) { _, _ in chosen = nil }
+        .sheet(item: $form) { f in
+            NavigationStack { YearForm(f.goal, year: f.year) { form = nil } }.presentationDragIndicator(.visible)
+        }
+        .sheet(item: $aim) { a in
+            NavigationStack { YearAimForm(a.day, yearly: a.yearly) { aim = nil } }.presentationDragIndicator(.visible)
+        }
     }
 
     private var birthday: String { profile.isEmpty ? born : profile }
@@ -83,8 +111,12 @@ struct V2Days: View {
         return m == 2 && d == 29 && !leap ? text(y, 3, 1) : text(y, m, d)
     }
 
+    private var picked: YearGoal? { goals.goals.first { $0.id == chosen } }
+    private var hits: Set<String>? { picked.map { Set(goals.hits($0)) } }
+
     private func load() async {
         guard !made else { fill(); return }
+        goals.count()
         profile = BodyStore.shared.value("birthday")
         if let d = ApiCache.get("/api/journal/timeline")?.0 { take((try? JSONSerialization.jsonObject(with: d)) as? [String: Any]) }
         fill()
@@ -134,6 +166,8 @@ struct V2Days: View {
                 }
             }
             .frame(minHeight: 44)
+            let of = span == .life ? today : focus
+            V2GoalLine(day: of, yearly: span == .year) { aim = Aim(day: of, yearly: span == .year) }
             V2Meter(Double(gone) / Double(all), on: .white, off: .white.opacity(0.3), height: 5).padding(.top, 6)
             Text(line).font(.system(size: 15)).monospacedDigit().opacity(0.9).padding(.top, 9)
         }
@@ -165,6 +199,7 @@ struct V2Days: View {
         let days = V2HealthDay.list(first, V2HealthDay.add(Self.after(y, m), -1))
         let empty = V2HealthDay.weekday(first)
         let all: [String] = (0..<empty).map { _ in "" } + days
+        let own = hits
         let weeks: [[String]] = stride(from: 0, to: all.count, by: 7).map { a in (a..<(a + 7)).map { $0 < all.count ? all[$0] : "" } }
         return VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 2) {
@@ -175,14 +210,24 @@ struct V2Days: View {
                 }
                 ForEach(weeks.indices, id: \.self) { w in
                     HStack(spacing: 0) {
-                        ForEach(0..<7, id: \.self) { i in slot(weeks[w][i]) }
+                        ForEach(0..<7, id: \.self) { i in slot(weeks[w][i], own) }
                     }
                 }
             }
             .padding(.horizontal, 12)
             .padding(.top, 4)
-            Text(monthLine(days)).font(.system(size: 15)).foregroundStyle(Skin.mut).fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, V2.side).padding(.top, 14)
+            if let g = picked, let own {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(g.text + ": \(days.filter { own.contains($0) }.count) this month").font(.system(size: 15)).foregroundStyle(Skin.mut)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    V2Link("Show all") { withAnimation(.snappy(duration: 0.2)) { chosen = nil } }
+                }
+                .padding(.horizontal, V2.side).padding(.top, 8)
+            } else {
+                Text(monthLine(days)).font(.system(size: 15)).foregroundStyle(Skin.mut).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, V2.side).padding(.top, 14)
+            }
             if MooLink.shared.paired {
                 V2Row("Journal", sub: "What you wrote, newest first", lead: .icon("book.closed.fill"), last: true, action: { back(); V2Web.open("updates", "journal") })
                     .padding(.top, 10)
@@ -190,26 +235,27 @@ struct V2Days: View {
         }
     }
 
-    @ViewBuilder private func slot(_ d: String) -> some View {
-        if d.isEmpty { Color.clear.frame(maxWidth: .infinity, minHeight: 58, maxHeight: 58) } else { cell(d) }
+    @ViewBuilder private func slot(_ d: String, _ own: Set<String>?) -> some View {
+        if d.isEmpty { Color.clear.frame(maxWidth: .infinity, minHeight: 58, maxHeight: 58) } else { cell(d, own) }
     }
 
-    private func cell(_ d: String) -> some View {
+    private func cell(_ d: String, _ own: Set<String>?) -> some View {
         let now = d == today, ahead = d > today, n = counts[d] ?? 0
+        let part: Double = own.map { $0.contains(d) ? 1 : 0 } ?? shares[d] ?? 0
         return Button { V2.haptic(); pick(d) } label: {
             VStack(spacing: 4) {
                 Text(String(Int(d.suffix(2)) ?? 0)).font(.system(size: 17, weight: now ? .semibold : .medium)).monospacedDigit()
                     .foregroundStyle(now ? Color.white : ahead ? Skin.mut : Skin.ink)
                     .frame(width: 36, height: 36)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(now ? Skin.red : Color.clear))
-                V2Meter(shares[d] ?? 0, on: now ? Skin.red : Skin.ink, off: ahead ? Color.clear : Skin.soft2, height: 4).frame(width: 24)
+                V2Meter(part, on: now ? Skin.red : Skin.ink, off: ahead ? Color.clear : Skin.soft2, height: 4).frame(width: 24)
             }
             .frame(maxWidth: .infinity, minHeight: 58)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(V2HealthDay.full(d))
-        .accessibilityValue(ahead ? "Ahead" : "\(Int(((shares[d] ?? 0) * 100).rounded())) percent done" + (n > 0 ? ", \(n) in your journal" : ""))
+        .accessibilityValue(ahead ? "Ahead" : "\(Int((part * 100).rounded())) percent done" + (n > 0 ? ", \(n) in your journal" : ""))
     }
 
     private func monthLine(_ days: [String]) -> String {
@@ -219,26 +265,57 @@ struct V2Days: View {
     }
 
     private var year: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let own = hits, mine = goals.of(y)
+        return VStack(alignment: .leading, spacing: 0) {
+            resolutions(mine)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: 3), spacing: 18) {
-                ForEach(1...12, id: \.self) { k in small(k) }
+                ForEach(1...12, id: \.self) { k in small(k, own, due(k, mine)) }
             }
             .padding(.horizontal, V2.side)
-            .padding(.top, 8)
+            .padding(.top, mine.isEmpty ? 14 : 18)
             legend
         }
     }
 
-    private func small(_ k: Int) -> some View {
+    @ViewBuilder private func resolutions(_ mine: [YearGoal]) -> some View {
+        let now = Int(today.prefix(4)) ?? 2026, last = goals.of(y - 1).filter { $0.many || $0.done.isEmpty }
+        let next = y == now && today.dropFirst(5).prefix(2) == "12"
+        if !mine.isEmpty || y >= now {
+            V2Section("Resolutions", count: mine.isEmpty || next ? "" : "\(mine.filter { goals.state($0).met }.count) of \(mine.count) done",
+                      link: next ? "Plan \(String(y + 1))" : "", go: { step(1) }) {
+                if mine.isEmpty {
+                    V2Row("Add a resolution", sub: "What do you want from \(String(y))?", lead: .icon("plus"), last: last.isEmpty,
+                          action: { form = Form(goal: nil, year: y) })
+                    if !last.isEmpty {
+                        V2Row("Take over \(String(y - 1))'s", sub: V2YearSection.count(last.count) + ", counted anew", lead: .icon("arrow.uturn.right"), last: true,
+                              action: { withAnimation(.snappy(duration: 0.2)) { goals.carry(to: y) } })
+                    }
+                } else {
+                    V2YearTiles(goals: mine, pick: $chosen, add: { form = Form(goal: nil, year: y) })
+                    if let g = picked, g.year == y { V2YearPicked(goal: g) { form = Form(goal: g, year: y) } }
+                }
+            }
+        }
+    }
+
+    private func due(_ k: Int, _ mine: [YearGoal]) -> Int {
+        let there = mine.filter { !$0.many && $0.by == k && (chosen == nil || chosen == $0.id) }
+        return there.isEmpty ? 0 : there.contains { $0.done.isEmpty } ? 1 : 2
+    }
+
+    private func small(_ k: Int, _ own: Set<String>?, _ due: Int) -> some View {
         let first = Self.text(y, k), n = V2HealthDay.apart(first, Self.after(y, k)), lead = V2HealthDay.weekday(first)
         let days = V2HealthDay.list(first, V2HealthDay.add(first, n - 1))
-        let tones: [Int] = days.map { tone($0) }
+        let tones: [Int] = days.map { tone($0, own ?? logged) }
         return Button {
             V2.haptic()
             withAnimation(.snappy(duration: 0.2)) { focus = first; span = .month }
         } label: {
             VStack(alignment: .leading, spacing: 6) {
-                Text(V2HealthDay.mon(first)).font(.system(size: 16, weight: .semibold)).foregroundStyle(first > today ? Skin.mut : Skin.ink)
+                HStack(spacing: 5) {
+                    Text(V2HealthDay.mon(first)).font(.system(size: 16, weight: .semibold)).foregroundStyle(first > today ? Skin.mut : Skin.ink)
+                    if due > 0 { Image(systemName: "flag.fill").font(.system(size: 11, weight: .semibold)).foregroundStyle(due == 1 ? Skin.act : Skin.mut) }
+                }
                 Canvas { c, s in
                     let w = s.width / 7
                     for (i, t) in tones.enumerated() {
@@ -252,10 +329,10 @@ struct V2Days: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .accessibilityLabel(V2HealthDay.month(first))
+        .accessibilityLabel(V2HealthDay.month(first) + (due == 1 ? ", something to finish" : ""))
     }
 
-    private func tone(_ d: String) -> Int { d == today ? 3 : d > today ? 0 : logged.contains(d) ? 2 : 1 }
+    private func tone(_ d: String, _ own: Set<String>) -> Int { d == today ? 3 : d > today ? 0 : own.contains(d) ? 2 : 1 }
 
     private static func color(_ t: Int) -> Color {
         switch t {
@@ -267,8 +344,9 @@ struct V2Days: View {
     }
 
     private var legend: some View {
-        HStack(spacing: 16) {
-            ForEach([(2, "Logged"), (1, "Passed"), (3, "Today"), (0, "Ahead")], id: \.0) { t, w in
+        let full = span == .year && picked != nil ? "Did it" : "Logged"
+        return HStack(spacing: 16) {
+            ForEach([(2, full), (1, "Passed"), (3, "Today"), (0, "Ahead")], id: \.0) { t, w in
                 HStack(spacing: 6) {
                     Circle().fill(Self.color(t)).frame(width: 9, height: 9)
                     Text(w).font(.system(size: 14)).foregroundStyle(Skin.mut)

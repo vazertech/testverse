@@ -40,11 +40,14 @@ jobs:
           xcrun simctl install "$dev" "$app"
           id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
           mkdir shots
-          ONLY="tale"
+          ONLY="year v2today inputs seen"
           LOOK=""
           parts=" "; n=0
           shoot() {
-            if [ "$ONLY" != "v2" ]; then case "$1" in "$ONLY"*) ;; *) return 0 ;; esac; fi
+            if [ -n "$ONLY" ] && [ "$ONLY" != "v2" ]; then
+              take=""; for o in $ONLY; do case "$1" in "$o"*) take=1 ;; esac; done
+              if [ -z "$take" ]; then return 0; fi
+            fi
             case "$parts" in *" $1="*) ;; *) n=$((n + 1)); parts="$parts$1=$((n % 2 + 1)) " ;; esac
             case "$parts" in *" $1=$PART "*) ;; *) return 0 ;; esac
             h=$((10#$(date -u +%H))); off=$((${4:-13} - h))
@@ -73,22 +76,32 @@ jobs:
           xcrun simctl ui "$dev" appearance light
           SIMCTL_CHILD_MOO_SHOT=day xcrun simctl launch "$dev" "$id" || true
           sleep 75
-          V2="v2root-chats v2root-pulse v2root-health v2root-updates v2root-money v2root-you v2root-pc v2setup v2sheet v2today v2todayon v2todaynone v2todayday v2todaylow v2todaytasks v2todayred v2todayleft v2todayswipe v2todaylow2 v2todaymonth v2todayyear v2todaylife v2health v2healthlow v2weight v2weightlow v2targets v2targetsweek v2weightlist v2weightlog v2targetsone v2money v2moneylow v2moneyempty v2you v2youlow v2ring v2ringjoin v2ringfail v2callend day answer onsheet alarms gymhome gymplan gymwork plate mktlist mktboard mktstock mktswing mktmap mktcurve mktpaper mktlistsmall mktstockhalf mktstocksmall mktchart mktchartall mktchartwide mktchartalert mktratessmall mktkeys"
+          V2="v2root-chats v2root-pulse v2root-health v2root-updates v2root-money v2root-you v2root-pc v2setup v2sheet v2today v2todayon v2todayticks v2todayedit v2todayinputs v2todayreopen v2todaynone v2todayday v2todaylow v2todaytasks v2todayred v2todayleft v2todayswipe v2todaylow2 v2todaygoals v2todaymonth v2todayyear v2todaylife v2health v2healthlow v2weight v2weightlow v2targets v2targetsweek v2weightlist v2weightlog v2targetsone v2money v2moneylow v2moneyempty v2you v2youlow v2ring v2ringjoin v2ringfail v2callend day answer onsheet alarms gymhome gymplan gymwork plate mktlist mktboard mktstock mktswing mktmap mktcurve mktpaper mktlistsmall mktstockhalf mktstocksmall mktchart mktchartall mktchartwide mktchartalert mktratessmall mktkeys"
           TALE="talerow talerowend talerowseen talemarket talemarketmid talemarketopen talemarketread taledollar taledollaropen taleshare taleshareopen talenews talenewsopen talenewsshort taletopic taletopicopen talemoney talemoneyopen talemorning talemorningopen taleworkout taleworkoutopen talework taleworkopen talepulse talepulseopen talehers talehersopen talewait talegrow talepicture taleside taledown"
           DECK="v2deck v2deckhold v2deckmute v2decktops v2deckmakeup v2deckposes v2deckview v2decklight v2decktalk v2deckaway"
           GM="gmailpin gmailpinall gmailpick"
+          PUT="inputsmeal inputsfood inputslist inputswork inputsinstead inputsbreak inputsagain"
+          YEAR="yearplan yearpicked yearread yearempty yearwater yeardone yearmonth yearnext yearform yearformonce yearedit yeargoal"
           LOOK=v2
           for s in $V2; do w=6; case $s in v2root*) w=35 ;; mkt*) w=10 ;; esac; shoot $s $s-v2 $w; done
           for s in $TALE; do shoot $s $s 6; done
           for s in $GM; do shoot $s $s-v2 6; done
+          for s in $PUT; do shoot $s $s-v2 6; done
+          for s in inputswake inputswakebed; do shoot $s $s-v2 6 11; done
+          for s in $YEAR; do shoot $s $s-v2 6; done
           for s in $DECK; do shoot $s $s 6; done
           xcrun simctl ui "$dev" appearance dark
           for s in $V2; do w=6; case $s in v2root*) w=35 ;; mkt*) w=10 ;; esac; shoot $s $s-v2-dark $w; done
           for s in $TALE; do shoot $s $s-dark 6; done
           for s in $GM; do shoot $s $s-v2-dark 6; done
+          for s in inputsmeal inputswork inputsagain; do shoot $s $s-v2-dark 6; done
+          shoot inputswake inputswake-v2-dark 6 11
+          for s in yearpicked yearnext yearform; do shoot $s $s-v2-dark 6; done
           LOOK=""
           xcrun simctl ui "$dev" appearance light
           for s in $GM; do shoot $s $s 6; done
+          for s in inputsmeal inputswork; do shoot $s $s 6; done
+          for s in yearday yearpicked yearform; do shoot $s $s 6; done
           if [ "$ONLY" = "v2" ]; then exit 0; fi
           MKT="mktlist mktlistlow mktstocklow mkttools mktcompare mktpast mktswing mktbeta mktmonths mktdrops mktaccounts mktworth mktideas mktcrowd mktmap mktmovers mktscreen mkttogether mktcalendar mktimpact mktcurve mktmoney mktbond mktmix mktalerts"
           for s in $MKT; do shoot $s $s; done
@@ -125,6 +138,10 @@ jobs:
           ./parity tools/parity/cases.json
           swiftc -o weekdays App/Routine/RoutineModel.swift App/Routine/RoutinePlan.swift App/Routine/RoutineWeekRule.swift tools/parity/week/main.swift
           ./weekdays
+          swiftc -o inputs App/Routine/RoutineModel.swift App/Routine/RoutinePlan.swift App/Routine/RoutineInputsRule.swift tools/parity/inputs/main.swift
+          ./inputs
+          swiftc -o yearcount App/Routine/RoutineModel.swift App/Routine/RoutinePlan.swift App/Routine/YearGoals.swift tools/parity/year/main.swift
+          ./yearcount
           swiftc -o gymparity App/Gym/GymLoad.swift tools/parity/gym/main.swift
           ./gymparity tools/parity/gym_cases.json
           swiftc -O -o storysums App/Story/StoryMath.swift tools/parity/story/main.swift

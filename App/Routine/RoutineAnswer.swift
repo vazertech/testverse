@@ -134,7 +134,7 @@ struct BlockSheet: View {
                     Button { if writing { typing = false; withAnimation { writing = false } } else { close() } } label: { Image(systemName: writing ? "chevron.left" : "xmark") }
                         .accessibilityLabel(writing ? "Back" : "Close")
                 }
-                if !writing {
+                if !writing && !(told && !asksHow) {
                     ToolbarItem(placement: .topBarTrailing) { Button("Edit") { saveStars(); saveNote(); sheet = "edit" } }
                 }
                 if !writing && hasMore {
@@ -402,7 +402,11 @@ struct BlockSheet: View {
                     .disabled(block.kind == "meal" ? eaten.isEmpty : other.isEmpty)
             }
         } else if told {
-            if asksHow { dock { RtButton(title: noted || rating != nil ? "Save" : "OK") { saveStars(); saveNote(); close() } } }
+            dock {
+                if asksHow { RtButton(title: noted || rating != nil ? "Save" : "OK") { saveStars(); saveNote(); close() } } else {
+                    RtButton(title: "Edit", strong: false) { sheet = "edit" }
+                }
+            }
         } else if let on {
             if noted { dock { RtButton(title: "Save details") { saveNote(); Haptic.done(); typing = false } } } else if let n = on.then, store.step(day, n).direct {
                 dock {

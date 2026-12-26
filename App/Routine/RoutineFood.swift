@@ -112,6 +112,7 @@ struct RtFoodPicker: View {
     let plan: String
     let meals: [String]
     var rules: [RtWeekRule] = []
+    var title = "What did you eat?"
     @State private var cat = ""
     @State private var often: [RtFood] = []
     @FocusState private var typing: Bool
@@ -124,7 +125,7 @@ struct RtFoodPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            RtHeading(text: "What did you eat?")
+            if !title.isEmpty { RtHeading(text: title) }
             search
             if !eaten.typed.isEmpty { typedOnes }
             if q.isEmpty { kinds }
