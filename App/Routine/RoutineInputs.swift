@@ -24,7 +24,8 @@ import UIKit
     private func block(_ m: RtInputsRule.Mark) -> RBlock? {
         let store = RoutineStore.shared
         guard let b = store.blocks(m.day).first(where: { $0.id == m.block }), RtInputsRule.due(m, kind: b.kind, now: Date()) else { return nil }
-        return (b.kind == "wake" ? store.answers(m.day)[b.key]?.choice == "up" : store.onNow(m.day, b) != nil) ? b : nil
+        let said = store.answers(m.day)[b.key]?.choice
+        return (b.kind == "wake" ? said == "up" : store.onNow(m.day, b) != nil || RtInputsRule.allDay(b, choice: said, day: m.day, now: Date())) ? b : nil
     }
 
     private func asked(_ day: String, _ id: String) -> RBlock? {
@@ -41,7 +42,9 @@ import UIKit
     }
 
     func reopen(_ day: String, _ id: String) -> Bool {
-        guard let b = asked(day, id), !GymRoom.opens(day, b), RoutineStore.shared.onNow(day, b) != nil else { return false }
+        let store = RoutineStore.shared
+        guard let b = asked(day, id), !GymRoom.opens(day, b),
+              store.onNow(day, b) != nil || RtInputsRule.allDay(b, choice: store.answers(day)[b.key]?.choice, day: day, now: Date()) else { return false }
         mark = RtInputsRule.Mark(day: day, block: id, at: Date())
         again = true
         look()
@@ -180,18 +183,19 @@ import UIKit
             if let o = store.insteadOn(day, b) { other = o; otherwise = true }
             own = store.noteOn(day, b)
         }
-        if again && b.kind != "wake" { began = store.startedAt(day, b).flatMap { RTime.moment(day, $0) } }
+        if again && b.kind != "wake" { began = (store.startedAt(day, b) ?? (b.kind == "meal" ? a?.at : nil)).flatMap { RTime.moment(day, $0) } }
         touched = false
     }
 
     var block: RBlock { store.blocks(day).first { $0.id == id } ?? was }
     private var given: RoutineAnswer? { store.answers(day)[was.key] }
-    var question: String { RtInputsRule.question(was) }
+    var over: Bool { kind == "meal" && store.onNow(day, block) == nil }
+    var question: String { RtInputsRule.question(was, over: over) }
     var line: String {
         if kind == "wake" { return "Up at " + clock }
         if began != nil { return was.bare }
         let at = store.startedAt(day, block) ?? given?.at ?? block.at
-        return was.bare + ", started " + at
+        return was.bare + (kind == "meal" ? " at " : ", started ") + at
     }
     var long: Bool { kind == "wake" || kind == "meal" || kind == "work" || !was.items.isEmpty }
     var turns: Bool { kind != "wake" && was.items.isEmpty && !(kind == "meal" && store.parts(day, was).isEmpty) }
@@ -199,7 +203,7 @@ import UIKit
     func turn(_ on: Bool) {
         guard on != otherwise else { return }
         if on { keep(leaving: false) } else if kind == "meal" {
-            if let a = given, a.choice == "other" { store.answer(day, block, "planned", at: a.at, filed: true) }
+            if given?.choice == "other" { store.unsay(day, block) }
             menu = store.menu(day, block)
         } else if store.insteadOn(day, block) != nil { store.notInstead(day, block) }
         otherwise = on
@@ -207,10 +211,9 @@ import UIKit
 
     func took(_ new: [RtPart], _ every: Bool) {
         let have = new.filter(\.have)
-        guard !have.isEmpty else { return }
         menu = new
         if every { store.setUsual(block, new) }
-        store.setParts(day, block, have, every: false)
+        if have.isEmpty { store.unsay(day, block) } else { store.setParts(day, block, have, every: false) }
     }
 
     func use(_ p: String) {
@@ -272,7 +275,12 @@ import UIKit
             return
         }
         if let a = given, a.choice == Routine.cancelChoice(kind) || a.choice == "none", !a.isInstead { return }
-        if let t = began.map({ RTime.hhmm(rtMinutes($0)) }), t != store.startedAt(day, block), RTime.rel(t) <= RTime.nowRel() { store.began(day, block, at: t) }
+        if let t = began.map({ RTime.hhmm(rtMinutes($0)) }), RTime.rel(t) <= RTime.nowRel() {
+            let s = store.startedAt(day, block)
+            if kind == "meal" && s == nil {
+                if let a = given, a.at != t { store.answer(day, block, a.choice, note: a.note, at: t, reason: a.reason ?? "", filed: true, open: a.isOpen) }
+            } else if t != s { store.began(day, block, at: t) }
+        }
         if kind == "meal" {
             guard otherwise, !eaten.isEmpty, let a = given, !(a.choice == "other" && a.note == eaten.text) else { return }
             store.answer(day, block, "other", note: eaten.text, at: a.at, filed: true)
@@ -317,12 +325,12 @@ struct RtInputsPage: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 if state.turns {
-                    RtPick(options: [(false, "As planned"), (true, "Something else")],
+                    RtPick(options: [(false, state.kind == "meal" ? "From the plan" : "As planned"), (true, "Something else")],
                            value: Binding(get: { state.otherwise }, set: { state.turn($0) }))
                 }
                 inputs
                 if let t = state.began {
-                    RtRows { RtTimeRow(title: "Started", at: Binding(get: { state.began ?? t }, set: { state.began = $0 })) }
+                    RtRows { RtTimeRow(title: state.kind == "meal" ? "Ate at" : "Started", at: Binding(get: { state.began ?? t }, set: { state.began = $0 })) }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -351,7 +359,7 @@ struct RtInputsPage: View {
             if state.otherwise {
                 RtFoodPicker(eaten: $state.eaten, plan: store.food(state.day, state.block), meals: store.foodSuggestions(state.day), rules: store.rules(state.day), title: "")
             } else {
-                RtPlate(parts: state.menu, title: "Untick what you skip", picks: true, todayOnly: store.changedByRule(state.day, state.block), rules: store.rules(state.day)) { new, every in
+                RtPlate(parts: state.menu, title: state.over ? "Tick what you had" : "Tick what you have", picks: true, todayOnly: store.changedByRule(state.day, state.block), rules: store.rules(state.day)) { new, every in
                     withAnimation { state.took(new, every) }
                 }
             }

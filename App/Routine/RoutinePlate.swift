@@ -200,13 +200,13 @@ extension RoutineStore {
     func parts(_ day: String, _ b: RBlock) -> [RtPart] { Self.foodKeys(b).flatMap { RtPlan.parts(food(day, $0), meal: $0) } }
 
     func menu(_ day: String, _ b: RBlock) -> [RtPart] {
-        guard let a = answers(day)[b.key], a.choice == "planned" || a.choice == "other" else { return RtPlan.marked(parts(day, b), true) }
+        guard let a = answers(day)[b.key], !a.isOpen, a.choice == "planned" || a.choice == "other" else { return RtPlan.marked(parts(day, b), false) }
         let had = ate(day, b), there = Set(had.map { $0.food?.key ?? $0.typed })
         let usual: [RtPart] = Self.foodKeys(b).flatMap { RtPlan.parts(defaultFood(day, $0), meal: $0) }
         return had + RtPlan.marked(usual.filter { !there.contains($0.food?.key ?? $0.typed) }, false)
     }
     func ate(_ day: String, _ b: RBlock) -> [RtPart] {
-        guard let a = answers(day)[b.key] else { return ticked(day, b) ? parts(day, b) : [] }
+        guard let a = answers(day)[b.key], !a.isOpen else { return [] }
         return a.choice == "planned" ? parts(day, b) : a.choice == "other" ? RtPlan.parts(a.note, meal: b.meal) : []
     }
     func setUsual(_ b: RBlock, _ parts: [RtPart]) {
@@ -224,7 +224,7 @@ extension RoutineStore {
             let want = sum(RtPlan.parts(usualFood(day, x))), had = sum(ate(day, x))
             s.before += want.k - had.k
             s.protein += want.p - had.p
-            if said[x.key] == nil && !ticked(day, x) { s.open.append(Self.head(x.title)) }
+            if said[x.key]?.isOpen ?? true { s.open.append(Self.head(x.title)) }
         }
         let instead = blocks(day).filter { $0.kind != "meal" && $0.of.isEmpty && $0.start < b.start }.compactMap { insteadOn(day, $0) }
         for o in instead where o.pick == RtInstead.food {
@@ -233,6 +233,12 @@ extension RoutineStore {
             s.protein -= had.p
         }
         return s
+    }
+
+    func unsay(_ day: String, _ b: RBlock) {
+        guard let a = answers(day)[b.key], !a.isOpen, a.choice == "planned" || a.choice == "other" else { return }
+        if a.choice == "planned" { for k in Self.foodKeys(b) { setFood(day, k, nil) } }
+        answer(day, b, "planned", at: a.at, filed: true, open: true)
     }
 
     func setParts(_ day: String, _ b: RBlock, _ parts: [RtPart], every: Bool) {
@@ -337,7 +343,7 @@ struct RtDiet: View {
         if !where_.isEmpty || !s.open.isEmpty {
             VStack(alignment: .leading, spacing: 3) {
                 if !where_.isEmpty { Text(where_).foregroundStyle(.secondary) }
-                if !s.open.isEmpty { Text("Not answered yet: " + s.open.joined(separator: ", ")).foregroundStyle(Skin.c(.orange)) }
+                if !s.open.isEmpty { Text("Food not added yet: " + s.open.joined(separator: ", ")).foregroundStyle(Skin.c(.orange)) }
             }
             .font(.footnote.monospacedDigit()).fixedSize(horizontal: false, vertical: true)
         }

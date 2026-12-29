@@ -334,7 +334,7 @@ final class V2HealthBook: ObservableObject {
             f.kcal += k
             f.protein += p
             if !had.isEmpty { f.any = true }
-            f.meals.append(V2HealthMeal(block: b, title: RoutineStore.head(b.title), words: had.isEmpty ? s.food(day, b) : RtPlan.text(had),
+            f.meals.append(V2HealthMeal(block: b, title: RoutineStore.head(b.title), words: said[b.key]?.isOpen == true ? "Add what you ate" : had.isEmpty ? s.food(day, b) : RtPlan.text(had),
                                         kcal: k, protein: p, eaten: !had.isEmpty))
         }
         food[day] = f
@@ -713,13 +713,13 @@ struct V2Health: View {
     }
 
     private func addFood() {
-        if let one = mealNow { sheet = .meal(today, one.block) } else { V2Web.open("health", "tracker") }
+        if let one = mealNow { if !RtInputs.shared.reopen(today, one.block.id) { sheet = .meal(today, one.block) } } else { V2Web.open("health", "tracker") }
     }
 
     private var mealNow: V2HealthMeal? {
         let meals = book.eaten(today).meals, now = RTime.nowRel()
         let said = RoutineStore.shared.answers(today)
-        let open = meals.filter { said[$0.block.key] == nil }
+        let open = meals.filter { said[$0.block.key]?.isOpen ?? true }
         return open.last { $0.block.start <= now } ?? open.first ?? meals.last
     }
 
@@ -781,8 +781,10 @@ struct V2Health: View {
 
     private var mealWords: String {
         guard let m = mealNow else { return "Nothing planned to eat" }
+        let a = RoutineStore.shared.answers(today)[m.block.key]
+        if a?.isOpen == true { return m.title + ": add what you had" }
         if m.block.start > RTime.nowRel() { return m.title + " at " + m.block.at }
-        return RoutineStore.shared.answers(today)[m.block.key] == nil ? m.title + " not logged yet" : "All meals logged"
+        return a == nil ? m.title + " not logged yet" : "All meals logged"
     }
 
     private var tiles: [V2Tiles.Tile] {
@@ -855,7 +857,7 @@ struct V2Health: View {
             V2Section("Eaten today", count: "\(meals.filter(\.eaten).count) of \(meals.count)") {
                 ForEach(meals) { m in
                     V2Row(m.title, sub: m.words, lead: .time(m.block.at), value: m.eaten ? "\(Fmt.n(m.kcal.rounded())) kcal" : "",
-                          last: m.id == meals.last?.id, action: { sheet = .meal(today, m.block) })
+                          last: m.id == meals.last?.id, action: { if !RtInputs.shared.reopen(today, m.block.id) { sheet = .meal(today, m.block) } })
                 }
             }
         }

@@ -83,7 +83,7 @@ struct RtDone: View {
                     RtRows { ForEach(list, id: \.name) { f in RtRow(title: f.name) { value(f) } } }
                 }
                 if let o = instead(a) { insteadCard(o) }
-                if block.kind == "meal" && (a.choice == "planned" || a.choice == "other") { food(a) }
+                if block.kind == "meal" && !a.isOpen && (a.choice == "planned" || a.choice == "other") { food(a) }
                 if let s = session, block.kind == "gym" { sets(s) }
                 if !block.items.isEmpty && !Self.swapped(a, block) && !Self.off(a) { ticks(a) }
                 let words = note(a)
@@ -113,7 +113,7 @@ struct RtDone: View {
         switch b.kind {
         case "wake": return ("Up at " + a.at, good)
         case "bed": return ("In bed at " + a.at, good)
-        case "meal": return (a.choice == "other" ? "Ate something else" : "Ate this", good)
+        case "meal": return (a.isOpen ? "Ate at " + a.at : a.choice == "other" ? "Ate something else" : "Ate this", good)
         case "gym": return ("Workout done", good)
         case "game", "call": return (a.choice == "done" ? "Done" : "Done, ran over", good)
         default: return ("Done", good)
@@ -144,7 +144,7 @@ struct RtDone: View {
             out.append(Fact(name: "Took", text: Routine.span(RTime.rel(e) - RTime.rel(s))))
             let late = RTime.rel(s) - block.start
             if late > Routine.onTime { out.append(Fact(name: "Started", text: Routine.span(late) + " late")) }
-        } else if block.kind == "meal" && (a.choice == "planned" || a.choice == "other") {
+        } else if block.kind == "meal" && !a.isOpen && (a.choice == "planned" || a.choice == "other") {
             out.append(Fact(name: "Ate at", text: a.at))
         }
         switch block.kind {
@@ -283,7 +283,7 @@ struct RtPlanned: View {
         RtRows {
             RtRow(title: "Takes") { Text(Routine.span(block.mins)).monospacedDigit() }
             if !block.project.isEmpty { RtRow(title: "Project") { Text(block.project).multilineTextAlignment(.trailing) } }
-            RtRow(title: "Rings") { Text(store.ticked(day, block) ? "No, goes to plan" : block.ring ? "At " + block.at : "No").monospacedDigit() }
+            RtRow(title: Routine.aloud(block) ? "Rings" : "Vibrates") { Text(store.ticked(day, block) ? (Routine.aloud(block) ? "No, goes to plan" : "No") : block.ring ? "At " + block.at : "No").monospacedDigit() }
         }
     }
 }

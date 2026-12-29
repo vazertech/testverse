@@ -45,13 +45,24 @@ extension RoutineStore {
                 if b.kind == "meal", let s = dayData(day).started?[b.id], RTime.rel(s) >= b.start - 60 { at = s }
                 let when = at
                 quietly {
-                    record(day, b, choice, from: nil, to: nil, project: b.project, items: usualItems(day, b), note: words, at: when)
+                    record(day, b, choice, from: nil, to: nil, project: b.project, items: usualItems(day, b), note: words, at: when, open: b.kind == "meal")
                 }
             }
             if day < RTime.today(now), let left = dayData(day).ahead {
                 setAhead(day, Dictionary(uniqueKeysWithValues: left.map { ($0, false) }))
             }
         }
+    }
+}
+
+enum RtTickWord {
+    static func menu(_ b: RBlock, on: Bool, late: Bool = false) -> String {
+        if !Routine.aloud(b) { return on ? "Remind me" : "Don't remind me" }
+        return on ? "Let it ring" : late ? "Went to plan" : "Goes to plan, don't ring"
+    }
+    static func swipe(_ b: RBlock, on: Bool) -> String {
+        if !Routine.aloud(b) { return on ? "Remind me" : "Don't remind" }
+        return on ? "Let it ring" : "Goes to plan"
     }
 }
 
@@ -80,9 +91,9 @@ struct RtTickOff: View {
     @State private var over: Set<String> = []
 
     private static let says = "Doesn't ring, and counts as done once its time is over. Untick it to let it ring."
-    private static let night = " For Bed only the alarm stops: in the morning you say when you went."
+    private static let night = " For Bed only the reminders stop: in the morning you say when you went."
 
-    private static let food = " A meal counts with all its items. Open it instead to tick only what you had."
+    private static let food = " A meal only gets its time: add what you ate when you like."
 
     private func on(_ b: RBlock) -> Bool { marks[b.key] ?? store.ticked(day, b) }
     private var changes: [String: Bool] { marks.filter { m in list.contains { $0.key == m.key && store.ticked(day, $0) != m.value } } }

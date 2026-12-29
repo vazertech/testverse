@@ -75,7 +75,7 @@ final class RoutineAlarms: ObservableObject {
     }
 
     func rings(now: Date = Date()) -> [(day: String, block: RBlock, at: Date, n: Int)] {
-        Routine.rings(schedule(now), repeats: repeats, now: now)
+        Routine.rings(schedule(now), repeats: repeats, now: now).filter { Routine.aloud($0.block) }
     }
 
     func schedule(_ now: Date) -> [(day: String, b: RBlock, at: Date)] {
@@ -208,7 +208,7 @@ final class RoutineAlarms: ObservableObject {
         let active = activeWindows(now)
         let plan = Routine.changes(have: sets, want: want, now: stamp, live: there.map { Set($0.map { $0.id.uuidString }) }) { s in
             if active.contains(where: { $0.id != s.block }) { return false }
-            guard let b = store.blocks(s.day).first(where: { $0.id == s.block }) else { return false }
+            guard let b = store.blocks(s.day).first(where: { $0.id == s.block }), Routine.aloud(b) else { return false }
             guard let due = adjusted.first(where: { $0.day == s.day && $0.b.id == b.id }), due.at <= now else { return false }
             return store.answers(s.day)[b.key] == nil && !store.settled(s.day, b) && !store.isOff(b, s.day) && b.start <= RTime.nowRel(now)
         }
@@ -348,10 +348,10 @@ final class RoutineAlarms: ObservableObject {
         var list: [(Date, String, String, String, String)] = []
         let active = activeWindows(now)
         let adjusted = enabled ? schedule(now) : []
-        let ringing = Routine.rings(adjusted, repeats: repeats, now: now).map { $0.at }
+        let ringing = Routine.rings(adjusted, repeats: repeats, now: now).filter { Routine.aloud($0.block) }.map { $0.at }
         for day in [today, RTime.add(today, 1)] {
             let ans = store.answers(day)
-            for b in store.blocks(day) where !(b.ring && Routine.stays.contains(b.kind)) && !store.isOff(b, day) && ans[b.key] == nil {
+            for b in store.blocks(day) where !(b.ring && Routine.stays.contains(b.kind)) && Routine.aloud(b) && !store.isOff(b, day) && ans[b.key] == nil {
                 if store.ticked(day, b) || (b.ring && !store.dayData(day).alarmEnabled(b)) { continue }
                 let on = store.onNow(day, b, now)
                 let shifted = adjusted.first { $0.day == day && $0.b.id == b.id }?.at
@@ -395,6 +395,15 @@ final class RoutineAlarms: ObservableObject {
             add(id, at: n.at, title: n.title, body: n.body, open: "routine/\(today)/gym", how: .timeSensitive, sound: quiet)
             made.append(id)
         }
+        for x in adjusted where !Routine.aloud(x.b) {
+            for r in Routine.bedReminders(x.at, now: now) where r.at < now.addingTimeInterval(30 * 3600) {
+                let id = RtBedNote.name(x.day, r.n)
+                add(id, at: r.at, title: Self.title(x.b, store: store, again: r.n, day: x.day), body: "Mark it once you're in bed.",
+                    open: "routine/\(x.day)/\(x.b.id)", how: .timeSensitive, sound: quiet, category: RtBedNote.category)
+                made.append(id)
+            }
+        }
+        RtBedNote.clear([RTime.add(today, -1)] + (store.answers(today)["bed"] == nil ? [] : [today]))
         if enabled, let hold = holding {
             for r in rings(now: now) where r.at < hold && r.n == 0 {
                 let id = "routine.c.\(r.day).\(r.block.id)"
@@ -419,16 +428,41 @@ final class RoutineAlarms: ObservableObject {
     }
 
     private func add(_ id: String, at: Date, title: String, body: String, open: String, how: UNNotificationInterruptionLevel,
-                     sound: UNNotificationSound = .default) {
+                     sound: UNNotificationSound = .default, category: String = "") {
         let n = UNMutableNotificationContent()
         n.title = title
         n.body = body
+        n.categoryIdentifier = category
         if how != .passive { n.sound = sound }
         n.interruptionLevel = how
         if !open.isEmpty { n.userInfo = ["open": open] }
         let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: at)
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: n,
                                                                      trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
+    }
+}
+
+enum RtBedNote {
+    static let category = "routine.bed", go = "routine.bed.go"
+    static func categories() -> UNNotificationCategory {
+        UNNotificationCategory(identifier: category, actions: [UNNotificationAction(identifier: go, title: "Going to bed", options: [])],
+                               intentIdentifiers: [], options: [])
+    }
+    static func name(_ day: String, _ n: Int) -> String { "routine.b.\(day).\(n)" }
+    static func clear(_ days: [String]) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: days.flatMap { d in Routine.bedNudges.indices.map { name(d, $0) } })
+    }
+    static func night(_ open: String?) -> String? {
+        let p = (open ?? "").components(separatedBy: "/")
+        return p.count == 3 && p[1] == RTime.today() ? p[1] : nil
+    }
+    @MainActor static func went(_ day: String, _ block: String = "bed") async {
+        RoutineStore.shared.start(day, id: block)
+        await RoutineAlarms.shared.apply()
+        RoutineAlarms.shared.goodNight(day)
+        await LiveTimer.settled()
+        await RoutineSync.shared.hush(day, block)
+        await RoutineStore.shared.flush()
     }
 }
 
@@ -521,13 +555,7 @@ struct RoutineRingBed: LiveActivityIntent {
     init() {}
     func perform() async throws -> some IntentResult {
         if let id = UUID(uuidString: alarmID) { try? AlarmManager.shared.stop(id: id) }
-        let d = day, b = block
-        await MainActor.run { RoutineStore.shared.start(d, id: b) }
-        await RoutineAlarms.shared.apply()
-        await MainActor.run { RoutineAlarms.shared.goodNight(d) }
-        await LiveTimer.settled()
-        await RoutineSync.shared.hush(d, b)
-        await RoutineStore.shared.flush()
+        await RtBedNote.went(day, block)
         return .result()
     }
 }

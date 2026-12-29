@@ -14,7 +14,7 @@ struct MooApp: App {
         Background.register()
         _ = Places.shared
         UNUserNotificationCenter.current().delegate = NoticeTaps.shared
-        UNUserNotificationCenter.current().setNotificationCategories([PlannedCalls.categories()])
+        UNUserNotificationCenter.current().setNotificationCategories([PlannedCalls.categories(), RtBedNote.categories()])
         _ = CallRing.shared
         LiveTimer.gymDone = { GymBook.shared.tickNext() }
         RtInputs.shared.begin()
@@ -69,6 +69,13 @@ final class NoticeTaps: NSObject, UNUserNotificationCenterDelegate {
                 } else if !now {
                     await CallRing.shared.answerFromAlert(chat: call)
                 }
+                done()
+            }
+            return
+        }
+        if r.actionIdentifier == RtBedNote.go, let day = RtBedNote.night(open) {
+            Task { @MainActor in
+                await RtBedNote.went(day)
                 done()
             }
             return

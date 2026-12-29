@@ -32,6 +32,10 @@ extension V2Shots {
         case "v2todayreopen":
             RoutineStore.shared.start(day, id: "lunch")
             return AnyView(todayPage(V2Today(made: made)).task { _ = RtInputs.shared.reopen(day, "lunch") })
+        case "v2todayopen", "v2todayopenlow":
+            workOn(day)
+            Shots.unsaid(day)
+            return todayPage(V2Today(at: name == "v2todayopen" ? "" : "next", made: made))
         case "v2todayswipe":
             workOn(day)
             let ahead = RoutineStore.shared.blocks(day).filter { $0.start > RTime.nowRel() }

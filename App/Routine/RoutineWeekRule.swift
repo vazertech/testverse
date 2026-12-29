@@ -32,6 +32,10 @@ struct RtWeekRule: Codable, Identifiable, Equatable {
         return variant.count > 1 && padded.contains(" " + variant + " ")
     }
 
+    static func usual(_ rules: [Self], start: String) -> [Self] {
+        rules.contains { $0.days.contains("tue") && $0.matches("eggs") } ? rules : rules + [Self(days: ["tue"], start: start, text: "eggs")]
+    }
+
     static func applying(_ rules: [Self], to meal: String) -> String {
         guard rules.contains(where: { !$0.noteOnly }) else { return meal }
         var changed = false, added = Set<UUID>(), result: [String] = []

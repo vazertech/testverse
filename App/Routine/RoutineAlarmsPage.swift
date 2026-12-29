@@ -166,6 +166,8 @@ struct RtAlarms: View {
                     Text(b.title + ", " + Routine.span(b.mins)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     if store.dayData(day).silenced(b), store.answers(day)[b.key] == nil && !store.settled(day, b) {
                         Text("Silenced today").font(.caption).foregroundStyle(.secondary)
+                    } else if !Routine.aloud(b) && b.ring {
+                        Text("Only vibrates").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -174,7 +176,7 @@ struct RtAlarms: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Changes its time and length")
-            Toggle(b.title + " rings", isOn: Binding(get: { b.ring }, set: { on in ring(b, on) })).labelsHidden().tint(Skin.on)
+            Toggle(b.title + (Routine.aloud(b) ? " rings" : " reminds you"), isOn: Binding(get: { b.ring }, set: { on in ring(b, on) })).labelsHidden().tint(Skin.on)
         }
         .padding(.vertical, 7)
     }
@@ -220,7 +222,7 @@ struct RtRinging: View {
                 }
                 RtCallRow().rtCard(22)
                 RtPlayRow().rtCard(22)
-                Text("The button on an alarm starts it, as planned. The iPhone's own slide, or the power button, only makes it quiet: it rings again. Cancel is on the Lock Screen card. While something is on, other alarms wait for its planned end.")
+                Text("The button on an alarm starts it, as planned. The iPhone's own slide, or the power button, only makes it quiet: it rings again. Cancel is on the Lock Screen card. While something is on, other alarms wait for its planned end. Bed never rings: it only vibrates, until you say you're in bed.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text("The iPhone has no ring length of its own, so Kosmos plays a tone that goes silent after that long. \"Until I stop it\" uses the phone's own alarm sound.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -315,7 +317,7 @@ struct RtAlarmEdit: View {
             if all && block.kind == "meal" {
                 RtPlate(parts: parts, todayOnly: store.changedByRule(day, block), rules: store.rules(day)) { new, all in withAnimation { parts = new }; fed = true; if all { always = true } }
             }
-            RtRows { Toggle("Rings", isOn: $ring).tint(Skin.on).padding(.horizontal, 16).frame(minHeight: 50) }
+            RtRows { Toggle(Routine.aloud(block) ? "Rings" : "Vibrates to remind you", isOn: $ring).tint(Skin.on).padding(.horizontal, 16).frame(minHeight: 50) }
             RtMoves(before: store.blocks(day), after: p.blocks(), except: block.id)
             if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(.secondary) }
         }
@@ -525,7 +527,7 @@ struct RtWhy: View {
                     TextField("Doing something else? What is it?", text: $note, axis: .vertical).rtCard(18)
                 }
                 if silenceable {
-                    RtLink(title: "Silence this alarm", sub: "Today only. It stays on the plan.") {
+                    RtLink(title: Routine.aloud(block) ? "Silence this alarm" : "Stop these reminders", sub: "Today only. It stays on the plan.") {
                         store.silence(day, block)
                         Haptic.done()
                         done()

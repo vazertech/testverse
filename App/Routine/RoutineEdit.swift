@@ -81,7 +81,7 @@ struct RtRecord: View {
         let ends = on || early || alone || block.kind == "meal" || took > 0
         if what == .did && asksBed && bed == nil { return false }
         switch what {
-        case .did: return ends && (block.kind != "meal" || parts.contains { $0.have })
+        case .did: return ends
         case .other: return ends && !other.isEmpty
         case .not: return true
         }
@@ -261,7 +261,7 @@ struct RtRecord: View {
         let s = store, at = clock(from)
         if swapped != nil { s.notInstead(day, b) }
         if s.startedAt(day, b) != at { s.began(day, b, at: at) }
-        if fed {
+        if fed, b.kind == "meal", !parts.contains(where: { $0.have }) { s.unsay(day, b) } else if fed {
             saveFood(b)
             if b.kind == "meal", let a = answer, a.choice == "other" { s.answer(day, b, "planned", at: a.at, filed: true) }
         }
@@ -290,10 +290,11 @@ struct RtRecord: View {
             let next = RTime.add(day, 1)
             if s.dayData(next).late != nil, s.answers(next)["wake"] == nil { s.lateStart(next, s.lateWake(day, bed: t)) }
         case "meal":
-            if fed { saveFood(b) }
+            let some = parts.contains { $0.have }
+            if fed && some { saveFood(b) } else if fed { s.unsay(day, b) }
             var end = RTime.clock(min(1439, RTime.rel(at) + b.mins))
             if let e = s.dayData(day).finished?[b.id], RTime.rel(e) > RTime.rel(at) { end = e }
-            s.record(day, b, "planned", from: at, to: end, at: at)
+            s.record(day, b, "planned", from: at, to: end, at: at, open: !some)
         default:
             if b.kind == "work", !project.isEmpty, project != b.project { s.setProject(day, b, project, every: false) }
             var choice = "done"

@@ -1488,7 +1488,7 @@ private struct V2TargetsDay: View {
         switch g {
         case .kcal, .protein:
             guard let m = meal else { return (icon: "chevron.right", label: "Open", act: open) }
-            return (icon: isToday ? "plus" : "pencil", label: isToday ? "Add food" : "Change the food", act: { sheet = .meal(day, m) })
+            return (icon: isToday ? "plus" : "pencil", label: isToday ? "Add food" : "Change the food", act: { if !RtInputs.shared.reopen(day, m.id) { sheet = .meal(day, m) } })
         case .water where isToday:
             return (icon: "plus", label: "Add a glass", act: drink)
         case .sleep where isToday && book.value(.sleep, day) == nil:
@@ -1846,7 +1846,7 @@ private struct V2TargetOne: View {
                 ForEach(list) { m in
                     let n = goal == .kcal ? "\(Fmt.n(m.kcal.rounded())) kcal" : "\(Fmt.n(m.protein.rounded())) g"
                     V2Row(m.title, sub: m.words, lead: .time(m.block.at), value: m.eaten ? n : "", last: m.id == list.last?.id,
-                          action: { sheet = .meal(today, m.block) })
+                          action: { if !RtInputs.shared.reopen(today, m.block.id) { sheet = .meal(today, m.block) } })
                 }
             }
         }
@@ -1879,7 +1879,7 @@ private struct V2TargetOne: View {
             V2HealthFoot(main: "Add a glass", go: { drink(250) }, other: "Add a bottle", alt: { drink(500) })
         case .kcal, .protein:
             if let m = nextMeal {
-                V2HealthFoot(main: "Add food", go: { sheet = .meal(today, m) }, other: "Scan", alt: { sheet = .scan })
+                V2HealthFoot(main: "Add food", go: { if !RtInputs.shared.reopen(today, m.id) { sheet = .meal(today, m) } }, other: "Scan", alt: { sheet = .scan })
             } else {
                 V2HealthFoot(main: "Scan a pack", go: { sheet = .scan })
             }

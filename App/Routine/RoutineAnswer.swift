@@ -44,7 +44,8 @@ struct BlockSheet: View {
     }
     private var given: RoutineAnswer? { store.answers(day)[block.key] }
     private var open: Bool { given == nil || given?.choice == "going" }
-    private var told: Bool { !open && on == nil }
+    private var told: Bool { !open && on == nil && !unsaid }
+    private var unsaid: Bool { given?.isOpen == true }
     private var asksHow: Bool { told && rates && given?.rating == nil }
     private var on: RoutineOn? { store.onNow(day, block) }
     private var fresh: RBlock { store.blocks(day).first { $0.id == block.id } ?? block }
@@ -195,7 +196,9 @@ struct BlockSheet: View {
                 Text((told ? "Planned " : "") + fresh.at + " to " + fresh.endClock).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
             Text(told || on != nil ? block.bare : block.title).font(.largeTitle.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-            if told { EmptyView() } else if block.kind == "bed", day == RTime.today(), let s = store.sleepDelayed() {
+            if told { EmptyView() } else if on == nil, let g = given, g.isOpen {
+                Text("Ate at " + g.at + ". Add what you had.").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            } else if block.kind == "bed", day == RTime.today(), let s = store.sleepDelayed() {
                 Text("Sleep delayed by " + Routine.span(max(0, RTime.nowRel() - RTime.rel(s.since)))).font(.subheadline).foregroundStyle(Skin.c(.orange))
             } else if on == nil, given == nil, let l = store.startedLine(day, block) {
                 Text(l).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
@@ -218,7 +221,7 @@ struct BlockSheet: View {
         if picks {
             var plan: [RtPart]?
             if given == nil && store.food(day, block) != usual { plan = RtPlan.marked(everyDay, false) }
-            let asks: String = given != nil ? "What you eat" : phase == .over ? "What did you eat?" : "What do you have?"
+            let asks: String = given?.isOpen == false ? "What you eat" : phase == .over ? "What did you eat?" : "What do you have?"
             return RtPlate(parts: menu, usual: plan, title: asks, picks: true, todayOnly: store.changedByRule(day, block), rules: store.rules(day), sums: false) { new, every in
                 withAnimation { took(new, every) }
             }
@@ -239,10 +242,9 @@ struct BlockSheet: View {
     private func took(_ new: [RtPart], _ every: Bool) {
         let now = new.filter(\.have), other = new.map(\.words) != menu.map(\.words)
         if given != nil {
-            guard !now.isEmpty else { return }
             menu = new
             if every { store.setUsual(block, new) }
-            store.setParts(day, block, now, every: false)
+            if now.isEmpty { store.unsay(day, block) } else { store.setParts(day, block, now, every: false) }
         } else {
             menu = new
             if other { store.setParts(day, block, new, every: every) }
@@ -250,9 +252,10 @@ struct BlockSheet: View {
     }
     private func title(_ c: (String, String)) -> String {
         guard picks && c.0 == "planned" else { return c.1 }
-        return had.isEmpty ? "Tick what you have" : phase == .over ? "Ate this" : "Eating this"
+        if had.isEmpty { return phase == .over ? "Log the time" : "Eating now" }
+        return phase == .over ? "Ate this" : "Eating this"
     }
-    private func blocked(_ c: (String, String)) -> Bool { c.0 == "planned" && (picks ? had.isEmpty : store.food(day, block).isEmpty) }
+    private func blocked(_ c: (String, String)) -> Bool { c.0 == "planned" && !picks && store.food(day, block).isEmpty }
 
     private var noteField: some View {
         TextField(on == nil ? "Add details: how it went, what you got done" : "Add details: what you're on, how it's going",
@@ -438,6 +441,7 @@ struct BlockSheet: View {
 
     private var elseTitle: String? {
         guard !writing, !told, !ahead, !lastNight else { return nil }
+        if unsaid && on == nil { return "Ate something else" }
         if let on { return !RoutineStore.hasDetails(block) ? (block.kind == "meal" ? "Ate something else" : nil) : on.instead.isEmpty ? "Doing something else" : "Change what it is" }
         return open && store.covering(block, day) == nil ? choices.first { $0.0 == "other" }?.1 : nil
     }
@@ -476,7 +480,7 @@ struct BlockSheet: View {
         ForEach(rest, id: \.0) { c in Button { press(c.0) } label: { Label(c.1, systemImage: Self.icons[c.0] ?? "checkmark") } }
         if ticks {
             let on = store.ticked(day, block)
-            Button { withAnimation { store.tick(day, block) } } label: { Label(on ? "Let it ring" : "Goes to plan, don't ring", systemImage: on ? "bell" : "bell.slash") }
+            Button { withAnimation { store.tick(day, block) } } label: { Label(RtTickWord.menu(block, on: on), systemImage: on ? "bell" : "bell.slash") }
         }
         if calls { Button(role: .destructive, action: drop) { Label("Cancel it", systemImage: "xmark") } }
     }
@@ -534,7 +538,7 @@ struct BlockSheet: View {
         let late = wokeLate, short = quickDay, push = choice == "bed" && wakeLater ? pushed : nil
         var text = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
         if block.kind == "meal", let g = given { at = g.at }
-        if choice == "planned" && picks && given == nil { store.setParts(day, block, had, every: false) }
+        if choice == "planned" && picks && given == nil && !had.isEmpty { store.setParts(day, block, had, every: false) }
         if choice == "other" && block.kind == "meal" { text = eaten.text; RtFoods.remember(eaten) }
         if block.kind == "wake", let b = bedAt, let was = store.blocks(night).first(where: { $0.id == "bed" }) {
             store.answer(night, was, "bed", at: RTime.hhmm(rtMinutes(b)))
@@ -542,7 +546,8 @@ struct BlockSheet: View {
         if late > 20 {
             if short { store.lateStart(day, RoutineLate(wake: fives(when))) } else if shiftDay { store.shift(day, by: late) }
         }
-        store.answer(day, block, choice, project: project, rating: star, items: Array(picked).sorted(), note: text, at: at, asleep: settle)
+        store.answer(day, block, choice, project: project, rating: star, items: Array(picked).sorted(), note: text, at: at, asleep: settle,
+                     filed: block.kind == "meal" && given != nil && on == nil, open: choice == "planned" && picks && had.isEmpty)
         if choice == "bed" && (push != nil || store.dayData(next).late != nil) && store.answers(next)["wake"] == nil { store.lateStart(next, push) }
         if on != nil { withAnimation { writing = false }; typing = false } else { close() }
     }

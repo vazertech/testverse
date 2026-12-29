@@ -348,7 +348,9 @@ struct V2Today: View {
         switch r {
         case .start: withAnimation { go(b) }
         case .log: withAnimation { store.tick(day, b) }
-        case .edit: put("edit", b)
+        case .edit:
+            if store.answers(day)[b.key]?.isOpen == true, RtInputs.shared.reopen(day, b.id) { return }
+            put("edit", b)
         }
     }
 
@@ -598,8 +600,10 @@ struct V2Today: View {
     @ViewBuilder private func nextRows(_ p: Plan) -> some View {
         let old = day < today
         let open: [Line] = old ? [] : p.gone.filter { store.canTick(day, $0.block, now) }
+        let ate: [Line] = isToday ? p.gone.filter { $0.stand.a?.isOpen == true } : []
         let first = Array(open.suffix(3)), left = p.gone.filter { l in !first.contains { $0.id == l.id } }
         Group {
+            ateRow(ate)
             ForEach(first) { l in live(l, nextFace(l, first: false, last: false)) }
             comingRows(p)
             if isToday && swiped < 3 && !p.coming.isEmpty { hint }
@@ -609,6 +613,37 @@ struct V2Today: View {
                 if doneOpen { goneRows(left) }
             }
         }
+    }
+
+    @ViewBuilder private func ateRow(_ meals: [Line]) -> some View {
+        if !meals.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("What did you eat?").font(.system(size: 19, weight: .medium)).padding(.horizontal, V2.side)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) { ForEach(meals) { l in ateChip(l) } }.padding(.horizontal, V2.side)
+                }
+            }
+            .padding(.vertical, 14)
+            .overlay(alignment: .bottom) { Self.hair.padding(.horizontal, V2.side) }
+        }
+    }
+
+    private func ateChip(_ l: Line) -> some View {
+        let b = l.block, name = RoutineStore.head(b.bare), at = l.stand.a?.at ?? b.at
+        return Button { V2.haptic(); show(b) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "plus").font(.system(size: 14, weight: .semibold))
+                Text(name).font(.system(size: 16, weight: .semibold))
+                Text(at).font(.system(size: 16, weight: .medium)).monospacedDigit().foregroundStyle(Skin.mut)
+            }
+            .foregroundStyle(Skin.ink)
+            .padding(.horizontal, 14).frame(height: 44)
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Skin.soft))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu { menu(b, l.stand) }
+        .accessibilityLabel("Add what you ate, " + name + " at " + at)
     }
 
     @ViewBuilder private func comingRows(_ p: Plan) -> some View {
@@ -645,7 +680,7 @@ struct V2Today: View {
         let word = s.right == .start ? "Start" : s.right == .log ? "Log it" : "Edit"
         let icon = s.right == .start ? "play.fill" : s.right == .log ? "checkmark" : "square.and.pencil"
         let left: (() -> Void)? = s.gone ? nil : { swiped += 1; drop(b) }
-        let mark: String? = store.canTick(day, b, now) ? (store.ticked(day, b) ? "Let it ring" : "Goes to plan") : nil
+        let mark: String? = store.canTick(day, b, now) ? RtTickWord.swipe(b, on: store.ticked(day, b)) : nil
         return face
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Skin.page)
@@ -719,7 +754,7 @@ struct V2Today: View {
         if !after.isEmpty { w.append(after) }
         let set = store.ticked(day, b)
         if !set && store.canTick(day, b, now) && store.missed(day, b, now) { w.append("not logged") }
-        if set { w.append(b.kind == "bed" ? "doesn't ring" : "goes to plan") }
+        if set { w.append(b.kind == "bed" ? "no reminders" : "goes to plan") }
         if let l = store.startedLine(day, b) {
             w.append(Self.low(l))
         } else if s.due {
@@ -785,10 +820,10 @@ struct V2Today: View {
     private func goneFace(_ l: Line, last: Bool) -> some View {
         let b = l.block, s = l.stand, sub = goneLine(b, s)
         return HStack(spacing: 14) {
-            if store.canTick(day, b, now) { box(b, .leading) } else { V2Check(state: s.gone ? .off : s.ended ? .done : .open) }
+            if store.canTick(day, b, now) { box(b, .leading) } else { V2Check(state: s.gone ? .off : s.ended && s.a?.isOpen != true ? .done : .open) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(RoutineStore.head(s.ended ? b.bare : b.title)).font(.system(size: 17, weight: .medium)).lineLimit(1)
-                if !sub.isEmpty { Text(sub).font(.system(size: 15)).foregroundStyle(Skin.mut).lineLimit(2) }
+                if !sub.isEmpty { Text(sub).font(.system(size: 15)).foregroundStyle(s.a?.isOpen == true ? Skin.act : Skin.mut).lineLimit(2) }
             }
             .multilineTextAlignment(.leading)
             Spacer(minLength: 8)
@@ -825,7 +860,10 @@ struct V2Today: View {
             Button { put("edit", b) } label: { Label("Edit", systemImage: "square.and.pencil") }
             if isToday { Button { put("why", b) } label: { Label("Later", systemImage: "clock.arrow.circlepath") } }
             Button(role: .destructive) { drop(b) } label: { Label("Cancel", systemImage: "xmark.circle") }
-        } else if s.a != nil {
+        } else if let a = s.a {
+            if RtInputsRule.allDay(b, choice: a.choice, day: day, now: now) {
+                Button { show(b) } label: { Label(a.isOpen ? "Add what you ate" : "Change what you ate", systemImage: "fork.knife") }
+            }
             Button { put("edit", b) } label: { Label("Edit", systemImage: "square.and.pencil") }
         }
     }
@@ -854,7 +892,7 @@ struct V2Today: View {
         if store.canTick(day, b, now) {
             let set = store.ticked(day, b), late = store.missed(day, b, now)
             Button { store.tick(day, b) } label: {
-                Label(set ? "Let it ring" : late ? "Went to plan" : "Goes to plan, don't ring", systemImage: set ? "bell" : "bell.slash")
+                Label(RtTickWord.menu(b, on: set, late: late), systemImage: set ? "bell" : "bell.slash")
             }
         }
     }

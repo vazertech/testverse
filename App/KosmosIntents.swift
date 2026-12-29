@@ -99,9 +99,9 @@ struct LogPlate: AppIntent {
         let s = RoutineStore.shared, day = RTime.today()
         let text = food.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !text.isEmpty, text.count <= 300 else { return "Use a short food description." }
-        let available = s.blocks(day).filter { $0.kind == "meal" && $0.of.isEmpty && !s.isOff($0,day) && s.answers(day)[$0.key] == nil }
+        let available = s.blocks(day).filter { $0.kind == "meal" && $0.of.isEmpty && !s.isOff($0,day) && (s.answers(day)[$0.key]?.isOpen ?? true) }
         guard let b = available.min(by: { abs($0.start - RTime.nowRel()) < abs($1.start - RTime.nowRel()) }) else { return "All meals are logged. Add a snack in Health." }
-        s.answer(day,b,"other",note:text,filed:true)
+        s.answer(day,b,"other",note:text,at:s.answers(day)[b.key]?.at,filed:true)
         return "Saved as " + b.bare + "."
     }
 }

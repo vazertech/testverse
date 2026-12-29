@@ -122,10 +122,8 @@ final class RoutineSync: ObservableObject {
                 } else if store.isOff(b, day) { state = "off" }
                 return ["id": b.id, "key": b.key, "kind": b.kind, "title": b.title, "sub": b.cut > 0 ? "\(b.cut) min less today" : "",
                         "tip": store.tip(b, day)?.line ?? "", "start": Int(start), "end": Int(start) + b.mins * 60000,
-                        "ring": store.dayData(day).alarmEnabled(b) && (b.of.isEmpty || !Routine.stays.contains(b.kind)) && !store.settled(day, b), "state": state,
-                        "ask": (Routine.choices[b.kind] ?? []).filter { choice in
-                            choice.0 != "none" && (choice.0 != "planned" || !store.food(day, b).isEmpty)
-                        }.map { [$0.0, $0.1] }]
+                        "ring": Routine.aloud(b) && store.dayData(day).alarmEnabled(b) && (b.of.isEmpty || !Routine.stays.contains(b.kind)) && !store.settled(day, b), "state": state,
+                        "ask": (Routine.choices[b.kind] ?? []).filter { $0.0 != "none" }.map { [$0.0, $0.0 == "planned" ? "Eating now" : $0.1] }]
             }
             return ["day": day, "label": names[store.type(day)] ?? "", "blocks": list]
         }

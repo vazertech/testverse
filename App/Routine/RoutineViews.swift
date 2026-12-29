@@ -502,7 +502,9 @@ struct RoutinePage: View {
         switch r {
         case .start: withAnimation { go(b) }
         case .log: withAnimation { store.tick(day, b) }
-        case .edit: act = Act(what: "edit", block: b)
+        case .edit:
+            if store.answers(day)[b.key]?.isOpen == true, RtInputs.shared.reopen(day, b.id) { return }
+            act = Act(what: "edit", block: b)
         }
     }
 
@@ -513,13 +515,14 @@ struct RoutinePage: View {
         let due = isToday && !off && !ended && on == nil && !store.ticked(day, b) && b.start <= cur && store.phase(day, b, now) == .start && cur < max(b.end, b.start + 120)
         let here = on != nil || due
         let gone = off || a.map { RtDone.off($0) } ?? false
-        let past = on == nil && !due && (off || ended || (isToday ? b.end <= cur : day < RTime.today(now)))
+        let unsaid = isToday && on == nil && a?.isOpen == true
+        let past = on == nil && !due && !unsaid && (off || ended || (isToday ? b.end <= cur : day < RTime.today(now)))
         let r = right(b, a, on, off), cue = Self.rights[r] ?? ("", "")
         return HStack(spacing: 12) {
             Text(b.at).font(.subheadline.monospacedDigit())
                 .foregroundStyle(on != nil ? look.accent.color : due ? Skin.c(.orange) : Color.secondary)
                 .frame(width: 44, alignment: .leading)
-            sign(b, on != nil, due, gone, ended, past)
+            sign(b, on != nil, due, gone, ended && !unsaid, past)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(ended || on != nil ? b.bare : b.title).font(here ? Font.body.weight(.semibold) : Font.body).strikethrough(gone).lineLimit(1)
@@ -528,7 +531,7 @@ struct RoutinePage: View {
                 }
                 let sub = on.map(onLine) ?? subLine(b, a, off, due)
                 if !sub.isEmpty {
-                    Text(sub).font(.subheadline.monospacedDigit()).foregroundStyle(due ? Skin.c(.orange) : Color.secondary)
+                    Text(sub).font(.subheadline.monospacedDigit()).foregroundStyle(due ? Skin.c(.orange) : unsaid ? look.accent.color : Color.secondary)
                         .lineLimit(b.rate == "sleep" ? 2 : 1).multilineTextAlignment(.leading)
                 }
             }
@@ -564,13 +567,16 @@ struct RoutinePage: View {
                 if store.canTick(day, b, now) {
                     let set = store.ticked(day, b), late = store.missed(day, b, now)
                     Button { store.tick(day, b) } label: {
-                        Label(set ? "Let it ring" : late ? "Went to plan" : "Goes to plan, don't ring", systemImage: set ? "bell" : "bell.slash")
+                        Label(RtTickWord.menu(b, on: set, late: late), systemImage: set ? "bell" : "bell.slash")
                     }
                 }
                 Button { act = Act(what: "edit", block: b) } label: { Label("Edit", systemImage: "square.and.pencil") }
                 if isToday { Button { act = Act(what: "why", block: b) } label: { Label("Later", systemImage: "clock.arrow.circlepath") } }
                 Button(role: .destructive) { drop(b) } label: { Label("Cancel", systemImage: "xmark.circle") }
-            } else if a != nil {
+            } else if let a {
+                if RtInputsRule.allDay(b, choice: a.choice, day: day, now: now) {
+                    Button { show(b) } label: { Label(a.isOpen ? "Add what you ate" : "Change what you ate", systemImage: "fork.knife") }
+                }
                 Button { act = Act(what: "edit", block: b) } label: { Label("Edit", systemImage: "square.and.pencil") }
             }
         }
@@ -620,7 +626,7 @@ struct RoutinePage: View {
         if off { return "" }
         var parts: [String] = []
         if store.canTick(day, b, now) && store.missed(day, b, now) && !store.ticked(day, b) { parts.append("Not logged") }
-        if store.ticked(day, b) { parts.append(b.kind == "bed" ? "Doesn't ring" : "Goes to plan") }          // 0.99
+        if store.ticked(day, b) { parts.append(b.kind == "bed" ? "No reminders" : "Goes to plan") }
         if let l = store.startedLine(day, b) { parts.append(l) } else if due {
             parts.append(b.start >= RTime.nowRel(now) - 1 ? "Starts now" : Routine.notYet(b.kind))
         }
@@ -667,6 +673,7 @@ struct RoutinePage: View {
 
     static func short(_ a: RoutineAnswer, _ b: RBlock) -> String {
         if b.rate == "sleep", let n = a.rating { return String(repeating: "★", count: n) + "  " + Routine.sleepStar(n) }
+        if a.isOpen { return "Add what you ate" }
         if b.kind == "meal" && a.choice == "other" && !a.note.isEmpty { return a.note }
         if RtDone.off(a), !RtDone.why(a).isEmpty {
             let w = RtDone.why(a), more = a.note.isEmpty || w == a.note ? "" : ", " + a.note

@@ -11,6 +11,7 @@ final class RoutineStore: ObservableObject {
         var answers: [RoutineAnswer] = []
         var queue: [Op] = []
         var weekRules: [RtWeekRule]?
+        var noEggs: Bool?
     }
     struct Op: Codable { var path: String; var body: Data }
 
@@ -49,6 +50,11 @@ final class RoutineStore: ObservableObject {
             saved.settings.meals.merge(plan) { $1 }
             if let d = try? JSONSerialization.data(withJSONObject: ["meals": plan]) { saved.queue.append(Op(path: "/api/routine/settings", body: d)) }
         }
+        if saved.noEggs != true {
+            saved.noEggs = true
+            saved.weekRules = RtWeekRule.usual(saved.weekRules ?? [], start: RTime.today())
+            if let data = try? JSONEncoder().encode(saved) { try? data.write(to: file, options: .atomic) }
+        }
     }
 
     var settings: RoutineSettings { saved.settings }
@@ -63,7 +69,7 @@ final class RoutineStore: ObservableObject {
     }
     func setWeekRules(_ rules: [RtWeekRule]) {
         let day = RTime.today(), answered = answers(day)
-        for b in blocks(day) where b.kind == "meal" && b.of.isEmpty && answered[b.key]?.choice == "planned" {
+        for b in blocks(day) where b.kind == "meal" && b.of.isEmpty && answered[b.key]?.choice == "planned" && answered[b.key]?.isOpen == false {
             keepMeal(day, b)
         }
         saved.weekRules = rules
@@ -138,7 +144,7 @@ final class RoutineStore: ObservableObject {
         if b.kind == "wake", dayData(day).late?.short == true {
             return RTip(line: "Quick face wash, eat, then work.", why: "The night started late, so the morning is short. The shower waits for tomorrow.")
         }
-        return RoutineTips.tip(b, day: day, bed: bedTime(day))
+        return RoutineTips.tip(b, day: day, bed: bedTime(day), eggs: b.kind != "meal" || food(day, b).lowercased().contains("egg"))
     }
 
     private func effectiveToday(_ now: Date) -> [RBlock] {
@@ -260,8 +266,9 @@ final class RoutineStore: ObservableObject {
     }
 
     func answer(_ day: String, _ asked: RBlock, _ choice: String, project: String = "", rating: Int? = nil,
-                items: [String] = [], note: String = "", at: String? = nil, reason: String = "", asleep: Int? = nil, filed: Bool = false, gymTarget: String? = nil) {
-        if asked.kind == "meal" && choice == "planned" {
+                items: [String] = [], note: String = "", at: String? = nil, reason: String = "", asleep: Int? = nil, filed: Bool = false, open: Bool = false, gymTarget: String? = nil) {
+        let unsaid = open && asked.kind == "meal" && choice == "planned", before = answers(day)[asked.key]
+        if asked.kind == "meal" && choice == "planned" && !unsaid {
             if !food(day, asked).isEmpty { keepMeal(day, asked) }
         }
         let when = at ?? RTime.hhmm(Calendar.current.component(.hour, from: Date()) * 60 + Calendar.current.component(.minute, from: Date()))
@@ -271,6 +278,7 @@ final class RoutineStore: ObservableObject {
         var a = RoutineAnswer(day: day, block: block.key, choice: choice, project: project, rating: rating, items: items, note: note, at: when)
         if !reason.isEmpty { a.reason = reason }
         a.asleep = asleep
+        if unsaid { a.open = true }
         let ran = startedAt(day, block) != nil
         let begins = !filed && day == RTime.today() && Routine.starts(block.kind, choice) && phase(day, block) != .over
         if dayData(day).type == nil { let t = type(day); change(day) { $0.type = t } }
@@ -308,7 +316,7 @@ final class RoutineStore: ObservableObject {
         }
         var body: [String: Any] = ["day": day, "block": block.key, "choice": choice, "project": project, "items": items,
                                    "note": note, "at": when]
-        if block.kind == "meal", choice == "planned" {
+        if block.kind == "meal", choice == "planned", !unsaid {
             let t = food(day, block)
             if t != settings.meals[block.meal], !t.isEmpty { body["choice"] = "other"; body["note"] = String(t.prefix(300)) }
         }
@@ -316,14 +324,17 @@ final class RoutineStore: ObservableObject {
         if let r = rating { body["rating"] = r }
         if !reason.isEmpty { body["reason"] = reason }
         if let n = asleep { body["asleep"] = n }
-        send("/api/routine/answer", body)
+        if !unsaid { send("/api/routine/answer", body) } else if let before, !before.isOpen, before.choice != "none" {
+            body["choice"] = "none"
+            send("/api/routine/answer", body)
+        }
         if !silent { Haptic.done() }
         write()
         if begins || (choice == "bed" && day == RTime.today() && !filed) { finishOthers(day, block, at: when) }
     }
 
     func record(_ day: String, _ b: RBlock, _ choice: String, from: String?, to: String?, project: String = "", rating: Int? = nil,
-                items: [String] = [], note: String = "", reason: String = "", at: String? = nil, asleep: Int? = nil) {
+                items: [String] = [], note: String = "", reason: String = "", at: String? = nil, asleep: Int? = nil, open: Bool = false) {
         let ids = from == nil ? blocks(day).filter { $0.key == b.key }.map { $0.id } + [b.id] : [b.id]
         change(day) { d in
             for id in ids { d.begun?[id] = nil; d.started?[id] = nil; d.finished?[id] = nil }
@@ -336,13 +347,13 @@ final class RoutineStore: ObservableObject {
         }
         let when = at ?? to ?? (day == RTime.today() ? nil : b.at)
         answer(day, b, choice, project: project, rating: rating, items: items, note: String(note.prefix(300)), at: when,
-               reason: reason, asleep: asleep, filed: true)
+               reason: reason, asleep: asleep, filed: true, open: open)
     }
 
     func began(_ day: String, _ b: RBlock, at: String) {
         change(day) { $0.started = ($0.started ?? [:]).merging([b.id: at]) { $1 } }
         if let a = answers(day)[b.key] {
-            answer(day, b, a.choice, project: a.project, rating: a.rating, items: a.items, note: a.note, at: at, reason: a.reason ?? "", asleep: a.asleep, filed: true)
+            answer(day, b, a.choice, project: a.project, rating: a.rating, items: a.items, note: a.note, at: at, reason: a.reason ?? "", asleep: a.asleep, filed: true, open: a.isOpen)
         } else {
             countOnTime(day, b, at: at)
             write()
@@ -397,7 +408,7 @@ final class RoutineStore: ObservableObject {
         case "bed": toBed(day, b, at: at)
         case "gym": answer(day, b, "going", at: at)
         case "wake": answer(day, b, "up", at: at)
-        case "meal": answer(day, b, "planned", at: at)
+        case "meal": answer(day, b, "planned", at: at, open: true)
         default:
             guard !begun(day, b) else { return }
             change(day) { d in
@@ -462,7 +473,7 @@ final class RoutineStore: ObservableObject {
                 ans[n.key] != nil || startedAt(day, n) != nil || (d.ahead ?? []).contains(n.key)
                     || Routine.phase(n, begun: false, cur: cur, ring: settings.ringSet) == .over
             }
-            if b.kind == "meal" { o.note = a?.choice == "planned" ? food(day, b) : a?.note ?? "" }
+            if b.kind == "meal" { o.note = a?.isOpen == true ? "Add what you eat" : a?.choice == "planned" ? food(day, b) : a?.note ?? "" }
             if !mine.instead.isEmpty {
                 o.instead = mine.instead
                 o.note = "Instead of " + Self.low(b.title)
@@ -551,7 +562,7 @@ final class RoutineStore: ObservableObject {
         }
     }
 
-    func partly(_ day: String, _ b: RBlock) -> Bool { b.kind == "meal" && answers(day)[b.key]?.choice == "planned" && food(day, b) != usualFood(day, b) }
+    func partly(_ day: String, _ b: RBlock) -> Bool { b.kind == "meal" && answers(day)[b.key]?.choice == "planned" && answers(day)[b.key]?.isOpen == false && food(day, b) != usualFood(day, b) }
     var aheadDays: [String] { saved.days.filter { !($0.value.ahead ?? []).isEmpty }.map { $0.key }.sorted() }
     func setAhead(_ day: String, _ marks: [String: Bool]) {
         change(day) { d in
@@ -865,7 +876,7 @@ final class RoutineStore: ObservableObject {
             let choice = act["choice"] as? String ?? ""
             guard open, (Routine.choices[b.kind] ?? []).contains(where: { $0.0 == choice }) else { return false }
             let when = (act["t"] as? NSNumber).map { RTime.hhmm(rtMinutes(Date(timeIntervalSince1970: $0.doubleValue / 1000))) }
-            if b.id == "bed" && choice == "bed", let when { toBed(day, b, at: when) } else { answer(day, b, choice, project: b.project, at: when) }
+            if b.id == "bed" && choice == "bed", let when { toBed(day, b, at: when) } else { answer(day, b, choice, project: b.project, at: when, open: choice == "planned") }
         case "cancel":
             guard open else { return false }
             cancel(day, b, reason: reason, note: note)

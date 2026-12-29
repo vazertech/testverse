@@ -8,9 +8,10 @@ struct RTip: Hashable {
 }
 
 enum RoutineTips {
-    static func tip(_ b: RBlock, day: String, bed: String = "00:45") -> RTip? {
+    static func tip(_ b: RBlock, day: String, bed: String = "00:45", eggs: Bool = true) -> RTip? {
         if b.kind == "habit" { return extra(b.title) }
-        let list: [RTip] = lines[b.id] ?? lines[b.meal] ?? lines[b.work] ?? lines[b.kind] ?? []
+        let all: [RTip] = lines[b.id] ?? lines[b.meal] ?? lines[b.work] ?? lines[b.kind] ?? []
+        let list: [RTip] = eggs ? all : all.filter { !$0.line.lowercased().contains("eggs") }
         guard !list.isEmpty else { return nil }
         let n: Int = Int((RTime.date(day)?.timeIntervalSince1970 ?? 0) / 86_400)
         let own: Int = b.key.utf8.reduce(0) { $0 + Int($1) }

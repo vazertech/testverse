@@ -3,14 +3,15 @@ import Foundation
 enum RtInputsRule {
     static func asks(_ b: RBlock) -> Bool {
         if b.kind == "bed" || ["go", "back"].contains(b.id) { return false }
+        if b.kind == "meal" { return true }
         return !(RoutinePlan.isSmall(b) && b.items.isEmpty)
     }
 
-    static func question(_ b: RBlock) -> String {
+    static func question(_ b: RBlock, over: Bool = false) -> String {
         if !b.items.isEmpty { return "Skipping anything?" }
         switch b.kind {
         case "wake": return "How did you sleep?"
-        case "meal": return "What are you eating?"
+        case "meal": return over ? "What did you eat?" : "What are you eating?"
         case "work": return "What are you working on?"
         case "game": return "What are you playing?"
         case "call": return "What's the call about?"
@@ -18,6 +19,10 @@ enum RtInputsRule {
         case "gym": return "What are you training?"
         default: return "Any details?"
         }
+    }
+
+    static func allDay(_ b: RBlock, choice: String?, day: String, now: Date) -> Bool {
+        b.kind == "meal" && (choice == "planned" || choice == "other") && day == RTime.today(now)
     }
 
     static let sep = "; "

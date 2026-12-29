@@ -29,6 +29,11 @@ enum Shots {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.removeItem(at: dir.appendingPathComponent("routine.json"))
     }
+
+    @MainActor static func unsaid(_ day: String) {
+        let store = RoutineStore.shared
+        for b in store.blocks(day) where b.kind == "meal" && b.of.isEmpty && b.start < RTime.nowRel() { store.unsay(day, b) }
+    }
 }
 
 struct StoryShot: View {
@@ -335,6 +340,14 @@ struct ShotView: View {
             let s = RtInputsState(day, b)
             if Shots.name == "inputsfood" { s.turn(true); s.eaten = RtEaten(n: ["roti": 2, "dal": 1], order: ["roti", "dal"]) }
             return AnyView(RtInputsPage(state: s) {})
+        case "inputslate", "opensheet", "openday", "openedit":
+            working(store, day, cur, 34)
+            Shots.unsaid(day)
+            let b = find("breakfast")
+            if Shots.name == "openday" { return AnyView(RoutinePage()) }
+            if Shots.name == "openedit" { return nav(RtEdit(day: day, block: b) {}) }
+            return Shots.name == "opensheet" ? AnyView(BlockSheet(day: day, block: b, full: true)) : AnyView(RtInputsPage(state: RtInputsState(day, b, again: true)) {})
+        case "bedalarm": return nav(RtAlarmEdit(day: day, block: bed, start: bed.at, long: bed.mins) {})
         case "inputswork", "inputsinstead", "inputsbreak", "inputsagain":
             working(store, day, cur, 34)
             if Shots.name == "inputsbreak" {

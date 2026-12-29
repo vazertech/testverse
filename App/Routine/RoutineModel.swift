@@ -64,6 +64,11 @@ enum Routine {
     static let onTime = 10
     static let stays: Set<String> = ["wake", "meal", "gym", "bed", "habit"]
     static func asks(_ b: RBlock) -> Bool { b.ring && stays.contains(b.kind) && b.of.isEmpty }
+    static func aloud(_ b: RBlock) -> Bool { b.kind != "bed" }
+    static let bedNudges = [0, 15, 30, 60]
+    static func bedReminders(_ at: Date, now: Date) -> [(n: Int, at: Date)] {
+        bedNudges.enumerated().map { (n: $0.offset, at: at.addingTimeInterval(Double($0.element) * 60)) }.filter { $0.at > now }
+    }
     static func reasonName(_ r: String) -> String { offReasons.first(where: { $0.0 == r })?.1 ?? r }
     static let offReasons = [("unwell", "Unwell", "thermometer.medium"), ("hospital", "Hospital", "cross.case.fill"),
                              ("outside", "Outside", "car.fill"), ("activity", "Activity", "figure.hiking"),
@@ -484,6 +489,8 @@ struct RoutineAnswer: Codable, Equatable, Identifiable {
     var previousGymType: String?
     var reason: String?
     var asleep: Int?
+    var open: Bool?
+    var isOpen: Bool { open == true && choice == "planned" }
 
     static let workMark = "work"
     var isInstead: Bool { !note.isEmpty && (choice == "other" || ((choice == "none" || choice == "skip") && reason == "other")) }
