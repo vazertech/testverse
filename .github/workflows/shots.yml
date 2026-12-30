@@ -80,7 +80,7 @@ jobs:
           TALE="talerow talerowend talerowseen talemarket talemarketmid talemarketopen talemarketread taledollar taledollaropen taleshare taleshareopen talenews talenewsopen talenewsshort taletopic taletopicopen talemoney talemoneyopen talemorning talemorningopen taleworkout taleworkoutopen talework taleworkopen talepulse talepulseopen talehers talehersopen talewait talegrow talepicture taleside taledown"
           DECK="v2deck v2deckhold v2deckmute v2decktops v2deckmakeup v2deckposes v2deckview v2decklight v2decktalk v2deckaway"
           GM="gmailpin gmailpinall gmailpick"
-          PUT="inputsmeal inputsfood inputslist inputswork inputsinstead inputsbreak inputsagain inputslate opensheet openedit bedalarm"
+          PUT="inputsmeal inputsfood inputslist inputswork inputsinstead inputsbreak inputsagain inputslate opensheet openedit bedalarm foodsearch foodkind"
           YEAR="yearplan yearpicked yearread yearempty yearwater yeardone yearmonth yearnext yearform yearformonce yearedit yeargoal"
           LOOK=v2
           for s in $V2; do w=6; case $s in v2root*) w=35 ;; mkt*) w=10 ;; esac; shoot $s $s-v2 $w; done

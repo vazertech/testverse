@@ -36,17 +36,26 @@ enum RtFoods {
     static func named(_ text: String) -> [RtFood] {
         let parts = text.lowercased().split { ",+&;\n".contains($0) }
         return parts.compactMap { part -> RtFood? in
-            let words = " " + part + " "
-            var best: RtFood? = nil, longest = 0
-            for f in all {
-                for n in [f.name.lowercased()] + f.aka where n.count > longest && words.contains(" " + n + " ") {
-                    best = f
+            let w = part.split(separator: " ", omittingEmptySubsequences: false)
+            var best: Int? = nil, longest = 0
+            for i in w.indices {
+                for j in i..<min(i + wordy, w.count) {
+                    let n = w[i...j].joined(separator: " ")
+                    guard let at = names[n], n.count > longest || (n.count == longest && at < best ?? .max) else { continue }
+                    best = at
                     longest = n.count
                 }
             }
-            return best
+            return best.map { all[$0] }
         }
     }
+
+    private static let names: [String: Int] = {
+        var out: [String: Int] = [:]
+        for (i, f) in all.enumerated() { for n in [f.name.lowercased()] + f.aka where out[n] == nil { out[n] = i } }
+        return out
+    }()
+    private static let wordy = (names.keys.map { $0.split(separator: " ").count }.max() ?? 1)
 
     static func often(_ plan: String, _ meals: [String]) -> [RtFood] {
         let ranked = counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
@@ -60,13 +69,29 @@ enum RtFoods {
         let s = q.lowercased()
         func rank(_ f: RtFood) -> Int? {
             let n = f.name.lowercased()
-            if n.hasPrefix(s) { return 0 }
-            if n.contains(" " + s) || f.aka.contains(where: { $0.hasPrefix(s) }) { return 1 }
-            return n.contains(s) || f.aka.contains(where: { $0.contains(s) }) ? 2 : nil
+            if n == s || f.aka.contains(s) { return 0 }
+            if n.hasPrefix(s) { return 1 }
+            if n.contains(" " + s) || f.aka.contains(where: { $0.hasPrefix(s) }) { return 2 }
+            return n.contains(s) || f.aka.contains(where: { $0.contains(s) }) ? 3 : nil
         }
-        var hits: [[RtFood]] = [[], [], []]
+        var hits: [[RtFood]] = [[], [], [], []]
         for f in all { if let r = rank(f) { hits[r].append(f) } }
-        return Array((hits[0] + hits[1] + hits[2]).prefix(40))
+        let found = hits.flatMap { $0 }
+        if !found.isEmpty { return Array(found.prefix(40)) }
+        let parts = s.split(separator: " ").map { $0.count > 3 && $0.hasSuffix("s") ? String($0.dropLast()) : String($0) }
+        guard !parts.isEmpty else { return [] }
+        return Array(all.filter { f in
+            let names = ([f.name.lowercased()] + f.aka).joined(separator: " ")
+            return parts.allSatisfy { names.contains($0) }
+        }.prefix(40))
+    }
+
+    static func kind(_ cat: String) -> [RtFood] {
+        let mine = counts
+        return all.filter { $0.cat == cat }.sorted {
+            let a = mine[$0.key] ?? 0, b = mine[$1.key] ?? 0
+            return a == b ? $0.name.localizedStandardCompare($1.name) == .orderedAscending : a > b
+        }
     }
 }
 
@@ -113,6 +138,7 @@ struct RtFoodPicker: View {
     let meals: [String]
     var rules: [RtWeekRule] = []
     var title = "What did you eat?"
+    var kind = ""
     @State private var cat = ""
     @State private var often: [RtFood] = []
     @FocusState private var typing: Bool
@@ -120,7 +146,7 @@ struct RtFoodPicker: View {
     private var q: String { eaten.q.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var list: [RtFood] {
         if !q.isEmpty { return RtFoods.find(q) }
-        return cat.isEmpty ? often : RtFoods.all.filter { $0.cat == cat }
+        return cat.isEmpty ? often : RtFoods.kind(cat)
     }
 
     var body: some View {
@@ -135,6 +161,7 @@ struct RtFoodPicker: View {
             }
         }
         .onAppear {
+            if cat.isEmpty { cat = kind }
             if often.isEmpty {
                 often = RtFoods.often(plan, meals).filter { food in !rules.contains { $0.matches(food.name) } }
             }

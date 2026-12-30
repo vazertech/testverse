@@ -42,8 +42,9 @@ struct RtPart: Hashable {
         guard let f = food else { return typed }
         let s = Self.serving(f), name = f.name.lowercased()
         if s.unit == "eggs" { return words }
-        let several = !grams && s.unit.isEmpty && s.count * n > 1 && ["Eggs", "Fruits"].contains(f.cat) && !name.hasSuffix("s")
-        return amount + " " + name + (several ? "s" : "")
+        let several = !grams && s.unit.isEmpty && s.count * n > 1 && ["Eggs", "Fruits", "Sabzi & sides"].contains(f.cat) && !name.hasSuffix("s")
+        let es = ["to", "go", "ch", "sh"].contains { name.hasSuffix($0) }
+        return amount + " " + name + (several ? (es ? "es" : "s") : "")
     }
     var head: String { let t = title; return t.prefix(1).uppercased() + String(t.dropFirst()) }
     var words: String {
@@ -143,7 +144,23 @@ enum RtPlan {
         "dairy": ["dairy"], "shake": ["shake", "protein"], "breakfast": ["breakfast", "grain"], "drink": ["drink", "dairy"],
         "sweet": ["sweet", "fruit"], "dish": ["dish"], "snack": ["snack", "nut"]]
     private static let sides: Set<String> = ["ghee", "butter", "cream", "pickle", "chutney", "papad", "cucumber", "sugar", "honey", "jam",
-                                             "creatine", "bcaa", "multivitamin", "raisins", "mass gainer", "cheese", "diet coke", "black coffee"]
+                                             "creatine", "bcaa", "multivitamin", "raisins", "mass gainer", "cheese", "diet coke", "black coffee",
+                                             "lemon", "onion", "radish", "lettuce", "ketchup", "mayonnaise", "cooking oil", "egg yolk",
+                                             "milk powder", "condensed milk", "khoya", "probiotic drink", "green tea", "jaljeera", "soda water",
+                                             "electrolytes", "olives", "salsa", "guacamole", "cheese dip", "soy sauce", "cream cheese", "amla", "tahini", "jaggery", "candy", "nutella", "maple syrup", "pre workout"]
+    private static let rare: Set<String> = [
+        "couscous", "millet", "sama rice", "kuttu puri", "rice roti", "sourdough", "tortilla", "bagel", "croissant", "risotto",
+        "kulthi dal", "moth dal", "edamame", "falafel", "gatte ki sabzi",
+        "arbi", "parwal", "kundru", "gawar", "turnip sabzi", "raw banana sabzi", "lotus root", "suran", "drumstick sabzi", "zucchini",
+        "baby corn", "undhiyu", "avial", "poriyal", "caesar salad", "greek salad", "coleslaw", "roasted potatoes",
+        "tempeh", "tofu bhurji", "tofu curry", "chilli tofu", "shakshuka", "protein chips", "protein cookie", "casein",
+        "nihari", "haleem", "shami kebab", "salmon", "sardines", "crab", "chicken salami", "chicken sausage",
+        "prunes", "dragon fruit", "singhara", "persimmon", "ber", "apricot", "mulberries", "grapefruit", "ripe jackfruit", "raw mango", "avocado",
+        "custard apple", "jamun", "hazelnuts", "sesame seeds", "flax seeds", "almond butter", "almond milk", "oat milk", "vegetable juice",
+        "sweet rice", "fruit cream", "modak", "ghevar", "balushahi", "malpua", "gujiya", "mysore pak", "cham cham", "baklava", "crackers",
+        "asparagus", "pasta salad", "turkey", "bacon", "pork", "beef", "liver", "dahi chura", "bruschetta", "kefir", "passion fruit",
+        "star fruit", "dried cranberries", "brazil nuts", "pine nuts", "falooda", "jelly",
+        "thai curry", "pad thai", "ramen", "thukpa", "sushi", "lasagna", "cocktail", "breezer", "kombucha", "thandai"]
 
     static func fit(_ f: RtFood, _ k: Double, _ p: Double) -> (part: RtPart, off: Double) {
         let grams = RtPart.weighed(f), step = RtPart.step(f, grams)
@@ -162,7 +179,8 @@ enum RtPlan {
         guard let f = x.food else { return [] }
         let kinds = near[role(f)] ?? [], liked = RtFoods.liked
         var found: [(RtPart, Double)] = RtFoods.all.compactMap { o -> (RtPart, Double)? in
-            guard o.key != f.key, kinds.contains(role(o)), !sides.contains(o.key), o.kcal > 0 else { return nil }
+            guard o.key != f.key, kinds.contains(role(o)), !sides.contains(o.key), o.kcal > 0,
+                  liked[o.key] != nil || !rare.contains(o.key) else { return nil }
             let r = fit(o, x.kcal, x.protein)
             let meat = o.cat.hasPrefix("Chicken") && f.cat != o.cat && liked[o.key] == nil ? 0.2 : 0.0
             return (r.part, r.off + meat - (liked[o.key] == nil ? 0 : 0.15))

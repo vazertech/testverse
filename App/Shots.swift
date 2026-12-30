@@ -331,7 +331,9 @@ struct ShotView: View {
         case "food": return AnyView(BlockSheet(day: day, block: lunch, full: true, plate: RtEaten()))
         case "foodpicked":
             return AnyView(BlockSheet(day: day, block: lunch, full: true, plate: RtEaten(n: ["roti": 2, "dal": 1], order: ["roti", "dal"], typed: ["home pickle"])))
-        case "foodsearch": return AnyView(BlockSheet(day: day, block: lunch, full: true, plate: RtEaten(n: ["roti": 3], order: ["roti"], q: "pan")))
+        case "foodsearch": return AnyView(BlockSheet(day: day, block: lunch, full: true, plate: RtEaten(n: ["roti": 3], order: ["roti"], q: "sweet p")))
+        case "foodkind":
+            return nav(ScrollView { RtFoodPicker(eaten: .constant(RtEaten(n: ["sweet potato": 1], order: ["sweet potato"])), plan: "", meals: [], kind: "Sabzi & sides").padding(20) }.background(Paper.page))
         case "answer": return AnyView(BlockSheet(day: day, block: lunch, full: true))
         case "inputsmeal", "inputsfood", "inputslist":
             let b = find(Shots.name == "inputslist" ? "bath" : "lunch")
