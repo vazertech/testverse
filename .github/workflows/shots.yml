@@ -80,7 +80,7 @@ jobs:
           TALE="talerow talerowend talerowseen talemarket talemarketmid talemarketopen talemarketread taledollar taledollaropen taleshare taleshareopen talenews talenewsopen talenewsshort taletopic taletopicopen talemoney talemoneyopen talemorning talemorningopen taleworkout taleworkoutopen talework taleworkopen talepulse talepulseopen talehers talehersopen talewait talegrow talepicture taleside taledown"
           DECK="v2deck v2deckhold v2deckmute v2decktops v2deckmakeup v2deckposes v2deckview v2decklight v2decktalk v2deckaway"
           GM="gmailpin gmailpinall gmailpick"
-          PUT="inputsmeal inputsfood inputslist inputswork inputsinstead inputsbreak inputsagain inputslate opensheet openedit bedalarm foodsearch foodkind"
+          PUT="inputsmeal inputsfood inputslist inputswork inputsinstead inputsbreak inputsagain inputslate opensheet openedit bedalarm foodsearch foodkind foodquick swapadd vitals vitalsday vitalsrow fillers fillersnack"
           YEAR="yearplan yearpicked yearread yearempty yearwater yeardone yearmonth yearnext yearform yearformonce yearedit yeargoal"
           LOOK=v2
           for s in $V2; do w=6; case $s in v2root*) w=35 ;; mkt*) w=10 ;; esac; shoot $s $s-v2 $w; done
@@ -94,13 +94,13 @@ jobs:
           for s in $V2; do w=6; case $s in v2root*) w=35 ;; mkt*) w=10 ;; esac; shoot $s $s-v2-dark $w; done
           for s in $TALE; do shoot $s $s-dark 6; done
           for s in $GM; do shoot $s $s-v2-dark 6; done
-          for s in inputsmeal inputswork inputsagain inputslate; do shoot $s $s-v2-dark 6; done
+          for s in inputsmeal inputswork inputsagain inputslate vitals vitalsrow fillersnack; do shoot $s $s-v2-dark 6; done
           shoot inputswake inputswake-v2-dark 6 11
           for s in yearpicked yearnext yearform; do shoot $s $s-v2-dark 6; done
           LOOK=""
           xcrun simctl ui "$dev" appearance light
           for s in $GM; do shoot $s $s 6; done
-          for s in inputsmeal inputswork inputslate openday; do shoot $s $s 6; done
+          for s in inputsmeal inputswork inputslate openday vitals vitalsrow fillers fillersday; do shoot $s $s 6; done
           for s in yearday yearpicked yearform; do shoot $s $s 6; done
           if [ "$ONLY" = "v2" ]; then exit 0; fi
           MKT="mktlist mktlistlow mktstocklow mkttools mktcompare mktpast mktswing mktbeta mktmonths mktdrops mktaccounts mktworth mktideas mktcrowd mktmap mktmovers mktscreen mkttogether mktcalendar mktimpact mktcurve mktmoney mktbond mktmix mktalerts"
@@ -142,6 +142,10 @@ jobs:
           ./inputs
           swiftc -o yearcount App/Routine/RoutineModel.swift App/Routine/RoutinePlan.swift App/Routine/YearGoals.swift tools/parity/year/main.swift
           ./yearcount
+          swiftc -o vitals App/Routine/Vitals.swift tools/parity/vitals/main.swift
+          ./vitals App/Routine/foods.json App/Routine/nutrients.json
+          swiftc -o fill App/Routine/Fill.swift tools/parity/fill/main.swift
+          ./fill
           swiftc -o gymparity App/Gym/GymLoad.swift tools/parity/gym/main.swift
           ./gymparity tools/parity/gym_cases.json
           swiftc -O -o storysums App/Story/StoryMath.swift tools/parity/story/main.swift

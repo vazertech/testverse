@@ -181,6 +181,7 @@ final class V2HealthBook: ObservableObject {
     private var plan: [(end: Int, kcal: Double, protein: Double)]?
     private var planDay = ""
     private var answered: Set<String>?
+    private var low: (day: String, line: String)?
     private var trained: Set<String>?
     private var firsts: [V2HealthGoal: String]?
     private var scores: [String: [Int]] = [:]
@@ -201,6 +202,7 @@ final class V2HealthBook: ObservableObject {
         gymDay = [:]
         plan = nil
         answered = nil
+        low = nil
         firsts = nil
         scores = [:]
         objectWillChange.send()
@@ -334,12 +336,20 @@ final class V2HealthBook: ObservableObject {
             f.kcal += k
             f.protein += p
             if !had.isEmpty { f.any = true }
-            f.meals.append(V2HealthMeal(block: b, title: RoutineStore.head(b.title), words: said[b.key]?.isOpen == true ? "Add what you ate" : had.isEmpty ? s.food(day, b) : RtPlan.text(had),
+            f.meals.append(V2HealthMeal(block: b, title: RoutineStore.head(b.title), words: said[b.key]?.isOpen == true ? "Add what you ate" : had.isEmpty ? s.plateText(day, b) : RtPlan.text(had),
                                         kcal: k, protein: p, eaten: !had.isEmpty))
         }
         food[day] = f
         if isToday { foodAt = now }
         return f
+    }
+
+    var vitals: String {
+        let day = V2HealthDay.today
+        if let l = low, l.day == day { return l.line }
+        let line = RoutineStore.shared.vitalsLine(day)
+        low = (day: day, line: line)
+        return line
     }
 
     func first(_ g: V2HealthGoal) -> String? {
@@ -558,7 +568,7 @@ final class V2HealthBook: ObservableObject {
 
 enum V2HealthSheet: Identifiable {
     case meal(String, RBlock)
-    case sleep, water, scan, body, plan
+    case sleep, water, scan, body, plan, vitals
     case weight(String)
     case target(V2HealthGoal)
 
@@ -570,6 +580,7 @@ enum V2HealthSheet: Identifiable {
         case .scan: return "scan"
         case .body: return "body"
         case .plan: return "plan"
+        case .vitals: return "vitals"
         case .weight(let day): return "weight" + day
         case .target(let g): return "target" + g.rawValue
         }
@@ -598,6 +609,7 @@ private struct V2HealthSheetPage: View {
         case .scan: V2HealthTool { FoodTool() }
         case .body: BodyView()
         case .plan: GoalPlanSheet()
+        case .vitals: NavigationStack { RtVitalsPage(day: V2HealthDay.today) }
         case .weight(let day): V2LogWeight(day: day)
         case .target(let g): V2ChangeTarget(goal: g)
         }
@@ -857,8 +869,9 @@ struct V2Health: View {
             V2Section("Eaten today", count: "\(meals.filter(\.eaten).count) of \(meals.count)") {
                 ForEach(meals) { m in
                     V2Row(m.title, sub: m.words, lead: .time(m.block.at), value: m.eaten ? "\(Fmt.n(m.kcal.rounded())) kcal" : "",
-                          last: m.id == meals.last?.id, action: { if !RtInputs.shared.reopen(today, m.block.id) { sheet = .meal(today, m.block) } })
+                          action: { if !RtInputs.shared.reopen(today, m.block.id) { sheet = .meal(today, m.block) } })
                 }
+                V2Row("Vitamins and minerals", sub: book.vitals, lead: .time(""), last: true, action: { sheet = .vitals })
             }
         }
     }

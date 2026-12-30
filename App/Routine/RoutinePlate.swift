@@ -7,6 +7,7 @@ struct RtPart: Hashable {
     var grams = false
     var typed = ""
     var have = true
+    var from: String?
 
     var kcal: Double { (food?.kcal ?? 0) * n }
     var protein: Double { (food?.protein ?? 0) * n }
@@ -109,6 +110,11 @@ enum RtPlan {
     static func marked(_ parts: [RtPart], _ have: Bool) -> [RtPart] {
         var all = parts
         for i in all.indices { all[i].have = have }
+        return all
+    }
+    static func whole(_ parts: [RtPart]) -> [RtPart] {
+        var all = parts
+        for i in all.indices where all[i].from == nil { all[i].have = true }
         return all
     }
     static func text(_ parts: [RtPart]) -> String { String(parts.map(\.words).joined(separator: ", ").prefix(300)) }
@@ -218,17 +224,70 @@ extension RoutineStore {
     func parts(_ day: String, _ b: RBlock) -> [RtPart] { Self.foodKeys(b).flatMap { RtPlan.parts(food(day, $0), meal: $0) } }
 
     func menu(_ day: String, _ b: RBlock) -> [RtPart] {
-        guard let a = answers(day)[b.key], !a.isOpen, a.choice == "planned" || a.choice == "other" else { return RtPlan.marked(parts(day, b), false) }
+        func with(_ own: [RtPart]) -> [RtPart] {
+            let there = Set(own.map { $0.food?.key ?? $0.typed })
+            return own + extras(day, b).filter { !there.contains($0.food?.key ?? $0.typed) }
+        }
+        guard let a = answers(day)[b.key], !a.isOpen, a.choice == "planned" || a.choice == "other" else { return with(RtPlan.marked(parts(day, b), false)) }
         let had = ate(day, b), there = Set(had.map { $0.food?.key ?? $0.typed })
         let usual: [RtPart] = Self.foodKeys(b).flatMap { RtPlan.parts(defaultFood(day, $0), meal: $0) }
-        return had + RtPlan.marked(usual.filter { !there.contains($0.food?.key ?? $0.typed) }, false)
+        return with(had + RtPlan.marked(usual.filter { !there.contains($0.food?.key ?? $0.typed) }, false))
+    }
+    func extras(_ day: String, _ b: RBlock) -> [RtPart] {
+        guard day == RTime.today() else { return [] }
+        let now = RTime.nowRel()
+        if let f = filled, f.day == day, f.at == now { return f.all[b.id] ?? [] }
+        let made = fill(day)
+        filled = (day, now, made)
+        return made[b.id] ?? []
+    }
+    private func fill(_ day: String) -> [String: [RtPart]] {
+        func foods(_ list: [RtPart]) -> [RtGap.Food] {
+            list.map { p -> RtGap.Food in
+                guard let f = p.food else { return RtGap.Food(key: p.typed.lowercased(), n: p.n) }
+                let c: Double = RtVitalFoods.all[f.key]?[RtVital.c.rawValue] ?? 0
+                return RtGap.Food(key: f.key, cat: f.cat, n: p.n, kcal: p.kcal, grams: p.grams, c: c >= 30)
+            }
+        }
+        let said = answers(day)
+        var meals: [(start: Int, meal: RtGap.Meal)] = []
+        for b in blocks(day) where b.of.isEmpty && !isOff(b, day) {
+            if b.kind == "meal" {
+                let told = said[b.key].map { !$0.isOpen } ?? false, usual = usualFood(day, b), plan = food(day, b)
+                var m = RtGap.Meal(id: b.id, name: Self.head(b.title), usual: foods(RtPlan.parts(usual)))
+                if told { m.had = foods(ate(day, b)) } else { m.waits = phase(day, b) != .over }
+                if !told && plan != usual { m.plan = foods(RtPlan.parts(plan)) }
+                meals.append((b.start, m))
+            } else if let o = insteadOn(day, b), o.pick == RtInstead.food {
+                meals.append((b.start, RtGap.Meal(id: b.id, name: b.title, usual: [], had: foods(RtPlan.parts(o.typed)))))
+            }
+        }
+        guard meals.contains(where: { $0.meal.had != nil }) else { return [:] }
+        let much: [(String, Double)] = [("40 g roasted chana", 90.0 / 30), ("20 g peanuts", 2), ("1 banana", 2), ("10 almonds", 2), ("1 bowl makhana", 2)]
+        var fillers: [RtGap.Filler] = []
+        for (words, most) in much { for f in foods(RtPlan.parts(words)) { fillers.append(RtGap.Filler(food: f, most: most)) } }
+        meals.sort { $0.start < $1.start }
+        let made: [String: [RtGap.Extra]] = RtGap.extras(meals.map(\.meal), fillers: fillers)
+        return made.mapValues { list -> [RtPart] in
+            list.compactMap { x -> RtPart? in
+                guard let f = RtFoods.byKey[x.food.key] else { return nil }
+                return RtPart(food: f, n: x.food.n, grams: x.food.grams, have: false, from: x.from)
+            }
+        }
+    }
+    func plateText(_ day: String, _ b: RBlock) -> String {
+        let own = food(day, b)
+        if let a = answers(day)[b.key], !a.isOpen { return own }
+        let there = Set(parts(day, b).map { $0.food?.key ?? $0.typed })
+        let more = extras(day, b).filter { !there.contains($0.food?.key ?? $0.typed) }
+        return ([own] + more.map(\.words)).filter { !$0.isEmpty }.joined(separator: ", ")
     }
     func ate(_ day: String, _ b: RBlock) -> [RtPart] {
         guard let a = answers(day)[b.key], !a.isOpen else { return [] }
         return a.choice == "planned" ? parts(day, b) : a.choice == "other" ? RtPlan.parts(a.note, meal: b.meal) : []
     }
     func setUsual(_ b: RBlock, _ parts: [RtPart]) {
-        let keys = Self.foodKeys(b)
+        let keys = Self.foodKeys(b), parts = parts.filter { $0.from == nil }
         for k in keys { setMeal(k, RtPlan.text(parts.filter { $0.meal == k || (!keys.contains($0.meal) && k == keys.first) })) }
     }
     func short(_ day: String, _ b: RBlock, kcal: Double, protein: Double) -> RtShort {
@@ -260,7 +319,7 @@ extension RoutineStore {
     }
 
     func setParts(_ day: String, _ b: RBlock, _ parts: [RtPart], every: Bool) {
-        let keys = Self.foodKeys(b)
+        let keys = Self.foodKeys(b), parts = parts.filter { $0.from == nil || ($0.have && !every) }
         for k in keys {
             let t = RtPlan.text(parts.filter { $0.meal == k || (!keys.contains($0.meal) && k == keys.first) })
             if every { setMeal(k, t) }
@@ -284,6 +343,7 @@ struct RtDiet: View {
     let had: [RtPart]
     let plan: [RtPart]
     var short: RtShort?
+    var day = ""
     @ObservedObject private var look = Look.shared
 
     private func sum(_ list: [RtPart], _ of: KeyPath<RtPart, Double>) -> Double { list.map { $0[keyPath: of] }.reduce(0, +) }
@@ -303,6 +363,7 @@ struct RtDiet: View {
                 macro("Fat", sum(had, \.fat), sum(plan, \.fat))
             }
             if let s = short { from(s) }
+            if !day.isEmpty { RtVitalsRow(day: day) }
         }
         .rtCard(26)
     }
@@ -388,7 +449,7 @@ struct RtPlate: View {
                 RtHeading(text: title)
                 Spacer(minLength: 8)
                 if sums { Text(RtPlan.total(picks ? parts.filter(\.have) : parts)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8) }
-                if picks && parts.contains(where: { !$0.have }) { side("All") { change(RtPlan.marked(parts, true), false); Haptic.tap() } }
+                if picks && parts.contains(where: { !$0.have && $0.from == nil }) { side("All") { change(RtPlan.whole(parts), false); Haptic.tap() } }
                 if let usual { side("Usual") { change(usual, false); Haptic.tap() }.accessibilityLabel("Back to the usual food") }
             }
             if todayOnly {
@@ -429,6 +490,12 @@ struct RtPlate: View {
         Button(action: go) { Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary).contentShape(Rectangle().inset(by: -10)) }.buttonStyle(.plain)
     }
 
+    private func gives(_ p: RtPart) -> String {
+        guard p.food != nil else { return "Not on the list, so not counted" }
+        guard let from = p.from else { return RtPlan.total([p]) }
+        return from.isEmpty ? "To fill up, " + RtPlan.total([p]) : "Missed at " + RoutineStore.low(from) + ", \(Int(p.kcal.rounded())) kcal"
+    }
+
     private func line(_ i: Int, _ p: RtPart) -> some View {
         HStack(spacing: 4) {
             Button {
@@ -445,7 +512,7 @@ struct RtPlate: View {
                     }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(p.head).foregroundStyle(Color.primary)
-                        Text(p.food == nil ? "Not on the list, so not counted" : RtPlan.total([p])).font(.footnote.monospacedDigit()).foregroundStyle(Color.secondary)
+                        Text(gives(p)).font(.footnote.monospacedDigit()).foregroundStyle(Color.secondary)
                     }
                     .multilineTextAlignment(.leading)
                     Spacer(minLength: 8)
@@ -475,6 +542,7 @@ struct RtSwap: View {
     @State private var every = false
     @State private var q = ""
     @State private var same: [RtPart] = []
+    @State private var quick: [RtPart] = []
     @State private var ready = false
 
     private var words: String { q.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -496,6 +564,10 @@ struct RtSwap: View {
                     if words.isEmpty {
                         if !same.isEmpty { RtHeading(text: part == nil ? "You eat these" : "About the same energy and protein").padding(.bottom, 6) }
                         ForEach(Array(same.enumerated()), id: \.offset) { _, p in option(p) }
+                        if !quick.isEmpty {
+                            RtHeading(text: RtFoods.quickName).padding(.top, 20).padding(.bottom, 6)
+                            ForEach(quick, id: \.self) { p in option(p) }
+                        }
                     } else {
                         ForEach(RtFoods.find(words)) { f in option(sized(f)) }
                         if words.count > 1 { option(RtPart(meal: part?.meal ?? "", typed: String(words.prefix(60)).replacingOccurrences(of: ",", with: " "))) }
@@ -527,6 +599,10 @@ struct RtSwap: View {
                 same = RtFoods.often("", meals).map { f in RtPart(food: f, grams: RtPart.weighed(f)) }
             }
             same = same.filter { candidate in !rules.contains { $0.matches(candidate.words) } }
+            if part == nil {
+                let there = Set(same.compactMap { $0.food?.key })
+                quick = RtFoods.quick(rules).filter { !there.contains($0.key) }.map { RtPart(food: $0, grams: RtPart.weighed($0)) }
+            }
         }
     }
 

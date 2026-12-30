@@ -334,6 +334,21 @@ struct ShotView: View {
         case "foodsearch": return AnyView(BlockSheet(day: day, block: lunch, full: true, plate: RtEaten(n: ["roti": 3], order: ["roti"], q: "sweet p")))
         case "foodkind":
             return nav(ScrollView { RtFoodPicker(eaten: .constant(RtEaten(n: ["sweet potato": 1], order: ["sweet potato"])), plan: "", meals: [], kind: "Sabzi & sides").padding(20) }.background(Paper.page))
+        case "foodquick": return nav(ScrollView { RtFoodPicker(eaten: .constant(RtEaten()), plan: "", meals: [], kind: RtFoods.quickName).padding(20) }.background(Paper.page))
+        case "swapadd": return nav(RtSwap(part: nil, scopes: true) { _, _ in })
+        case "vitals", "vitalsday", "vitalsrow":
+            let ate = ["breakfast": "5 egg omelette, 2 roti, 1 banana", "lunch": "3 roti, dal, 1 katori curd", "snack": "2 soya chilla, 1 banana"]
+            for n in 1...5 {
+                let d = RTime.add(day, -n)
+                for b in store.blocks(d) { if let t = ate[b.meal], b.of.isEmpty { store.answer(d, b, "other", note: t, at: b.at, filed: true) } }
+            }
+            if Shots.name == "vitalsrow" { return AnyView(BlockSheet(day: day, block: lunch, full: true)) }
+            return nav(RtVitalsPage(day: day, opensDay: Shots.name == "vitalsday"))
+        case "fillers", "fillersnack", "fillersday":
+            store.answer(day, find("breakfast"), "other", note: "5 egg omelette, 2 roti, 1 banana", at: find("breakfast").at, filed: true)
+            if Shots.name == "fillers" { return AnyView(BlockSheet(day: day, block: find("lunch"), full: true)) }
+            store.answer(day, find("lunch"), "none", at: find("lunch").at, filed: true)
+            return Shots.name == "fillersday" ? AnyView(RoutinePage()) : AnyView(BlockSheet(day: day, block: find("snack"), full: true))
         case "answer": return AnyView(BlockSheet(day: day, block: lunch, full: true))
         case "inputsmeal", "inputsfood", "inputslist":
             let b = find(Shots.name == "inputslist" ? "bath" : "lunch")

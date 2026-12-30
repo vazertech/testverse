@@ -1845,9 +1845,10 @@ private struct V2TargetOne: View {
             V2Section("Today's meals", count: "\(list.filter(\.eaten).count) of \(list.count)") {
                 ForEach(list) { m in
                     let n = goal == .kcal ? "\(Fmt.n(m.kcal.rounded())) kcal" : "\(Fmt.n(m.protein.rounded())) g"
-                    V2Row(m.title, sub: m.words, lead: .time(m.block.at), value: m.eaten ? n : "", last: m.id == list.last?.id,
+                    V2Row(m.title, sub: m.words, lead: .time(m.block.at), value: m.eaten ? n : "",
                           action: { if !RtInputs.shared.reopen(today, m.block.id) { sheet = .meal(today, m.block) } })
                 }
+                V2Row("Vitamins and minerals", sub: book.vitals, lead: .time(""), last: true, action: { sheet = .vitals })
             }
         }
     }

@@ -373,7 +373,7 @@ struct RoutinePage: View {
     }
 
     private func about(_ b: RBlock) -> String {
-        if b.kind == "meal", !store.food(day, b).isEmpty { return RtPlan.text(store.parts(day, b)) }
+        if b.kind == "meal" { let m = store.plateText(day, b); if !m.isEmpty { return RtPlan.text(RtPlan.parts(m)) } }
         return store.tip(b, day)?.line ?? ""
     }
 
@@ -631,7 +631,7 @@ struct RoutinePage: View {
             parts.append(b.start >= RTime.nowRel(now) - 1 ? "Starts now" : Routine.notYet(b.kind))
         }
         if !b.project.isEmpty { parts.append(b.project) }
-        if b.kind == "meal" { let m = store.food(day, b); if !m.isEmpty { parts.append(m) } }
+        if b.kind == "meal" { let m = store.plateText(day, b); if !m.isEmpty { parts.append(m) } }
         if !due && !["meal", "wake", "bed"].contains(b.kind) { parts.append(Routine.span(b.mins)) }
         if b.cut > 0 { parts.append("\(b.cut) min less today") }
         if store.dayData(day).due(b) == nil, let d = (store.dayData(day).delays ?? []).last(where: { $0.block == b.id }) {

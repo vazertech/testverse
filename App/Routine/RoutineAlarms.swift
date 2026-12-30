@@ -330,7 +330,7 @@ final class RoutineAlarms: ObservableObject {
 
     static func title(_ b: RBlock, store: RoutineStore, again: Int, day: String) -> String {
         var t = b.title
-        if b.kind == "meal" { let m = store.food(day, b); if !m.isEmpty { t += " · " + m } }
+        if b.kind == "meal" { let m = store.plateText(day, b); if !m.isEmpty { t += " · " + m } }
         if b.kind == "bed" { t = "Bed · lights out by " + RTime.hhmm((RTime.mins(b.at) ?? 0) + 15) }
         if b.kind == "wake", let tip = store.tip(b, day) { t = "Good morning · " + tip.line }
         if b.kind == "bed" && again > 0 { return "Sleep delayed · bed was " + store.bedSince(day) }

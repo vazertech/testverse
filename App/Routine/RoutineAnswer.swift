@@ -211,7 +211,7 @@ struct BlockSheet: View {
     @ViewBuilder private var diet: some View {
         if picks {
             let list: [RtPart] = writing ? eaten.foods.map { RtPart(food: $0.food, n: Double($0.n)) } : told || given?.choice == "other" ? store.ate(day, block) : had
-            RtDiet(name: block.title, had: list, plan: everyDay, short: short)
+            RtDiet(name: block.title, had: list, plan: everyDay, short: short, day: day)
         } else { RtDiet(name: block.title, had: [], plan: store.parts(day, block)) }
     }
     private var everyDay: [RtPart] { RoutineStore.foodKeys(block).flatMap { RtPlan.parts(store.defaultFood(day, $0), meal: $0) } }

@@ -12,10 +12,12 @@ final class RoutineStore: ObservableObject {
         var queue: [Op] = []
         var weekRules: [RtWeekRule]?
         var noEggs: Bool?
+        var fuller: Bool?
     }
     struct Op: Codable { var path: String; var body: Data }
 
-    @Published private(set) var saved = Saved()
+    @Published private(set) var saved = Saved() { didSet { filled = nil } }
+    var filled: (day: String, at: Int, all: [String: [RtPart]])?
     @Published var askBlock: String?
     @Published var askDay: String?
     @Published var askWhat = ""
@@ -44,11 +46,20 @@ final class RoutineStore: ObservableObject {
         for day in Array(saved.days.keys) {
             if var d = saved.days[day], d.dropAlarmDelays() { saved.days[day] = d }
         }
-        var plan: [String: String] = [:]
-        for (m, old) in Routine.oldMeals where saved.settings.meals[m] == old { plan[m] = Routine.meals[m] }
-        if !plan.isEmpty {
-            saved.settings.meals.merge(plan) { $1 }
-            if let d = try? JSONSerialization.data(withJSONObject: ["meals": plan]) { saved.queue.append(Op(path: "/api/routine/settings", body: d)) }
+        if saved.fuller != true {
+            saved.fuller = true
+            var plan: [String: String] = [:]
+            for (m, old) in Routine.oldMeals where old.contains(saved.settings.meals[m] ?? "") { plan[m] = Routine.meals[m] }
+            for a in saved.answers where a.choice == "planned" && !a.isOpen && plan[a.block] != nil && saved.days[a.day]?.meals?[a.block] == nil {
+                var d = saved.days[a.day] ?? RoutineDay()
+                d.meals = (d.meals ?? [:]).merging([a.block: defaultFood(a.day, a.block)]) { $1 }
+                saved.days[a.day] = d
+            }
+            if !plan.isEmpty {
+                saved.settings.meals.merge(plan) { $1 }
+                if let d = try? JSONSerialization.data(withJSONObject: ["meals": plan]) { saved.queue.append(Op(path: "/api/routine/settings", body: d)) }
+            }
+            if let data = try? JSONEncoder().encode(saved) { try? data.write(to: file, options: .atomic) }
         }
         if saved.noEggs != true {
             saved.noEggs = true

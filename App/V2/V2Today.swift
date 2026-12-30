@@ -302,7 +302,7 @@ struct V2Today: View {
     }
 
     private func about(_ b: RBlock) -> String {
-        if b.kind == "meal", !store.food(day, b).isEmpty { return RtPlan.text(store.parts(day, b)) }
+        if b.kind == "meal" { let m = store.plateText(day, b); if !m.isEmpty { return RtPlan.text(RtPlan.parts(m)) } }
         return store.tip(b, day)?.line ?? ""
     }
 
@@ -762,7 +762,7 @@ struct V2Today: View {
         }
         if !b.project.isEmpty { w.append(b.project) }
         if b.kind == "meal" {
-            let m = store.food(day, b)
+            let m = store.plateText(day, b)
             w.append(m.isEmpty ? "not planned yet" : m)
         }
         if b.kind == "bed", let t = store.wakeTime(after: day), let n = Routine.slept(bed: b.at, woke: t, asleep: 0) { w.append(Routine.span(n) + " of sleep") }

@@ -146,7 +146,7 @@ struct RtFoodPicker: View {
     private var q: String { eaten.q.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var list: [RtFood] {
         if !q.isEmpty { return RtFoods.find(q) }
-        return cat.isEmpty ? often : RtFoods.kind(cat)
+        return cat.isEmpty ? often : cat == RtFoods.quickName ? RtFoods.quick(rules) : RtFoods.kind(cat)
     }
 
     var body: some View {
@@ -203,6 +203,7 @@ struct RtFoodPicker: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 RtChip(title: "You eat these", on: cat.isEmpty) { cat = "" }
+                RtChip(title: RtFoods.quickName, on: cat == RtFoods.quickName) { cat = RtFoods.quickName }
                 ForEach(RtFoods.cats, id: \.self) { c in RtChip(title: c, on: cat == c) { cat = c } }
             }
             .padding(.horizontal, 20)
