@@ -8,7 +8,7 @@ enum MktNSE {
     enum Ask: Equatable {
         case quote(String), indices
         case days(String, months: Int, to: String?), index(String, months: Int, to: String?)
-        case actions(String), find(String)
+        case actions(String), find(String), worth(String)
 
         var path: String { switch self { case .quote, .indices: "/cmmkt/mcp"; default: "/bhavcopy/cm/mcp" } }
         var tool: String {
@@ -19,6 +19,7 @@ enum MktNSE {
             case .index: "get_index_history"
             case .actions: "get_corporate_actions"
             case .find: "search_symbols"
+            case .worth: "get_index_valuation"
             }
         }
         var with: [String: Any] {
@@ -29,6 +30,7 @@ enum MktNSE {
             case .days(let s, let n, let to): return span(min(n, 3), to).merging(["symbol": s]) { a, _ in a }
             case .index(let s, let n, let to): return span(min(n, 12), to).merging(["indexName": s]) { a, _ in a }
             case .find(let q): return ["query": String(q.prefix(40))]
+            case .worth(let s): return ["indexName": s, "months": 60, "date": "today"]
             }
         }
         var body: Data? {
@@ -87,6 +89,27 @@ enum MktNSE {
         return "\(p[2])-" + String(format: "%02d-%02d", m + 1, d)
     }
 
+    static func follows(_ i: MktItem) -> String? {
+        if i.kind == .index { return has(i) && !i.symbol.uppercased().contains("VIX") ? i.symbol : nil }
+        return copies[i.symbol.uppercased()]
+    }
+    private static let copies: [String: String] = [
+        "NIFTYBEES": "Nifty 50", "SETFNIF50": "Nifty 50", "SBINIFTY50": "Nifty 50", "NIFTYIETF": "Nifty 50", "HDFCNIFTY": "Nifty 50", "UTINIFTETF": "Nifty 50", "NIFTY1": "Nifty 50",
+        "BANKBEES": "Nifty Bank", "SETFNIFBK": "Nifty Bank", "BANKIETF": "Nifty Bank", "HDFCNIFBAN": "Nifty Bank",
+        "JUNIORBEES": "Nifty Next 50", "SETFNN50": "Nifty Next 50", "NEXT50IETF": "Nifty Next 50",
+        "ITBEES": "Nifty IT", "ITIETF": "Nifty IT", "PHARMABEES": "Nifty Pharma", "AUTOBEES": "Nifty Auto", "PSUBNKBEES": "Nifty PSU Bank", "INFRABEES": "Nifty Infrastructure",
+        "MID150BEES": "Nifty Midcap 150", "CPSEETF": "Nifty CPSE",
+    ]
+    static func worth(_ d: Data) -> MktIndexWorth? {
+        guard let j = inner(d), let name = MktRead.str(j["index"]), let day = MktRead.str(j["date"]) else { return nil }
+        func part(_ k: String) -> MktIndexWorth.Part? {
+            guard let p = j[k] as? [String: Any], let now = MktRead.above(p["current"]), let mid = MktRead.above(p["median"]), let below = MktRead.num(p["percentile"]) else { return nil }
+            return .init(now: now, middle: mid, below: below)
+        }
+        let w = MktIndexWorth(index: name, day: day, from: MktRead.str(j["window_from"]) ?? "", pe: part("pe"), pb: part("pb"), pays: part("div_yield_pct"))
+        return w.pe == nil && w.pb == nil ? nil : w
+    }
+
     static func ends(_ today: String, months: Int, step: Int, oldest: String) -> [String?] {
         var out: [String?] = [nil], at = today, n = step
         while n < months {
@@ -141,6 +164,16 @@ enum MktNSE {
             return MktItem(market: .india, kind: fund ? .fund : .share, symbol: s, name: c?.name ?? s, exchange: "NSE", key: s, sector: c?.sector)
         }
     }
+}
+
+struct MktIndexWorth: Equatable {
+    struct Part: Equatable {
+        var now: Double, middle: Double
+        var below: Double
+    }
+    var index: String
+    var day: String, from: String
+    var pe: Part?, pb: Part?, pays: Part?
 }
 
 enum MktAlpha {

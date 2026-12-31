@@ -136,6 +136,7 @@ struct MoneyTool: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     hero(sp)
+                    MktStrip(dark: false) { Markets.shared.wanted = true }.padding(.horizontal, 4)
                     bucketsSection(sp)
                     budgetCard(sp.spent)
                     mapCard

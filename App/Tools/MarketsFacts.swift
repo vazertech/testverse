@@ -4,6 +4,7 @@ struct MktSheet: Codable, Equatable {
     var values: [String: Double] = [:]
     var notes: [String: String] = [:]
     var changed: Date? = nil
+    var from: [String: String]? = nil
     var empty: Bool { values.isEmpty && notes.values.allSatisfy { $0.isEmpty } }
 }
 

@@ -138,6 +138,33 @@ enum MktMade {
         guard i.market == .india, i.kind == .index || i.kind == .share else { return [] }
         return expiries(i, now).days.last.map { [MktItem(market: .india, kind: .future, symbol: i.symbol, name: "\(i.name) future", exchange: "NSE", key: "made|\(i.symbol) FUT", lot: lot(i), tick: 0.1, expiry: $0, under: i.key)] } ?? []
     }
+    static let deep = MktDeepRead(
+        at: Date(timeIntervalSince1970: 1_798_094_000), question: nil,
+        summary: "A made-up company that earns well and grows steadily, but its price already asks for that growth. Its cash is real and its loans are small. Two of its five plants depend on one customer. The decision hangs on whether that contract is renewed in March.",
+        business: "It sells packed food under its own three brands and makes products for other companies. The brands bring 70% of sales and most of the profit.",
+        numbers: [.init(name: "Sales, last full year", value: "₹4,210 crore", means: "Up 14% in a year. Two thirds came from selling more, one third from higher prices.", source: 1),
+                  .init(name: "Profit left from ₹100 of sales", value: "₹11.4", means: "Its two nearest rivals keep ₹8 to ₹9, so its brands do carry a better price.", source: 1),
+                  .init(name: "Price against profit", value: "46 times", means: "Rivals stand at 31 to 38. One slow year would hurt more here than there.", source: 2)],
+        news: [.init(when: "18 December 2026", what: "Its largest customer asked for new bids", why: "That contract brings about a fifth of sales. Losing it would leave two plants half empty.", source: 2),
+               .init(when: "4 November 2026", what: "Sales grew 12% in the quarter", why: "Slower than the 16% before, and the first slowdown in six quarters.", source: 1)],
+        good: [.init(title: "It keeps more of each sale than its rivals", why: "₹11.4 of every ₹100, against ₹8 to ₹9. It held that for three years while costs rose.", weight: 3, source: 1),
+               .init(title: "The profit arrives as cash", why: "Cash from the business was 104% of profit over three years.", weight: 2, source: 1)],
+        bad: [.init(title: "A fifth of sales hangs on one customer", why: "The contract ends in March 2027 and is open to other bidders.", weight: 3, source: 2),
+              .init(title: "It costs more than its rivals", why: "46 times profit against 31 to 38, while its growth is slowing.", weight: 2, source: 2),
+              .init(title: "The founders sold 2% in the autumn", why: "Their first sale in four years. They gave no reason.", weight: 1, source: 3)],
+        change: ["The contract in March: renewed, shared or lost.", "Two quarters in a row with sales growth above 15%."],
+        check: ["The customer named in note 34 of the yearly report.", "The results on 22 January 2027."],
+        unknown: ["What the founders did with the money from their sale."],
+        figures: [.init(id: "sales", value: 42_100_000_000, words: nil, source: 1), .init(id: "roce", value: 21, words: nil, source: 1)],
+        sources: [MktLink(name: "Yearly report 2026 (made up)", link: "https://example.com/report"), MktLink(name: "Business newspaper (made up)", link: "https://example.com/news"), MktLink(name: "Exchange notice (made up)", link: "https://example.com/notice")],
+        cost: 0.21, searches: 7,
+        judged: [.init(id: "business", points: 8, why: "It keeps ₹11.4 of every ₹100 of sales, rivals ₹8 to ₹9, and the profit arrives as cash.", source: 1),
+                 .init(id: "price", points: 3, why: "46 times profit against 31 to 38 for its rivals.", source: 2),
+                 .init(id: "growth", points: 6, why: "Sales up 14% in the year, but only 12% in the last quarter.", source: 1),
+                 .init(id: "safety", points: 6.5, why: "Loans are small. A fifth of sales hangs on one customer.", source: 2),
+                 .init(id: "trend", points: nil, why: "No dependable source for its price against the index.", source: 0),
+                 .init(id: "owners", points: 4, why: "The founders sold 2% in the autumn and gave no reason.", source: 3)])
+    static let worth = MktIndexWorth(index: "Nifty 50", day: "2026-12-24", from: "2024-10-07", pe: .init(now: 20.6, middle: 21.7, below: 23), pb: .init(now: 3.1, middle: 3.4, below: 16), pays: .init(now: 1.35, middle: 1.29, below: 74))
     static let ratios: [(name: String, own: String, sector: String?)] = [
         ("Price to earnings", "24.6", "27.1"), ("Price to book", "6.2", "5.4"), ("Return on equity", "26%", "19%"), ("Debt to equity", "0.1", "0.3")]
 

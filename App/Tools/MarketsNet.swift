@@ -123,7 +123,7 @@ final class MktNet: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
             switch ask.from {
-            case .upstox: throw MktFault(says: MktUpstox.refusal(d, code), noKey: code == 401)
+            case .upstox: throw MktFault(says: MktUpstox.refusal(d, code), noKey: code == 401, code: code)
             case .alpaca, .alpacaList: throw MktFault(says: MktAlpaca.refusal(code), noKey: code == 401, code: code)
             default: throw MktFault(says: code == 401 || code == 403 ? "\(Self.name(ask.from)) refused the request" : code == 429 ? "\(Self.name(ask.from)) asks us to slow down" : "\(Self.name(ask.from)) had a problem (\(code))")
             }

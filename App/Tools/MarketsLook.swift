@@ -306,7 +306,10 @@ struct MktRow: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name).font(.system(size: 16, weight: .medium)).lineLimit(1)
-                Text(item.place).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 8) {
+                    Text(item.place).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+                    MktItemMini(item: item)
+                }
             }
             Spacer(minLength: 6)
             if line.count > 1 { MiniLine(values: line, color: MktInk.of(q?.percent), fill: false).frame(width: 54, height: 26) }
@@ -317,7 +320,7 @@ struct MktRow: View {
             }
             .frame(minWidth: 78, alignment: .trailing)
         }
-        .padding(.vertical, 9)
+        .padding(.vertical, 13)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -330,21 +333,24 @@ extension MktSay {
 struct MktTile: View {
     @ObservedObject private var box = Markets.shared
     let item: MktItem
-    var tall = false
 
     var body: some View {
         let q = box.quote(item), p = q?.percent ?? 0
         let tint = q?.percent == nil ? MktInk.soft : (p >= 0 ? MktInk.up : MktInk.down).opacity(0.10 + min(abs(p) / 3, 1) * 0.42)
-        VStack(alignment: .leading, spacing: 2) {
-            Text(item.name).font(.system(size: tall ? 16 : 14, weight: .medium)).lineLimit(tall ? 2 : 1).minimumScaleFactor(tall ? 0.85 : 0.7)
-            Spacer(minLength: 2)
-            Text(q?.percent.map { "\(MktSay.change($0))" } ?? "–").font(.system(size: tall ? 24 : 17, weight: .semibold)).monospacedDigit()
+        VStack(alignment: .leading, spacing: 3) {
+            Text(item.name).font(.system(size: 15, weight: .medium)).lineLimit(2).minimumScaleFactor(0.9).multilineTextAlignment(.leading)
+            Spacer(minLength: 6)
+            Text(q?.percent.map { "\(MktSay.change($0))" } ?? "–").font(.system(size: 22, weight: .semibold)).monospacedDigit()
                 .contentTransition(.numericText(value: p)).animation(.snappy(duration: 0.25), value: p)
-            Text(q.map { MktSay.count($0.price, item) } ?? " ").font(.system(size: 13)).monospacedDigit().opacity(0.7).lineLimit(1).minimumScaleFactor(0.8)
+            HStack(spacing: 6) {
+                Text(q.map { MktSay.count($0.price, item) } ?? " ").font(.system(size: 14)).monospacedDigit().opacity(0.7).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                MktItemMini(item: item)
+            }
         }
-        .padding(12)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: tall ? 132 : 88)
+        .frame(height: 118)
         .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(tint))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -447,7 +453,7 @@ struct MktHead<Right: View>: View {
             Spacer(minLength: 8)
             right()
         }
-        .padding(.top, 8)
+        .padding(.top, 16)
     }
 }
 extension MktHead where Right == EmptyView { init(_ title: String) { self.init(title) { EmptyView() } } }

@@ -211,7 +211,7 @@ struct MktRateTiles: View {
             let r = box.rates.list(m).filter { $0.group != .currency || m == .india }
             if !r.isEmpty {
                 MktHead(m.name)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                     ForEach(r) { x in
                         NavigationLink { MktRatePage(rate: x) } label: {
                             VStack(alignment: .leading, spacing: 4) {

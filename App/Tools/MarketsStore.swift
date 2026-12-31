@@ -86,6 +86,10 @@ struct MktKept: Codable {
     private var nseAt: Date?
     private var nseNot: Set<String> = []
     private var lines: [String: (at: Date, bars: [MktBar])] = [:]
+    private var stale: Set<String> = []
+    private var unknown: Set<String> = []
+    private var worths: [String: (at: Date, worth: MktIndexWorth)] = [:]
+    private var told: [String: Date] = [:]
     private var iexOnly = false
     private let shot = ProcessInfo.processInfo.environment["MOO_SHOT"] != nil
 
@@ -173,15 +177,21 @@ struct MktKept: Codable {
     private func source(_ i: MktItem) async throws -> String {
         if i.market == .us || i.key.contains("|") { return i.key }
         if let k = settings.keys[i.key] { return k }
+        if !stale.contains(i.key), let s = known(i) { return "NSE_EQ|\(s)" }
         let found = MktUpstox.items(try await MktNet.shared.get(MktUpstox.search(i.key)))
-        guard let hit = found.first(where: { $0.symbol == i.key && $0.key.hasPrefix("NSE_EQ|") }) else { throw MktFault(says: "\(i.symbol) wasn't found at the source") }
+        guard let hit = found.first(where: { $0.symbol == i.key && $0.key.hasPrefix("NSE_EQ|") }) else { throw MktFault(says: "\(i.symbol) wasn't found at the source", code: 404) }
         settings.keys[i.key] = hit.key
         if let n = settings.watch.firstIndex(where: { $0.id == i.id }) {
             settings.watch[n].isin = hit.isin; settings.watch[n].tick = hit.tick; settings.watch[n].lot = hit.lot; settings.watch[n].most = hit.most
         }
         return hit.key
     }
-    func isin(_ i: MktItem) -> String? { i.isin ?? settings.keys[i.key].flatMap { $0.split(separator: "|").last.map(String.init) } }
+    func isin(_ i: MktItem) -> String? { i.isin ?? settings.keys[i.key].flatMap { $0.split(separator: "|").last.map(String.init) } ?? known(i) }
+    private func known(_ i: MktItem) -> String? {
+        guard i.market == .india, i.kind == .share || i.kind == .fund else { return nil }
+        let s = i.isin ?? MktCompanies.isins[i.symbol] ?? ipos.first { $0.market == .india && $0.symbol == i.symbol && $0.isin != nil }?.isin
+        return s.flatMap { $0.count == 12 && $0.hasPrefix("IN") ? $0 : nil }
+    }
 
     func refreshPrices(_ extra: [MktItem] = []) async {
         guard !settings.sample else { return }
@@ -191,20 +201,37 @@ struct MktKept: Codable {
         if hasKey[.india] != true { await part("prices.india") { try await self.freePrices(all.values.filter { $0.market == .india && MktNSE.has($0) }) } }
         for m in Mkt.allCases where hasKey[m] == true {
             let mine = all.values.filter { $0.market == m }
+            var came: Set<String> = [], why: MktFault?, ran = false
             await part("prices.\(m.rawValue)") {
+                ran = true
                 var names: [String: String] = [:]
-                for i in mine { if let k = try? await source(i) { names[k] = i.id } }
-                guard !names.isEmpty else { throw MktFault(says: "No prices came back") }
+                for i in mine where !unknown.contains(i.id) {
+                    do { names[try await source(i)] = i.id }
+                    catch let f as MktFault {
+                        why = f
+                        if f.code == 404 || f.code == 403 || f.code == 400 { unknown.insert(i.id) }
+                    }
+                }
+                guard !names.isEmpty else { throw why ?? MktFault(says: "No prices came back") }
                 let got: [String: MktQuote] = m == .india
                     ? MktUpstox.quotes(try await MktNet.shared.get(MktUpstox.quotes(names.keys.sorted())))
                     : MktAlpaca.quotes(try await MktNet.shared.get(MktAlpaca.quotes(names.keys.sorted())))
                 var next = quotes
-                for (k, q) in got { if let id = names[k] { next[id] = q } }
+                for (k, q) in got { if let id = names[k] { next[id] = q; came.insert(id) } }
                 quotes = next
+                if m == .india, !came.isEmpty { for i in mine where !came.contains(i.id) && settings.keys[i.key] == nil && known(i) != nil { stale.insert(i.key) } }
             }
+            if m == .india, ran { await fill(mine.filter { !came.contains($0.id) && MktNSE.has($0) }, faults["prices.india"] ?? why?.says) }
         }
         save("quotes.json", quotes.filter { $0.value.stamp.source != MktNSE.source })
         ring()
+    }
+    private func fill(_ late: [MktItem], _ why: String?) async {
+        guard !late.isEmpty else { faults["upstox"] = nil; return }
+        await part("free.india") { try await self.freePrices(late) }
+        let there = late.filter { quotes[$0.id]?.stamp.source == MktNSE.source }.count
+        faults["upstox"] = there == 0 ? nil : (why.map { "Upstox: \($0)" } ?? "Upstox gave no price for \(there == 1 ? "one share" : "\(there) shares")")
+        if there == late.count { faults["prices.india"] = nil }
     }
     private func freePrices(_ mine: [MktItem]) async throws {
         let now = Date(), shut = Self.closed(now, Self.main(.india)), old = nseAt.map { now.timeIntervalSince($0) >= 55 } ?? true
@@ -276,8 +303,10 @@ struct MktKept: Codable {
             (m == nil || $0.market == m) && ($0.symbol.localizedCaseInsensitiveContains(word) || $0.name.localizedCaseInsensitiveContains(word))
         }
         if !settings.sample {
-            if m != .us, hasKey[.india] == true, let d = try? await MktNet.shared.get(MktUpstox.search(word)) { out += MktUpstox.items(d).map(tidy) }
-            if m != .us, hasKey[.india] != true, word.count > 1, let d = try? await MktNet.shared.get(MktAsk(.find(word.uppercased()))) { out += MktNSE.items(d, now: Date()) }
+            var found: [MktItem] = []
+            if m != .us, hasKey[.india] == true, let d = try? await MktNet.shared.get(MktUpstox.search(word)) { found = MktUpstox.items(d).map(tidy) }
+            out += found
+            if m != .us, found.isEmpty, word.count > 1, let d = try? await MktNet.shared.get(MktAsk(.find(word.uppercased()))) { out += MktNSE.items(d, now: Date()) }
             let up = word.uppercased()
             if m != .india, hasKey[.us] == true, !out.contains(where: { $0.market == .us && $0.symbol == up }), up.count <= 6, !up.contains(" "),
                let d = try? await MktNet.shared.get(MktAlpaca.share(up)), let j = MktRead.json(d), let name = MktRead.str(j["name"]) {
@@ -303,12 +332,25 @@ struct MktKept: Codable {
         let now = Date(), id = "\(i.id) \(span.rawValue)"
         if let l = lines[id], now.timeIntervalSince(l.at) < (span == .day ? 60 : 600) { return l.bars }
         guard prices(i.market) else { throw MktFault(says: "Add a data key to see the line", noKey: true) }
-        if !full(i.market) {
-            guard MktSpan.free.contains(span) || span == .five else { throw MktFault(says: "NSE's free service has no line within the day") }
-            let all = try await days(i, months: span == .week || span == .month ? 3 : span == .year ? 24 : 63)
-            let back: Double? = span == .week ? 8 : span == .month ? 32 : span == .year ? 366 : span == .five ? 1827 : nil
-            return back.map { b in all.filter { $0.end >= now.addingTimeInterval(-b * 86_400) } } ?? all
+        if !full(i.market) { return try await freeLine(i, span, now) }
+        do { return try await fullLine(i, span, now, id) }
+        catch let f as MktFault where i.market == .india && MktNSE.has(i) && span != .day {
+            do { return try await freeLine(i, span, now) } catch { throw f }
         }
+    }
+    private func freeLine(_ i: MktItem, _ span: MktSpan, _ now: Date) async throws -> [MktBar] {
+        guard MktSpan.free.contains(span) || span == .five else { throw MktFault(says: "NSE's free service has no line within the day") }
+        let all = try await freeDays(i, span == .week || span == .month ? 3 : span == .year ? 24 : 63)
+        let back: Double? = span == .week ? 8 : span == .month ? 32 : span == .year ? 366 : span == .five ? 1827 : nil
+        return back.map { b in all.filter { $0.end >= now.addingTimeInterval(-b * 86_400) } } ?? all
+    }
+    func seen(_ i: MktItem, months: Int = 24) async throws -> [MktBar] {
+        do { return try await days(i, months: months) }
+        catch let f as MktFault where i.market == .india && full(.india) && !settings.sample && MktNSE.has(i) {
+            do { return try await freeDays(i, months) } catch { throw f }
+        }
+    }
+    private func fullLine(_ i: MktItem, _ span: MktSpan, _ now: Date, _ id: String) async throws -> [MktBar] {
         var out: [MktBar]
         if span.daily {
             let all = try await days(i)
@@ -477,7 +519,17 @@ struct MktKept: Codable {
     func ratios(_ i: MktItem) async -> [(name: String, own: String, sector: String?)] {
         if settings.sample { return MktMade.ratios }
         guard i.market == .india, i.kind == .share, hasKey[.india] == true, (try? await source(i)) != nil, let s = isin(i) else { return [] }
-        return (try? await MktNet.shared.get(MktUpstox.ratios(s))).map(MktUpstox.ratios) ?? []
+        var out: [(name: String, own: String, sector: String?)] = []
+        await part("ratios.\(i.id)") { out = MktUpstox.ratios(try await MktNet.shared.get(MktUpstox.ratios(s))) }
+        return out
+    }
+    func worth(_ i: MktItem) async -> MktIndexWorth? {
+        if settings.sample { return i.market == .india && i.kind != .share ? MktMade.worth : nil }
+        guard i.market == .india, let n = MktNSE.follows(i) else { return nil }
+        if let w = worths[n], Date().timeIntervalSince(w.at) < 6 * 3600 { return w.worth }
+        guard let w = (try? await MktNet.shared.get(MktAsk(.worth(n)))).flatMap(MktNSE.worth) else { return nil }
+        worths[n] = (Date(), w)
+        return w
     }
 
     func books(_ i: MktItem) async throws -> MktBooks {
@@ -533,6 +585,7 @@ struct MktKept: Codable {
     func refreshAll(force: Bool = false) async {
         guard !shot else { return }
         look()
+        if force { unknown = []; told = [:] }
         async let a: Void = refreshNews(force)
         async let b: Void = refreshRates(force)
         async let c: Void = refreshIPOs(force)
@@ -574,7 +627,7 @@ struct MktKept: Codable {
         let us = shares.filter { $0.market == .us }
         if !settings.sample, hasKey[.india] == true {
             var names: [String: String] = [:]
-            for i in shares where i.market == .india { if let k = settings.keys[i.key] { names[k] = i.id } }
+            for i in shares where i.market == .india { if let k = named(i) { names[k] = i.id } }
             if !names.isEmpty, let d = try? await MktNet.shared.get(MktUpstox.news(Array(names.keys.sorted().prefix(30)))) { out += MktReports.news(d, names: names, now: now) }
         }
         if !settings.sample, hasKey[.us] == true, !us.isEmpty, let d = try? await MktNet.shared.get(MktAlpaca.news(us.map(\.symbol))) { out += MktReports.alpaca(d, now: now) }
@@ -589,6 +642,24 @@ struct MktKept: Codable {
             mark("filings")
         }
         return out
+    }
+
+    private func named(_ i: MktItem) -> String? { settings.keys[i.key] ?? (i.key.contains("|") ? i.key : known(i).map { "NSE_EQ|\($0)" }) }
+    func headlines(_ i: MktItem) async {
+        guard !settings.sample, !shot, i.kind == .share || i.kind == .fund, hasKey[i.market] == true,
+              told[i.id].map({ Date().timeIntervalSince($0) > 900 }) ?? true else { return }
+        told[i.id] = Date()
+        await part("news \(i.id)") {
+            let now = Date()
+            var got: [MktNews] = []
+            if i.market == .india {
+                guard let k = named(i) else { return }
+                got = MktReports.news(try await MktNet.shared.get(MktUpstox.news([k])), names: [k: i.id], now: now)
+            } else { got = MktReports.alpaca(try await MktNet.shared.get(MktAlpaca.news([i.symbol])), now: now) }
+            guard !got.isEmpty else { return }
+            news = MktNewsRead.merge(got + news)
+            MktDisk.write("news.json", news)
+        }
     }
 
     private func add(_ r: [MktReport]) {

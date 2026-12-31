@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum MktSort: String, CaseIterable, Identifiable {
-    case mine = "My order", rise = "Biggest rise", fall = "Biggest fall", name = "Name", year = "Highest in its year"
+    case mine = "My order", best = "Best rating", rise = "Biggest rise", fall = "Biggest fall", name = "Name", year = "Highest in its year"
     var id: String { rawValue }
 
     @MainActor func sorted(_ all: [MktItem]) -> [MktItem] {
         let box = Markets.shared
         switch self {
         case .mine: return all
+        case .best: return all.sorted { (MktRatings.shared.of($0)?.score ?? -1) > (MktRatings.shared.of($1)?.score ?? -1) }
         case .name: return all.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         case .rise: return all.sorted { (box.quote($0)?.percent ?? -1e9) > (box.quote($1)?.percent ?? -1e9) }
         case .fall: return all.sorted { (box.quote($0)?.percent ?? 1e9) < (box.quote($1)?.percent ?? 1e9) }
@@ -37,7 +38,7 @@ struct MarketsHome: View {
         guard let m = seg.market else { return box.settings.watch }
         let own = box.settings.watch.filter { $0.market == m }
         let more = MktCompanies.of(m).map { MktCompanies.item($0) }.filter { i in !own.contains { $0.id == i.id } }
-        return own + more.prefix(max(0, 17 - own.count))
+        return own + more.prefix(max(0, 8 - own.count))
     }
     private var rows: [MktItem] {
         sort.sorted(box.settings.watch.filter { (only == nil || $0.market == only) && (kind == nil || $0.kind == kind) })
@@ -45,11 +46,16 @@ struct MarketsHome: View {
 
     var body: some View {
         MktPage(title: "Markets", folds: !board) {
-            if board { boardTop } else { MktHero(item: Markets.main(lead), span: $span) }
+            if board { boardTop } else { listTop }
         } sheet: {
             if box.settings.sample { MktSampleNote() } else if !box.prices(.india) || !box.prices(.us) { MktKeyCard() }
+            if !board { hours }
             today
-            if board { boardSheet } else { listSheet }
+            if board, seg == .rates { MktRateTiles() } else { watching }
+            faults
+            issues
+            newsBit
+            MktLinks()
         }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -62,7 +68,7 @@ struct MarketsHome: View {
             }
         }
         .refreshable { await box.refreshPrices(tiles); await box.refreshAll(force: true) }
-        .task { box.look(); await box.refreshAll() }
+        .task { box.look(); await box.refreshAll(); await MktRatings.shared.quiet() }
         .task(id: "\(seg.rawValue)\(box.settings.watch.count)\(box.settings.sample)\(box.hasKey.count)") { await box.follow(board ? tiles : []) }
         .task(id: "\(board)\(box.settings.watch.count)\(box.settings.sample)") { await loadLines() }
         .sheet(isPresented: $editing) { MktWatchEdit() }
@@ -76,41 +82,13 @@ struct MarketsHome: View {
         }
     }
 
-    @ViewBuilder private var listSheet: some View {
-        HStack(alignment: .top, spacing: 10) {
-            ForEach(Mkt.allCases, id: \.self) { m in
-                Button { Haptic.tap(); lead = m } label: { MktHoursCard(market: m) }.buttonStyle(.plain)
-                    .accessibilityHint("Shows its main index on top")
-            }
+    private var listTop: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            MktSegments(all: Mkt.allCases.map(\.name), on: lead.name) { n in lead = Mkt.allCases.first { $0.name == n } ?? .india }
+                .padding(.horizontal, 16).padding(.top, 6)
+            MktHero(item: Markets.main(lead), span: $span)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        MktHead("Watching") { Button("Edit") { editing = true }.font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary).buttonStyle(.plain) }
-        FilterRow {
-            FilterPill(title: "All", on: only == nil) { only = nil }
-            ForEach(Mkt.allCases, id: \.self) { m in FilterPill(title: m.name, on: only == m) { only = only == m ? nil : m } }
-            FilterMenu(title: kind?.plural ?? "Kind", on: kind != nil) {
-                FilterTick(title: "All kinds", on: kind == nil) { kind = nil }
-                ForEach(MktItem.Kind.allCases.filter { k in box.settings.watch.contains { $0.kind == k } }, id: \.self) { k in
-                    FilterTick(title: k.plural, on: kind == k) { kind = k }
-                }
-            }
-            FilterMenu(title: sort.rawValue, on: sort != .mine) {
-                ForEach(MktSort.allCases) { s in FilterTick(title: s.rawValue, on: sort == s) { sort = s } }
-            }
-        }
-        VStack(spacing: 0) {
-            ForEach(rows) { i in
-                NavigationLink { MarketsDetail(item: i) } label: { MktRow(item: i, line: lines[i.id] ?? []) }.buttonStyle(.plain)
-                if i.id != rows.last?.id { Divider() }
-            }
-            if rows.isEmpty { MktQuiet(text: box.settings.watch.isEmpty ? "Nothing on the list. Search for a share and tap the star." : "Nothing fits these filters.").padding(.vertical, 8) }
-        }
-        if let f = box.fault("prices.india") ?? box.fault("prices.us") { MktQuiet(text: f, icon: "exclamationmark.triangle") }
-        newsBit
-        MktHead("More")
-        MktLinks()
     }
-
     private var boardTop: some View {
         VStack(alignment: .leading, spacing: 14) {
             MktHoursStrip(market: .india)
@@ -120,16 +98,21 @@ struct MarketsHome: View {
         .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 16)
     }
 
+    private var hours: some View {
+        HStack(alignment: .top, spacing: 12) { ForEach(Mkt.allCases, id: \.self) { m in MktHoursCard(market: m) } }
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     @ViewBuilder private var today: some View {
         if MarketsStory.make(box) != nil {
             Button { Haptic.tap(); MarketsStory.show() } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: 14) {
                     Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(MktInk.up)
                         .frame(width: 38, height: 38)
                         .background(Circle().strokeBorder(MktInk.up, lineWidth: 2))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Today in markets").font(.system(size: 16, weight: .medium)).foregroundStyle(.primary)
-                        Text("The short version, also in your highlights").font(.system(size: 13)).foregroundStyle(.secondary)
+                        Text("The short version, also in your highlights").font(.system(size: 14)).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium)).foregroundStyle(.tertiary)
@@ -140,41 +123,83 @@ struct MarketsHome: View {
         }
     }
 
-    @ViewBuilder private var boardSheet: some View {
-        if seg == .rates {
-            MktRateTiles()
-        } else {
-            let t = tiles
-            HStack(spacing: 10) { ForEach(t.prefix(2)) { tile($0, tall: true) } }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                ForEach(Array(t.dropFirst(2))) { tile($0) }
+    @ViewBuilder private var watching: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            MktHead(board && seg != .mine ? "Largest in \(seg.rawValue == "US" ? "the US" : seg.rawValue)" : "Watching") {
+                if board, let m = seg.market { NavigationLink { MktCompaniesPage(market: m) } label: { MktMore("All by industry") }.buttonStyle(.plain) }
+                else { Button("Edit") { editing = true }.font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary).buttonStyle(.plain) }
             }
-            HStack {
-                if let q = t.compactMap({ i in box.quote(i).map { (i, $0) } }).first { MktChip(stamp: q.1.stamp, market: q.0.market, board: q.0.board) }
-                Spacer()
-                if seg == .mine { Button("Edit") { editing = true }.font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary).buttonStyle(.plain) }
-                else if let m = seg.market { NavigationLink { MktCompaniesPage(market: m) } label: { MktMore("All by industry") }.buttonStyle(.plain) }
-            }
-            if let f = box.fault("prices.india") ?? box.fault("prices.us") { MktQuiet(text: f, icon: "exclamationmark.triangle") }
+            if board { grid } else { list }
         }
-        MktHead("Paper rules") { NavigationLink { MarketsPaper() } label: { MktMore("All") }.buttonStyle(.plain) }
-        MktPlanList(most: 4)
-        newsBit
-        MktHead("More")
-        MktLinks()
     }
-    private func tile(_ i: MktItem, tall: Bool = false) -> some View {
-        NavigationLink { MarketsDetail(item: i) } label: { MktTile(item: i, tall: tall) }.buttonStyle(.plain)
+    @ViewBuilder private var grid: some View {
+        let t = tiles
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            ForEach(t) { i in NavigationLink { MarketsDetail(item: i) } label: { MktTile(item: i) }.buttonStyle(.plain) }
+        }
+        if t.isEmpty { empty }
+        if let q = t.compactMap({ i in box.quote(i).map { (i, $0) } }).first { MktChip(stamp: q.1.stamp, market: q.0.market, board: q.0.board) }
+    }
+    @ViewBuilder private var list: some View {
+        if box.settings.watch.count > 4 {
+            FilterRow {
+                FilterPill(title: "All", on: only == nil && kind == nil) { only = nil; kind = nil }
+                ForEach(Mkt.allCases, id: \.self) { m in FilterPill(title: m.name, on: only == m) { only = only == m ? nil : m } }
+                FilterMenu(title: kind?.plural ?? (sort == .mine ? "Sort" : sort.rawValue), on: kind != nil || sort != .mine) {
+                    Section("Order") { ForEach(MktSort.allCases) { s in FilterTick(title: s.rawValue, on: sort == s) { sort = s } } }
+                    Section("Show") {
+                        FilterTick(title: "All kinds", on: kind == nil) { kind = nil }
+                        ForEach(MktItem.Kind.allCases.filter { k in box.settings.watch.contains { $0.kind == k } }, id: \.self) { k in
+                            FilterTick(title: k.plural, on: kind == k) { kind = k }
+                        }
+                    }
+                }
+            }
+        }
+        VStack(spacing: 0) {
+            ForEach(rows) { i in
+                NavigationLink { MarketsDetail(item: i) } label: { MktRow(item: i, line: lines[i.id] ?? []) }.buttonStyle(.plain)
+                if i.id != rows.last?.id { Divider() }
+            }
+        }
+        if rows.isEmpty { empty }
+    }
+    private var empty: some View { MktQuiet(text: box.settings.watch.isEmpty ? "Nothing on the list. Search for a share and tap the star." : "Nothing fits these filters.") }
+
+    @ViewBuilder private var faults: some View {
+        let all = ["prices.india", "prices.us", "upstox"].compactMap { box.fault($0) }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        ForEach(all, id: \.self) { MktQuiet(text: $0, icon: "exclamationmark.triangle") }
+    }
+
+    @ViewBuilder private var issues: some View {
+        let now = Markets.now, m = board ? seg.market : nil
+        let live = box.ipos.filter { $0.kind == .shares && (m == nil || $0.market == m) && [.open, .upcoming].contains($0.now(now)) }
+            .sorted { a, b in
+                let x = a.now(now) == .open, y = b.now(now) == .open
+                return x != y ? x : ((x ? a.closes : a.opens) ?? "9999", a.name) < ((x ? b.closes : b.opens) ?? "9999", b.name)
+            }
+        VStack(alignment: .leading, spacing: 6) {
+            MktHead("New issues") { NavigationLink { MarketsIPOs() } label: { MktMore("All") }.buttonStyle(.plain) }
+            if live.isEmpty { MktQuiet(text: box.busy.contains("ipos") ? "Looking for new issues…" : "Nothing open or coming up right now.").padding(.top, 6) }
+            VStack(spacing: 0) {
+                ForEach(live.prefix(3)) { i in
+                    NavigationLink { MktIPOPage(id: i.id) } label: { MktIPORow(issue: i) }.buttonStyle(.plain)
+                    if i.id != live.prefix(3).last?.id { Divider() }
+                }
+            }
+        }
     }
 
     @ViewBuilder private var newsBit: some View {
         let mine = Set(box.settings.watch.map { "\($0.market.rawValue):\($0.symbol)" })
         let m = board ? (seg.market ?? lead) : lead
         let top = MktNewsRead.top(box.news, m, now: Markets.now, most: 3, mine: mine)
-        MktHead("In the news") { NavigationLink { MarketsNewsPage() } label: { MktMore("All") }.buttonStyle(.plain) }
-        if top.isEmpty { MktQuiet(text: box.busy.contains("news") ? "Fetching the headlines…" : box.fault("news") ?? "No headlines yet.") }
-        VStack(spacing: 0) {
-            ForEach(top) { n in MktNewsRow(news: n); if n.id != top.last?.id { Divider() } }
+        VStack(alignment: .leading, spacing: 6) {
+            MktHead("In the news") { NavigationLink { MarketsNewsPage() } label: { MktMore("All") }.buttonStyle(.plain) }
+            if top.isEmpty { MktQuiet(text: box.busy.contains("news") ? "Fetching the headlines…" : box.fault("news") ?? "No headlines yet.").padding(.top, 6) }
+            VStack(spacing: 0) {
+                ForEach(top) { n in MktNewsRow(news: n); if n.id != top.last?.id { Divider() } }
+            }
         }
     }
 }
@@ -331,27 +356,32 @@ struct MktLinks: View {
     @ObservedObject private var box = Markets.shared
 
     var body: some View {
-        let now = Markets.now
-        let open = box.ipos.filter { $0.now(now) == .open }.count, coming = box.ipos.filter { $0.now(now) == .upcoming }.count
         let rupee = box.rates.newest["fx.usdinr"]
-        VStack(spacing: 0) {
-            link("Tools", "square.grid.2x2", "Charts, options, market map and sums") { MktToolsPage() }
-            line
-            link("New issues", "sparkles.rectangle.stack", open + coming == 0 ? "IPOs in India and the US" : "\(open) open, \(coming) upcoming") { MarketsIPOs() }
-            line
-            link("Paper rules", "arrow.triangle.2.circlepath", "Dummy money that follows your rules") { MarketsPaper() }
-            line
-            link("Companies", "building.2", "The big ones, by industry") { MktCompaniesPage(market: .india) }
-            line
-            link("Rates and currency", "percent", rupee.map { "1 USD is ₹\($0.text)" } ?? "Overnight, bills, bonds, USD/INR") { MarketsRates() }
-            line
-            link("Results and dates", "calendar", "When the big companies report") { MarketsReportsPage() }
-            line
-            link("Keys", "key", "Where the prices come from") { MarketsKeysPage() }
+        VStack(alignment: .leading, spacing: 14) {
+            MktHead("Explore")
+            group {
+                link("Tools", "square.grid.2x2", "Charts, options, market map and sums") { MktToolsPage() }
+                line
+                link("Ratings", "gauge.with.dots.needle.67percent", "Funds, shares and new issues out of 10") { MktRatingsPage() }
+                line
+                link("Companies", "building.2", "The big ones, by industry") { MktCompaniesPage(market: .india) }
+                line
+                link("Rates and currency", "percent", rupee.map { "1 USD is ₹\($0.text)" } ?? "Overnight, bills, bonds, USD/INR") { MarketsRates() }
+                line
+                link("Results and dates", "calendar", "When the big companies report") { MarketsReportsPage() }
+            }
+            MktHead("Practice and setup")
+            group {
+                link("Paper rules", "arrow.triangle.2.circlepath", "Dummy money that follows your rules") { MarketsPaper() }
+                line
+                link("Keys", "key", "Where the prices come from") { MarketsKeysPage() }
+            }
         }
-        .background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MktInk.soft))
     }
-    private var line: some View { Divider().padding(.leading, 50) }
+    private func group<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+        VStack(spacing: 0, content: c).background(RoundedRectangle(cornerRadius: Skin.r(22), style: .continuous).fill(MktInk.soft))
+    }
+    private var line: some View { Divider().padding(.leading, 54) }
 
     private func link<D: View>(_ title: String, _ icon: String, _ sub: String, @ViewBuilder _ to: @escaping () -> D) -> some View {
         NavigationLink { to() } label: {
@@ -364,7 +394,7 @@ struct MktLinks: View {
                 Spacer(minLength: 6)
                 Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 14).padding(.vertical, 12).contentShape(Rectangle())
+            .padding(.horizontal, 16).padding(.vertical, 14).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -516,7 +546,7 @@ struct MktCompaniesPage: View {
 
     @ViewBuilder private func list(_ r: [MktItem]) -> some View {
         if box.settings.look == .board {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(r) { i in NavigationLink { MarketsDetail(item: i) } label: { MktTile(item: i) }.buttonStyle(.plain) }
             }
         } else {

@@ -23,7 +23,19 @@ enum MarketsShots {
         func tool(_ t: MktTool, _ i: [MktItem] = []) -> AnyView { nav(MktToolPage(tool: t, items: i)) }
         func nav<V: View>(_ v: V) -> AnyView { AnyView(NavigationStack { v }.task { await run() }) }
         func low<V: View>(_ v: V) -> AnyView { AnyView(NavigationStack { v }.defaultScrollAnchor(.bottom).task { await run() }) }
+        func mid<V: View>(_ v: V) -> AnyView { AnyView(NavigationStack { v }.defaultScrollAnchor(.center).task { await run() }) }
         switch name {
+        case "mktlistmid", "mktboardmid": return mid(MarketsHome())
+        case "mktstockmid": return mid(MarketsDetail(item: company))
+        case "mktipomid": return mid(MktIPOPage(id: "india:sample-sample-foods"))
+        case "mktinsight": return nav(MktInsightShot(item: company))
+        case "mktinsightindex": return nav(MktInsightShot(item: nifty))
+        case "mktrated": return AnyView(MktRatedShot(item: company))
+        case "mktratings": return nav(MktRatingsPage(.funds, .us))
+        case "mktratingsshares": return nav(MktRatingsPage(.shares, .india).task { MktRatings.shared.rate(MktCompanies.india.prefix(9).map(MktCompanies.item)) })
+        case "mktratingsissues": return nav(MktRatingsPage(.issues, .india))
+        case "mktdeep": return nav(MktDeepPage(subject: .of(company)))
+        case "mktdeeplow": return low(MktDeepPage(subject: MktDeepSubject(id: "india:sample-sample-foods", kind: .issue, name: "Sample Foods", symbol: nil, market: .india)))
         case "mktlist", "mktboard": return nav(MarketsHome())
         case "mktlistlow", "mktboardlow": return low(MarketsHome())
         case "mktstock", "mktstockhalf", "mktstocksmall", "mktstockletgo": return nav(MarketsDetail(item: company))
@@ -107,6 +119,21 @@ private struct MktImpactShot: View {
                 await list.load(some)
                 hit = list.hits.max { abs($0.impact?.days ?? 0) < abs($1.impact?.days ?? 0) }
             }
+    }
+}
+private struct MktRatedShot: View {
+    let item: MktItem
+    @StateObject private var keep = MktInsightKeeper()
+    var body: some View {
+        Group { if let r = keep.insight?.rating { MktRatingSheet(rating: r, name: item.name) } else { ProgressView() } }.task { await keep.load(item) }
+    }
+}
+private struct MktInsightShot: View {
+    let item: MktItem
+    @StateObject private var keep = MktInsightKeeper()
+    var body: some View {
+        MktPage(title: item.symbol, top: { EmptyView() }, sheet: { MktInsightBlock(insight: keep.insight, busy: keep.busy, gaps: keep.gaps, name: item.name) })
+            .task { await keep.load(item) }
     }
 }
 #endif

@@ -66,6 +66,8 @@ struct MktIPORow: View {
                     if box.settings.starred.contains(issue.id) { Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(.secondary) }
                 }
                 Text(MktIPOWords.place(issue)).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+                if [.open, .upcoming, .closed, .allotted, .priced].contains(issue.now(Markets.now)) { MktInsightCount(issue: issue).padding(.top, 2) }
+                else if let r = MktIssueInsight.main(issue)?.rating.score { MktMini(score: r).padding(.top, 2) }
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 3) {
@@ -75,7 +77,7 @@ struct MktIPORow: View {
             }
             .layoutPriority(1)
         }
-        .padding(.vertical, 11).contentShape(Rectangle())
+        .padding(.vertical, 13).contentShape(Rectangle())
     }
 }
 
@@ -91,7 +93,11 @@ struct MktIPOTile: View {
             Text(issue.name).font(.system(size: 15, weight: .medium)).lineLimit(2).multilineTextAlignment(.leading)
             Spacer(minLength: 4)
             Text(big(state, gain)).font(.system(size: 20, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-            Text(MktIPOWords.next(issue, price)).font(.system(size: 13)).opacity(0.7).lineLimit(1).minimumScaleFactor(0.8)
+            HStack(spacing: 6) {
+                Text(MktIPOWords.next(issue, price)).font(.system(size: 13)).opacity(0.7).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                if let r = MktIssueInsight.main(issue)?.rating.score { MktMini(score: r) }
+            }
         }
         .padding(12).frame(maxWidth: .infinity, minHeight: 116, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(tint))
@@ -178,7 +184,7 @@ struct MktIPOList: View {
 
     var body: some View {
         let f = box.settings.ipo, now = Markets.now
-        let found = f.find(box.ipos, box.settings.sheets, watched: box.settings.starred, prices: box.ipoPrices, now: now)
+        let found = f.find(box.ipos, box.settings.sheets, watched: box.settings.starred, prices: box.ipoPrices, rated: { i in MktIssueInsight.main(i)?.rating.score }, now: now)
         VStack(alignment: .leading, spacing: 14) {
             MktIPOFilters()
             HStack(spacing: 8) {
@@ -406,6 +412,19 @@ struct MktScoreGuide: View {
                     }
                 }
             }
+            NavigationLink { MktRatingsPage(.issues, market) } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "gauge.with.dots.needle.67percent").font(.system(size: 18)).frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Ratings").font(.system(size: 16, weight: .medium))
+                        Text("The scores that say something, as one number for each issue").font(.system(size: 14)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
+                }
+                .padding(16).background(RoundedRectangle(cornerRadius: Skin.r(18), style: .continuous).fill(MktInk.soft)).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             if all.isEmpty { MktQuiet(text: "No score fits these filters.") }
             if order == .group {
                 ForEach(MktMeasure.Part.allCases, id: \.self) { p in

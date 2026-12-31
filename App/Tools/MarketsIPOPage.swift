@@ -3,12 +3,15 @@ import SwiftUI
 struct MktIPOPage: View {
     let id: String
     @ObservedObject private var box = Markets.shared
-    @State private var view = MktMeasure.View.day
+    @State private var picked: MktMeasure.View?
     @State private var info: MktInfo?
     @State private var typing = false
     @State private var onlyKnown = false
 
-    init(id: String, view: MktMeasure.View = .day) { self.id = id; _view = State(initialValue: view) }
+    init(id: String) { self.id = id }
+
+    private var view: MktMeasure.View { picked ?? box.ipos.first { $0.id == id }.flatMap { MktIssueInsight.main($0)?.view } ?? .day }
+    private var choice: Binding<MktMeasure.View> { Binding(get: { view }, set: { picked = $0 }) }
 
     var body: some View {
         if let issue = box.ipos.first(where: { $0.id == id }) {
@@ -22,12 +25,14 @@ struct MktIPOPage: View {
         MktPage(title: i.symbol ?? "New issue", top: { MktIPOTop(issue: i) }, sheet: {
             if box.settings.sample { MktSampleNote() }
             if let e = box.fault("ipo \(i.id)") { MktQuiet(text: e, icon: "exclamationmark.triangle") }
+            insight(i)
+            MktDeepBlock(subject: .of(i))
             dates(i)
             if i.market == .india, i.now(Markets.now) != .listed { MktBidCard(issue: i) }
-            scores(i)
-            deal(i)
-            papers(i)
             news(i)
+            deal(i)
+            scores(i)
+            papers(i)
         })
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -38,6 +43,22 @@ struct MktIPOPage: View {
         .sheet(item: $info) { MktInfoSheet(info: $0) }
         .sheet(isPresented: $typing) { MktSheetEditor(issue: i) }
         .task { await box.detail(i); await box.followIPOs() }
+    }
+
+    private func insight(_ i: MktIPO) -> some View {
+        let s = MktIssueInsight.of(i, view)
+        return VStack(alignment: .leading, spacing: 16) {
+            MktInsightBlock(insight: s, name: i.name) {
+                Picker("View", selection: choice) { ForEach(MktMeasure.View.allCases) { Text($0.word).tag($0) } }.pickerStyle(.segmented)
+            }
+            if s.missing.count > 2 {
+                Button { Haptic.tap(); typing = true } label: {
+                    Label("Enter figures from the prospectus", systemImage: "square.and.pencil").font(.system(size: 15, weight: .medium))
+                        .padding(.horizontal, 16).frame(height: 40).background(Pill().fill(MktInk.soft))
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 
     private func dates(_ i: MktIPO) -> some View {
@@ -75,7 +96,7 @@ struct MktIPOPage: View {
         let known = all.filter { $0.reading.known }
         VStack(alignment: .leading, spacing: 12) {
             MktHead("Scores") { Text("\(known.count) of \(all.count) known").font(.system(size: 14)).monospacedDigit().foregroundStyle(.secondary) }
-            Picker("View", selection: $view) { ForEach(MktMeasure.View.allCases) { Text($0.word).tag($0) } }.pickerStyle(.segmented)
+            Picker("View", selection: choice) { ForEach(MktMeasure.View.allCases) { Text($0.word).tag($0) } }.pickerStyle(.segmented)
             Text(view == .day ? "What has gone with the price on the first day. These say little about later years." : "What has gone with the price over one to three years. These say little about the first day.")
                 .font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             FilterRow {
@@ -91,7 +112,7 @@ struct MktIPOPage: View {
                     if box.settings.look == .board { board(p, some) } else { list(p, some) }
                 }
             }
-            MktQuiet(text: "There is no total. The scores measure different things, and adding them up would hide that.")
+            MktQuiet(text: "The rating on top uses the scores that have been shown to matter, each with its weight. The rest is here to read, and counts for nothing.")
         }
     }
 
@@ -250,7 +271,7 @@ struct MktIPOTop: View {
             HStack(spacing: 8) {
                 Text(state.word).font(.system(size: 13, weight: .medium)).foregroundStyle(state == .open ? Color.black : .white)
                     .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(Pill().fill(state == .open ? MktInk.up : Color.white.opacity(0.16)))
+                    .background(Pill().fill(state == .open ? MktInk.upTop : Color.white.opacity(0.16)))
                 Text(MktIPOWords.place(issue)).font(.system(size: 14)).foregroundStyle(MktInk.quiet).lineLimit(1)
             }
             HStack(alignment: .top, spacing: 24) {
@@ -351,7 +372,7 @@ struct MktSheetEditor: View {
                     Text(unit(f)).font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            Text(f.where_).font(.caption).foregroundStyle(.secondary)
+            Text(box.settings.sheets[issue.id]?.from?[f.id].map { "Read by Claude in \($0)" } ?? f.where_).font(.caption).foregroundStyle(.secondary)
         }
     }
     private func text(_ id: String) -> Binding<String> { Binding(get: { texts[id] ?? "" }, set: { texts[id] = $0 }) }
@@ -395,6 +416,10 @@ struct MktSheetEditor: View {
             }
         }
         s.changed = Markets.now
+        if let old = box.settings.sheets[issue.id], let from = old.from {
+            let same = from.filter { k, _ in s.values[k] == old.values[k] && s.notes[k] == old.notes[k] && (s.values[k] != nil || s.notes[k] != nil) }
+            s.from = same.isEmpty ? nil : same
+        }
         box.settings.sheets[issue.id] = s.empty ? nil : s
         Haptic.done(); dismiss()
     }

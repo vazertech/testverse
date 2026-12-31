@@ -467,11 +467,11 @@ struct MktIPOFilter: Codable, Equatable {
         var word: String { ["Rose on the first day", "Fell on the first day"][rawValue] }
     }
     enum Sort: String, Codable, CaseIterable, Identifiable {
-        case closing, listing, size, demand, against, ticket, first, since, known, name
+        case closing, rating, listing, size, demand, against, ticket, first, since, known, name
         var id: String { rawValue }
         var word: String {
             switch self {
-            case .closing: "Next date"; case .listing: "Newest listing"; case .size: "Largest issue"; case .demand: "Most demand"; case .against: "Price against range"
+            case .closing: "Next date"; case .rating: "Best rating"; case .listing: "Newest listing"; case .size: "Largest issue"; case .demand: "Most demand"; case .against: "Price against range"
             case .ticket: "Smallest amount"; case .first: "First-day change"; case .since: "Change since issue"; case .known: "Most scores filled"; case .name: "Name"
             }
         }
@@ -520,7 +520,7 @@ struct MktIPOFilter: Codable, Equatable {
     }
 
     struct Found: Equatable { var issues: [MktIPO]; var unknown: Int }
-    func find(_ all: [MktIPO], _ sheets: [String: MktSheet], watched: Set<String> = [], prices: [String: Double] = [:], now: Date) -> Found {
+    func find(_ all: [MktIPO], _ sheets: [String: MktSheet], watched: Set<String> = [], prices: [String: Double] = [:], rated: (MktIPO) -> Double? = { _ in nil }, now: Date) -> Found {
         var kept: [MktIPO] = [], unknown = 0
         for i in all { switch keep(i, sheets[i.id], watched: watched, now: now) { case true: kept.append(i); case nil: unknown += 1; default: break } }
         func by(_ v: (MktIPO) -> Double?, up: Bool = false) -> [MktIPO] {
@@ -540,6 +540,7 @@ struct MktIPOFilter: Codable, Equatable {
             let ahead = kept.map { ($0, next($0)) }
             return Found(issues: ahead.filter { $0.1 != nil }.sorted { ($0.1!, $0.0.name) < ($1.1!, $1.0.name) }.map(\.0)
                          + ahead.filter { $0.1 == nil }.map(\.0).sorted { ($0.lists ?? $0.closes ?? $0.files ?? "", $1.name) > ($1.lists ?? $1.closes ?? $1.files ?? "", $0.name) }, unknown: unknown)
+        case .rating: return Found(issues: by(rated), unknown: unknown)
         case .listing: return Found(issues: by { number($0.lists) }, unknown: unknown)
         case .size: return Found(issues: by { i in i.size.map { i.market == .us ? $0 * 90 : $0 } }, unknown: unknown)
         case .demand: return Found(issues: by { $0.demand }, unknown: unknown)

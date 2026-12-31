@@ -38,6 +38,20 @@ enum MktCompanies {
     private static func i(_ s: String, _ n: String, _ sector: String, _ w: String...) -> MktCompany { MktCompany(market: .india, symbol: s, name: n, sector: sector, words: w.isEmpty ? [n] : w) }
     private static func u(_ s: String, _ n: String, _ sector: String, _ cik: Int, _ w: String...) -> MktCompany { MktCompany(market: .us, symbol: s, name: n, sector: sector, words: w.isEmpty ? [n] : w, cik: cik) }
 
+    static let isins: [String: String] = [
+        "RELIANCE": "INE002A01018", "HDFCBANK": "INE040A01034", "ICICIBANK": "INE090A01021", "SBIN": "INE062A01020", "AXISBANK": "INE238A01034",
+        "KOTAKBANK": "INE237A01036", "INDUSINDBK": "INE095A01012", "BAJFINANCE": "INE296A01032", "BAJAJFINSV": "INE918I01026", "HDFCLIFE": "INE795G01014",
+        "SBILIFE": "INE123W01016", "JIOFIN": "INE758E01017", "SHRIRAMFIN": "INE721A01047", "LICI": "INE0J1Y01017", "TCS": "INE467B01029",
+        "INFY": "INE009A01021", "HCLTECH": "INE860A01027", "WIPRO": "INE075A01022", "TECHM": "INE669C01036", "BHARTIARTL": "INE397D01024",
+        "ITC": "INE154A01025", "HINDUNILVR": "INE030A01027", "NESTLEIND": "INE239A01024", "TATACONSUM": "INE192A01025", "ASIANPAINT": "INE021A01026",
+        "TITAN": "INE280A01028", "TRENT": "INE849A01020", "ETERNAL": "INE758T01015", "LT": "INE018A01030", "ULTRACEMCO": "INE481G01011",
+        "GRASIM": "INE047A01021", "MARUTI": "INE585B01010", "M&M": "INE101A01026", "TMPV": "INE155A01022", "BAJAJ-AUTO": "INE917I01010",
+        "EICHERMOT": "INE066A01021", "HEROMOTOCO": "INE158A01026", "SUNPHARMA": "INE044A01036", "DRREDDY": "INE089A01031", "CIPLA": "INE059A01026",
+        "APOLLOHOSP": "INE437A01024", "MAXHEALTH": "INE027H01010", "NTPC": "INE733E01010", "POWERGRID": "INE752E01010", "COALINDIA": "INE522F01014",
+        "ONGC": "INE213A01029", "TATASTEEL": "INE081A01020", "JSWSTEEL": "INE019A01038", "HINDALCO": "INE038A01020", "ADANIENT": "INE423A01024",
+        "ADANIPORTS": "INE742F01042", "BEL": "INE263A01024", "INDIGO": "INE646L01027",
+    ]
+
     static let india: [MktCompany] = [
         i("RELIANCE", "Reliance Industries", "Energy", "Reliance Industries", "RIL", "Reliance Jio", "Reliance Retail", "Reliance shares", "Reliance share"),
         i("HDFCBANK", "HDFC Bank", "Banks"), i("ICICIBANK", "ICICI Bank", "Banks"), i("SBIN", "State Bank of India", "Banks", "State Bank of India", "SBI"),

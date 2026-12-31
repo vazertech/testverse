@@ -87,7 +87,6 @@ struct V2Money: View {
             look
             recent
             buckets(sp)
-            V2MarketsSection { page = .markets }
             people
             more
         }
@@ -107,33 +106,36 @@ struct V2Money: View {
     private func banner(_ sp: MoneyMonthSplit) -> some View {
         let plan: Double = store.book.budget
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Text(MoneyFmt.rupees(sp.spent.rounded())).font(.system(size: 34, weight: .semibold)).kerning(-0.8).monospacedDigit()
-                        .contentTransition(.numericText())
-                    Text("spent").font(.system(size: 17, weight: .medium)).opacity(0.9)
-                }
-                .lineLimit(1).minimumScaleFactor(0.6)
-                Spacer(minLength: 4)
-                months
-            }
-            if plan > 0 { V2Meter(sp.spent / plan, on: .white, off: .white.opacity(0.3), height: 5).padding(.top, 8) }
-            Button { V2.haptic(); page = .report } label: {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
-                    Text(heroNote(sp.spent, plan)).font(.system(size: 16)).lineLimit(1).minimumScaleFactor(0.8)
-                    Spacer(minLength: 8)
-                    Text("Report").font(.system(size: 16, weight: .semibold))
-                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Text(MoneyFmt.rupees(sp.spent.rounded())).font(.system(size: 34, weight: .semibold)).kerning(-0.8).monospacedDigit()
+                            .contentTransition(.numericText())
+                        Text("spent").font(.system(size: 17, weight: .medium)).opacity(0.9)
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    Spacer(minLength: 4)
+                    months
                 }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                if plan > 0 { V2Meter(sp.spent / plan, on: .white, off: .white.opacity(0.3), height: 5).padding(.top, 8) }
+                Button { V2.haptic(); page = .report } label: {
+                    HStack(spacing: 6) {
+                        Text(heroNote(sp.spent, plan)).font(.system(size: 16)).lineLimit(1).minimumScaleFactor(0.8)
+                        Spacer(minLength: 8)
+                        Text("Report").font(.system(size: 16, weight: .semibold))
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
             }
-            .buttonStyle(PressStyle())
+            .modifier(V2MoneyFlick { n in shift(n) })
+            MktStrip { page = .markets }
         }
         .padding(.horizontal, V2.side)
         .padding(.top, 2)
-        .padding(.bottom, 8)
-        .modifier(V2MoneyFlick { n in shift(n) })
+        .padding(.bottom, 14)
     }
 
     private var months: some View {

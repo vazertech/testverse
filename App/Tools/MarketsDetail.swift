@@ -7,8 +7,7 @@ struct MarketsDetail: View {
     @State private var futures: [MktItem] = []
     @State private var dates: [String] = []
     @State private var lot: Double?
-    @State private var ratios: [(name: String, own: String, sector: String?)] = []
-    @State private var openHours = false
+    @StateObject private var keep = MktInsightKeeper()
 
     init(item: MktItem) { _item = State(initialValue: item) }
 
@@ -19,23 +18,28 @@ struct MarketsDetail: View {
         MktPage(title: item.symbol, folds: true) { MktHero(item: item, span: $span) } sheet: {
             if box.settings.sample { MktSampleNote() } else if !box.prices(m) { MktKeyCard() }
             if let f = box.fault("prices.\(m.rawValue)") { MktQuiet(text: f, icon: "exclamationmark.triangle") }
-            if box.settings.look == .board { MktHoursCard(market: m) }
-            day
-            exchange
-            if !dates.isEmpty || !futures.isEmpty { derivatives }
-            if !ratios.isEmpty { numbers }
-            MktStudyLinks(item: item, options: !dates.isEmpty)
+            if m == .india, let f = box.fault("upstox") { MktQuiet(text: f, icon: "exclamationmark.triangle") }
+            if MktInsightKeeper.fits(item) {
+                MktInsightBlock(insight: keep.insight, busy: keep.busy || keep.insight == nil, gaps: keep.gaps, words: item.kind == .index ? ("What speaks for it", "What speaks against it") : ("Reasons to buy", "Reasons to avoid"), name: item.name)
+            }
+            if MktInsightKeeper.fits(item) { MktDeepBlock(subject: .of(item, cik: m == .us ? MktCompanies.find(.us, item.symbol)?.cik : nil)) }
+            if let b = keep.books { MktBooksGlance(books: b, item: item) }
+            if !keep.ratios.isEmpty { numbers }
             news
+            day
+            if !dates.isEmpty || !futures.isEmpty { derivatives }
+            MktStudyLinks(item: item, options: !dates.isEmpty)
+            exchange
         }
         .toolbar { ToolbarItem(placement: .topBarTrailing) { MktStar(on: box.watches(item), top: true) { box.watch(item) } } }
-        .refreshable { await box.refreshPrices([item] + futures) }
+        .refreshable { await box.refreshPrices([item] + futures); await keep.load(item) }
         .task { await box.follow([item]) }
         .task(id: "\(box.prices(m))") { await load() }
     }
 
     private func load() async {
         item = await box.tidy(item)
-        ratios = await box.ratios(item)
+        await keep.load(item)
         guard hasOptions else { return }
         if let e = try? await box.expiries(item) { dates = e.days; lot = e.lot }
         futures = await box.futures(item)
@@ -44,6 +48,7 @@ struct MarketsDetail: View {
 
     @ViewBuilder private var day: some View {
         if let q = box.quote(item) {
+            MktHead("Today's prices")
             VStack(spacing: 10) {
                 if let lo = q.low, let hi = q.high, hi > lo { MktSlider(title: "Today", low: lo, high: hi, now: q.price, market: m) }
                 if let lo = q.floor, let hi = q.ceiling, hi > lo { MktSlider(title: "Limits today", low: lo, high: hi, now: q.price, market: m) }
@@ -129,8 +134,8 @@ struct MarketsDetail: View {
 
     private var numbers: some View {
         VStack(alignment: .leading, spacing: 10) {
-            MktHead("The company in numbers")
-            MktLines(ratios.map { r in MktLines.Line(name: r.name, value: r.own, sub: r.sector.map { "Its industry: \($0)" }) })
+            MktHead("Against its industry")
+            MktLines(keep.ratios.map { r in MktLines.Line(name: r.name, value: r.own, sub: r.sector.map { "Its industry: \($0)" }) })
         }
     }
 
