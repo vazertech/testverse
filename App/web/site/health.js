@@ -297,7 +297,7 @@
     const ul = $("plan");
     ul.textContent = "";
     const rt = d.routine || {}, names = Object.keys(rt), turn = (d.cycle || []).map(String);
-    const SLOT = { full_a: "Full body A", full_b: "Full body B" };
+    const SLOT = { full_a: "Full body A", full_b: "Full body B", upper_c: "Upper body C" };
     const cap = s => s[0].toUpperCase() + s.slice(1);
     $("routine").textContent = turn.length ? (names.length ? names.map(cap).join(" · ") + ": " : "") + turn.join(", ") + " in turn"
       : names.length ? names.map(k => cap(k) + " " + (SLOT[rt[k]] || cap(rt[k]))).join(" · ") : "no gym days set";

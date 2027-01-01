@@ -30,6 +30,11 @@ enum GymPlan {
             ("legs", "0118", "romanian deadlift", 3, 8, 10, 120), ("back", "k09", "pull-ups or lat pulldown", 3, 8, 12, 90),
             ("chest", "0080", "incline dumbbell press", 3, 8, 12, 90), ("legs", "0127", "leg press", 2, 10, 12, 90),
             ("shoulders", "0018", "lateral raises", 2, 12, 15, 60), ("biceps", "0227", "hammer curl", 2, 10, 12, 60)], [0, 1, 2, 3, 4, 6]),
+        day("upper_c", "Upper body C", "C", [
+            ("chest", "k08", "machine chest press", 3, 8, 12, 90), ("chest", "0048", "cable crossover", 2, 12, 15, 60),
+            ("shoulders", "0018", "lateral raises", 3, 12, 15, 60), ("shoulders", "k06", "reverse pec deck", 2, 12, 15, 60),
+            ("triceps", "0205", "triceps pushdown", 3, 10, 12, 60), ("biceps", "0239", "preacher curl", 3, 10, 12, 60),
+            ("biceps", "0214", "incline dumbbell curl", 2, 10, 12, 60)]),
     ]
 
     private static func day(_ id: String, _ name: String, _ short: String,
@@ -51,7 +56,8 @@ enum GymPlan {
         ["k09", "0087", "k11", "0096", "0093"],
         ["k01", "k02", "k04", "k03", "0004", "0038"],
         ["0018", "k06", "k05", "0017", "0015"],
-        ["0211", "0226", "0224", "0212", "0239", "0236"],
+        ["0211", "0226", "0224", "0212", "0239", "0236", "0214"],
+        ["0048", "k07", "0056", "0057", "0062"],
         ["0227", "0216", "0221", "0213"],
         ["0198", "0192", "0201", "0191"],
         ["0205", "0206", "0207", "0189", "0210", "0204"],
@@ -79,9 +85,10 @@ enum GymPlan {
 
     static func weekly(_ part: String) -> Int {
         let all = days.flatMap(\.slots), own = { (p: String) -> Double in Double(all.filter { $0.part == p }.reduce(0) { $0 + $1.sets }) }
-        let presses = own("chest"), overhead = Double(all.filter { $0.her.contains("shoulder press") }.reduce(0) { $0 + $1.sets })
+        let press = { (p: String) -> Double in Double(all.filter { $0.part == p && $0.her.contains("press") }.reduce(0) { $0 + $1.sets }) }
+        let presses = press("chest"), overhead = press("shoulders")
         let half = part == "triceps" ? presses + overhead : part == "shoulders" ? presses : part == "biceps" ? own("back") : 0
-        return Int(((own(part) + half / 2) * 1.5).rounded(.down))
+        return Int(((own(part) + half / 2) * 3 / Double(days.count)).rounded(.down))
     }
 
     static let warmUp = 360.0, setTime = 40.0, change = 90.0
@@ -249,8 +256,8 @@ struct GymPlanView: View {
 
     private var head: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Full body, three days a week").font(.system(size: 22, weight: .semibold)).kerning(-0.3)
-            Text("A and B take turns. Legs, chest, back, shoulders and arms every time, so no muscle waits a week.")
+            Text("Three days a week").font(.system(size: 22, weight: .semibold)).kerning(-0.3)
+            Text("A and B train the full body. C is chest, shoulders and arms, so your legs and back recover before A comes round again.")
                 .font(.system(size: 15)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 5)
             let next = book.ahead()
             if !next.isEmpty {
@@ -279,11 +286,12 @@ struct GymPlanView: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 ForEach(GymPlan.days) { x in
-                    Button { shown = x.id; Haptic.tap() } label: { GymChip(text: x.name, on: x.id == d.id) }.buttonStyle(.plain)
+                    Button { shown = x.id; Haptic.tap() } label: { GymChip(text: "Day " + x.short, on: x.id == d.id) }.buttonStyle(.plain)
+                        .accessibilityLabel(x.name)
                 }
             }
             .padding(.top, 4)
-            Text("\(list.count) exercises, \(d.sets) sets, about \(book.about(d)) min")
+            Text("\(d.name): \(list.count) exercises, \(d.sets) sets, about \(book.about(d)) min")
                 .font(.system(size: 14)).foregroundStyle(.secondary).padding(.top, 12).padding(.bottom, 4)
             ForEach(Array(list.enumerated()), id: \.offset) { i, e in
                 if i > 0 { Rectangle().fill(GymLook.rule).frame(height: 1).padding(.leading, 66) }
@@ -364,7 +372,9 @@ struct GymPlanView: View {
             }
             Text("Presses work the shoulders and triceps too, rows the biceps. Those sets count half here.")
                 .font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Text("A split with the same weekly sets grows as much. Full body suits three days: miss one and nothing goes untrained.")
+            Text("Legs and back get fewer sets on purpose: they take the longest to recover. C puts that time into the muscles that are ready sooner.")
+                .font(.system(size: 15)).fixedSize(horizontal: false, vertical: true)
+            Text("Miss a day and the next session moves along. The order stays, so C always comes between B and A.")
                 .font(.system(size: 15)).fixedSize(horizontal: false, vertical: true)
             Text("It only adds muscle if you eat for it: your meal plan's calories, and about 1.6 g of protein per kg of body weight a day.")
                 .font(.system(size: 15)).fixedSize(horizontal: false, vertical: true)

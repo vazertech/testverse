@@ -265,6 +265,7 @@ struct ShotView: View {
             return AnyView(GymHome())
         case "gymplan": return AnyView(NavigationStack { GymPlanView() })
         case "gymplanb": return AnyView(NavigationStack { GymPlanView(start: "full_b") }.defaultScrollAnchor(.bottom))
+        case "gymplanc": return AnyView(NavigationStack { GymPlanView(start: "upper_c") })
         case "gymsetup": return AnyView(GymSessionSetup())
         case "gymlift": return AnyView(GymLiftSheet(lift: GymLibrary.byID["k02"] ?? GymLibrary.all[0]))
         case "gympick", "gympickown":
