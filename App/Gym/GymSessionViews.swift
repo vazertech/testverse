@@ -739,8 +739,18 @@ struct GymDoneView: View {
 
 struct GymMiniBar: View {
     @ObservedObject private var book = GymBook.shared
+    @AppStorage(Nudge.gymKey) private var away = ""
+    private var quiet: Color { Skin.v2 ? Skin.mut : GymLook.acc }
 
     var body: some View {
+        let on: Bool = book.live.map { Nudge.gymTag($0) != away } ?? false
+        ZStack { if on { card.transition(.move(edge: .bottom).combined(with: .opacity)) } }
+            .animation(.snappy(duration: 0.3), value: on)
+            .onChange(of: on, initial: true) { _, on in TabState.shared.pill("gym", on) }
+            .onDisappear { TabState.shared.pill("gym", false) }
+    }
+
+    @ViewBuilder private var card: some View {
         if let s = book.live {
             let ex = s.exercises.indices.contains(s.current) ? s.exercises[s.current] : nil
             let line: String = ex.map { e -> String in
@@ -753,25 +763,28 @@ struct GymMiniBar: View {
             } label: {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("WORKOUT IN PROGRESS").font(.system(size: 11.5, weight: .semibold)).kerning(0.4).foregroundStyle(GymLook.acc)
+                        if Skin.v2 { Text("Workout").font(.system(size: 13, weight: .semibold)).foregroundStyle(quiet) } else {
+                            Text("WORKOUT IN PROGRESS").font(.system(size: 11.5, weight: .semibold)).kerning(0.4).foregroundStyle(quiet)
+                        }
                         Text(line).font(.system(size: 15.5, weight: .medium)).foregroundStyle(Color.primary).lineLimit(1)
                     }
                     Spacer(minLength: 6)
                     TimelineView(.periodic(from: .now, by: 1)) { t in
                         Text(GymText.clock(t.date.timeIntervalSince(s.start)))
-                            .font(.system(size: 13.5, weight: .semibold)).monospacedDigit().foregroundStyle(GymLook.acc)
+                            .font(.system(size: 13.5, weight: .semibold)).monospacedDigit().foregroundStyle(Skin.v2 ? Skin.ink : GymLook.acc)
                             .lineLimit(1).minimumScaleFactor(0.7)
                             .frame(width: 50, height: 50)
-                            .background(Circle().fill(GymLook.tint))
+                            .background(Circle().fill(Skin.v2 ? RtFill.chip : GymLook.tint))
                     }
                 }
                 .padding(.leading, 18)
                 .padding(.trailing, 7)
                 .frame(height: 64)
-                .background(Pill().fill(GymLook.card).shadow(color: Color.black.opacity(0.16), radius: 18, x: 0, y: 8))
+                .background(Pill().fill(Nudge.card(GymLook.card)).shadow(color: Color.black.opacity(0.16), radius: 18, x: 0, y: 8))
                 .padding(.horizontal, 14)
             }
             .buttonStyle(ToolPress())
+            .modifier(NudgeSwipe { away = Nudge.gymTag(s) })
             .accessibilityLabel("Workout in progress, back to it")
         }
     }

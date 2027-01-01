@@ -76,7 +76,7 @@ extension V2Shots {
         return AnyView(V2Days(back: {}, pick: { _ in }, span: span, made: (born: "1995-05-12", counts: counts)))
     }
 
-    private static func workOn(_ day: String) {
+    static func workOn(_ day: String) {
         let store = RoutineStore.shared, cur = RTime.nowRel(), from = cur - 34
         func at(_ id: String, _ m: Int) {
             guard let b = store.blocks(day).first(where: { $0.id == id }) else { return }
@@ -163,7 +163,7 @@ extension V2Shots {
         return Today(day: ["day": day, "active": all, "idle": 0.0, "locked": 0.0, "hours": list, "apps": apps], at: Date())
     }
 
-    private static func madeUpWeek() -> GymSaved {
+    static func madeUpWeek() -> GymSaved {
         var s = GymSaved()
         s.perWeek = 3
         for ago in [4, 2] {

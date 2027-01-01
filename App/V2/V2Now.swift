@@ -12,12 +12,19 @@ struct V2Now: Equatable {
     var day = ""
     var block = ""
 
+    @MainActor static func chip(_ now: Date, away: String, gymAway: String) -> V2Now? {
+        if let s = GymBook.shared.live { return Nudge.gymTag(s) == gymAway ? at(now) : nil }
+        guard let m = RoutineStore.shared.mini(now) else { return nil }
+        let bar = TabState.shared, off = bar.gym && bar.lit == "health" && m.kind != .night
+        return m.tag == away || off ? at(now) : nil
+    }
+
     @MainActor static func at(_ now: Date) -> V2Now? {
         if let s = GymBook.shared.live {
             return V2Now(icon: "dumbbell.fill", title: "Workout", from: s.start, link: "gymlive")
         }
         guard let m = RoutineStore.shared.mini(now) else { return nil }
-        var x = V2Now(icon: Routine.icon(m.block), title: m.line, link: "routine/" + m.day + "/" + m.block.id, day: m.day, block: m.block.id)
+        var x = V2Now(icon: Routine.icon(m.block), title: m.line, link: m.link, day: m.day, block: m.block.id)
         switch m.kind {
         case .on:
             guard let o = m.on else { return nil }
@@ -47,11 +54,14 @@ struct V2Now: Equatable {
 struct V2NowChip: View {
     @ObservedObject private var store = RoutineStore.shared
     @ObservedObject private var gym = GymBook.shared
+    @ObservedObject private var play = RoutinePlay.shared
+    @AppStorage(Nudge.dayKey) private var away = ""
+    @AppStorage(Nudge.gymKey) private var gymAway = ""
     @Environment(\.topKind) private var kind
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 20)) { c in
-            if let x = V2Now.at(c.date) { button(x, c.date) }
+            if let x = V2Now.chip(c.date, away: away, gymAway: gymAway) { button(x, c.date) }
         }
     }
 
@@ -117,10 +127,12 @@ struct V2NowChip: View {
 struct V2NowFeed: View {
     @ObservedObject private var store = RoutineStore.shared
     @ObservedObject private var gym = GymBook.shared
+    @AppStorage(Nudge.dayKey) private var away = ""
+    @AppStorage(Nudge.gymKey) private var gymAway = ""
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 20)) { c in
-            let x = V2Now.at(c.date)
+            let x = V2Now.chip(c.date, away: away, gymAway: gymAway)
             Color.clear.onChange(of: x, initial: true) { _, _ in Self.tell() }
         }
         .frame(width: 0, height: 0)
@@ -130,7 +142,8 @@ struct V2NowFeed: View {
     @MainActor static func tell() {
         guard Skin.v2, let web = TabState.shared.web else { return }
         var d: [String: Any] = [:]
-        if let x = V2Now.at(Date()) {
+        let keep = UserDefaults.standard
+        if let x = V2Now.chip(Date(), away: keep.string(forKey: Nudge.dayKey) ?? "", gymAway: keep.string(forKey: Nudge.gymKey) ?? "") {
             d = ["title": x.title, "word": x.word, "waits": x.waits, "said": x.said, "open": x.link]
             if let from = x.from { d["from"] = from.timeIntervalSince1970 * 1000 }
             if let to = x.to { d["to"] = to.timeIntervalSince1970 * 1000 }

@@ -211,7 +211,7 @@ struct V2Today: View {
     }
 
     private func onLine(_ o: RoutineOn) -> String {
-        if !o.open.isEmpty { return o.line }
+        if let end = ["out": "until you're back", "call": "until you hang up", "game": "until you stop"][o.open] { return end }
         var w: [String] = []
         if !o.note.isEmpty { w.append(o.note) }
         let by = o.from - (o.due ?? o.block.start)

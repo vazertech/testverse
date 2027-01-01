@@ -9,9 +9,22 @@ struct RtMini: Equatable {
     var day: String
     var block: RBlock
     var on: RoutineOn?
+    var fresh = false
+    var link: String { fresh ? "updates" : "routine/" + day + "/" + block.id }
 }
 
 extension RoutineStore {
+    private static func playTag(_ day: String, _ from: String) -> String { day + "|play|" + from }
+
+    private func justPlaying(_ day: String, _ now: Date) -> RtMini? {
+        guard let s = RoutinePlay.shared.fresh(now), RTime.today(s.from) == day else { return nil }
+        let from = RTime.nowRel(s.from), at = RTime.clock(from)
+        let b = RBlock(id: Routine.playID + "now", at: at, mins: Routine.playRoom, kind: "game", title: "Game")
+        var o = RoutineOn(day: day, block: b, from: from, until: from + Routine.playRoom)
+        o.open = "game"
+        return RtMini(kind: .on, tag: Self.playTag(day, at), word: RtOnFace.word(o), line: b.title, day: day, block: b, on: o, fresh: true)
+    }
+
     static let nightfall = 60
 
     func mini(_ now: Date = Date()) -> RtMini? {
@@ -25,8 +38,10 @@ extension RoutineStore {
                           line: Routine.span(s.left) + ", up at " + s.up, day: day, block: b)
         }
         if let b = waiting(now) { return RtMini(kind: .wait, tag: day + "|" + b.id + "|" + b.at, word: "Since " + b.at, line: b.bare, day: day, block: b) }
-        guard let o = on(now).first else { return nil }
-        return RtMini(kind: .on, tag: o.tag, word: RtOnFace.word(o), line: o.title, day: o.day, block: o.block, on: o)
+        let first = on(now).first
+        if first?.open != "game", let m = justPlaying(day, now) { return m }
+        guard let o = first else { return nil }
+        return RtMini(kind: .on, tag: o.open == "game" ? Self.playTag(o.day, RTime.clock(o.from)) : o.tag, word: RtOnFace.word(o), line: o.title, day: o.day, block: o.block, on: o)
     }
 }
 
@@ -36,14 +51,16 @@ struct RtMiniBar: View {
     var asleep: RtMini?
     @ObservedObject private var store = RoutineStore.shared
     @ObservedObject private var look = Look.shared
-    @AppStorage("routine.mini.away") private var away = ""
+    @AppStorage(Nudge.dayKey) private var away = ""
     @State private var gone: RtMini?
     @State private var was: RoutineLate?
-    @State private var drag: CGFloat = 0
+
+    private var tone: Color { Skin.v2 ? Skin.mut : look.accent.color }
+    private var mark: Color { Skin.v2 ? Skin.ink : look.accent.color }
 
     private func shown(_ now: Date) -> RtMini? {
         guard let m = store.mini(now), m.tag != away else { return nil }
-        if activity && (m.kind != .night || store.sleepDelayed(now) != nil) { return nil }
+        if activity && !m.fresh && (Skin.v2 || m.kind != .night || store.sleepDelayed(now) != nil) { return nil }
         if gymPage && m.kind != .night { return nil }
         return m
     }
@@ -66,7 +83,7 @@ struct RtMiniBar: View {
     private func pill(_ m: RtMini) -> some View {
         let due = m.kind == .wait || m.tag.hasSuffix("|late")
         return HStack(spacing: 10) {
-            Button { open(m) } label: { text(m.word, m.line, due ? Skin.c(.orange) : look.accent.color) }.buttonStyle(.plain)
+            Button { open(m) } label: { text(m.word, m.line, due && !Skin.v2 ? .orange : tone) }.buttonStyle(.plain)
             switch m.kind {
             case .on: if let o = m.on { clock(o) }
             case .wait:
@@ -80,17 +97,12 @@ struct RtMiniBar: View {
             }
         }
         .modifier(RtPill(tight: m.kind == .on))
-        .offset(y: drag)
-        .simultaneousGesture(DragGesture(minimumDistance: 10).onChanged { v in drag = max(0, v.translation.height) }.onEnded { v in
-            if v.translation.height > 26 { away = m.tag; Haptic.tap() }
-            withAnimation(.snappy(duration: 0.2)) { drag = 0 }
-        })
-        .accessibilityAction(named: Text("Hide")) { away = m.tag }
+        .modifier(NudgeSwipe { away = m.tag })
     }
 
     private func night(_ m: RtMini) -> some View {
         HStack(spacing: 10) {
-            text("Good night", store.wakeTime(after: m.day).map { "Up at " + $0 } ?? "In bed", look.accent.color)
+            text("Good night", store.wakeTime(after: m.day).map { "Up at " + $0 } ?? "In bed", tone)
             button("Undo", strong: false) { undo(m) }
         }
         .modifier(RtPill(tight: false))
@@ -109,9 +121,9 @@ struct RtMiniBar: View {
     private func button(_ title: String, strong: Bool = true, _ go: @escaping () -> Void) -> some View {
         Button(action: go) {
             Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
-                .foregroundStyle(strong ? Paper.page : Color.primary)
+                .foregroundStyle(strong ? Skin.onMain : Color.primary)
                 .padding(.horizontal, 18).frame(height: 46)
-                .background(Pill().fill(strong ? Color.primary : RtFill.chip))
+                .background(Pill().fill(strong ? Skin.main : RtFill.chip))
                 .contentShape(Pill())
         }
         .buttonStyle(ToolPress())
@@ -121,13 +133,13 @@ struct RtMiniBar: View {
         TimelineView(.periodic(from: .now, by: 1)) { c in
             let up = !o.open.isEmpty || o.long(c.date)
             ZStack {
-                Circle().fill(look.accent.color.opacity(0.13))
+                Circle().fill(Skin.v2 ? RtFill.chip : mark.opacity(0.13))
                 if !up {
-                    Circle().trim(from: 0, to: RtOnFace.part(o, c.date)).stroke(look.accent.color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    Circle().trim(from: 0, to: RtOnFace.part(o, c.date)).stroke(mark, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                         .rotationEffect(.degrees(-90)).padding(1.25)
                 }
                 Text(LiveTimer.clock(up ? c.date.timeIntervalSince(o.start) : max(0, o.to.timeIntervalSince(c.date)), up: up))
-                    .font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(look.accent.color)
+                    .font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(mark)
                     .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 6)
             }
             .frame(width: 50, height: 50)
@@ -136,7 +148,7 @@ struct RtMiniBar: View {
 
     private func open(_ m: RtMini) {
         Haptic.tap()
-        MooRoute.open("routine/" + m.day + "/" + m.block.id)
+        MooRoute.open(m.link)
     }
 
     private func hush(_ m: RtMini) { Task { await RoutineSync.shared.hush(m.day, m.block.key) } }
@@ -174,7 +186,7 @@ private struct RtPill: ViewModifier {
         content
             .padding(.leading, 20).padding(.trailing, tight ? 7 : 9)
             .frame(height: 64)
-            .background(Pill().fill(Paper.card).shadow(color: Color.black.opacity(0.16), radius: 18, x: 0, y: 8))
+            .background(Pill().fill(Nudge.card(Paper.card)).shadow(color: Color.black.opacity(0.16), radius: 18, x: 0, y: 8))
             .padding(.horizontal, 14)
     }
 }

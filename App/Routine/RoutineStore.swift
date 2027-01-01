@@ -568,6 +568,7 @@ final class RoutineStore: ObservableObject {
         for o in p.blocks() where o.key != b.key && o.kind != "wake" && o.kind != "bed" && d.finished?[o.id] == nil && !p.isOff(o) {
             guard let s = startedAt(day, o), ans[o.key].map({ Routine.starts(o.kind, $0.choice) }) ?? true else { continue }
             let from = RTime.rel(s), small = RoutinePlan.isSmall(o)
+            guard from <= RTime.rel(at) else { continue }
             let end = small ? min(RTime.rel(at), Routine.until(o, from: from)) : begunAfter(day, o, from, in: p) ?? RTime.rel(at)
             finish(day, o, at: RTime.clock(max(from, end)))
         }
@@ -931,7 +932,7 @@ final class RoutineStore: ObservableObject {
         MooLink.shared.tab = "routineask"
     }
 
-    func saveEvent(_ day: String, _ ev: RoutineEvent) {
+    func saveEvent(_ day: String, _ ev: RoutineEvent, told: Bool = true) {
         var e = ev
         e.name = String(ev.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
         e.mins = max(5, min(ev.mins, 960, 1440 - RTime.rel(ev.at)))
@@ -942,14 +943,16 @@ final class RoutineStore: ObservableObject {
             d.events = list
         }
         send("/api/routine/change", ["what": "event", "day": day, "id": e.id, "name": e.name, "at": e.at, "minutes": e.mins, "covers": e.covers])
-        Haptic.done()
+        if told { Haptic.done() }
         write()
+        guard told else { return }
         if let b = blocks(day).first(where: { $0.id == e.id }), let end = RTime.moment(day, b.at)?.addingTimeInterval(Double(b.mins) * 60), end <= Date() {
             answer(day, b, "done", at: b.endClock)
         }
     }
 
     func removeEvent(_ day: String, _ id: String) {
+        if id.hasPrefix(Routine.playID) { RoutinePlay.shared.forget(day, id) }
         change(day) { d in
             d.events = (d.events ?? []).filter { $0.id != id }
             d.pauses = (d.pauses ?? [:]).filter { $0.value.by != id }

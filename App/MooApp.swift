@@ -341,27 +341,28 @@ struct Root: View {
     @State private var sharedItem: SharedItem?
     @State private var keyboard = false
 
+    @ViewBuilder private var nudge: some View {
+        if showBar && gym.live != nil {
+            if link.tab != "gymlive" && link.tab != "gymstart" { GymMiniBar() }
+        } else if showBar {
+            RtMiniBar(activity: bar.lit == "updates", gymPage: bar.gym && bar.lit == "health")
+        }
+    }
+
     private var showBar: Bool { bar.bar && !bar.inCall && !bar.story && !bar.gymFull && !keyboard && !(bar.instaShown && bar.instaChat) }
 
     var body: some View {
         VStack(spacing: 0) {
             window
                 .overlay(alignment: .bottom) {
-                    if design.v2 {
-                        V2NowFeed()
-                    } else if showBar && gym.live != nil {
-                        if link.tab != "gymlive" && link.tab != "gymstart" {
-                            GymMiniBar().padding(.bottom, 12).onAppear { bar.pill("gym", true) }.onDisappear { bar.pill("gym", false) }
-                        }
-                    } else if showBar {
-                        RtMiniBar(activity: bar.lit == "updates", gymPage: bar.gym && bar.lit == "health").padding(.bottom, 12)
-                    }
+                    if design.v2 { V2NowFeed() } else { nudge.padding(.bottom, 12) }
                 }
             if showBar && !design.v2 { MooTabBar(state: bar) }
         }
         .overlay(alignment: .bottom) {
             if design.v2 {
-                ZStack {
+                VStack(spacing: 10) {
+                    nudge
                     if showBar { V2TabBar(state: bar).transition(.move(edge: .bottom).combined(with: .opacity)) }
                 }
                 .animation(.snappy(duration: 0.25), value: showBar)

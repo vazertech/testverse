@@ -387,7 +387,7 @@ struct ShotView: View {
         case "event": return nav(RtEventForm(day: day, block: find("f1")) {})
         case "endday": return nav(RtEndDay(day: day, block: lunch) {})
         case "off": return nav(OffSheet(day: day))
-        case "playing", "playsheet", "playlock", "played", "untaken", "latestart", "latesheet":
+        case "playing", "playsheet", "playlock", "played", "playown", "untaken", "latestart", "latesheet":
             func ago(_ m: Int) -> Date { Date().addingTimeInterval(Double(-m * 60)) }
             if Shots.name == "untaken" {
                 store.answer(day, lunch, "planned", at: lunch.at)
@@ -400,6 +400,11 @@ struct ShotView: View {
                 store.move(day, focus, to: RTime.clock(cur - 38), every: false, push: false)
                 store.start(day, id: "f1")
                 return Shots.name == "latesheet" ? AnyView(BlockSheet(day: day, block: find("f1"), full: true)) : AnyView(RoutinePage())
+            }
+            if Shots.name == "playown" {
+                RoutinePlay.shared.pretend([RoutinePlay.Sitting(from: ago(170), to: ago(110)), RoutinePlay.Sitting(from: ago(43), to: ago(0))])
+                store.played()
+                return AnyView(RoutinePage())
             }
             let on = Shots.name != "played"
             store.move(day, find("game"), to: RTime.clock(cur - (on ? 50 : 100)), every: false, push: false)
@@ -617,7 +622,7 @@ struct ShotView: View {
     }
 
     @MainActor private func pill(_ asleep: RtMini? = nil) -> AnyView {
-        UserDefaults.standard.removeObject(forKey: "routine.mini.away")
+        UserDefaults.standard.removeObject(forKey: Nudge.dayKey)
         return AnyView(VStack(spacing: 0) {
             GymHome().safeAreaPadding(.bottom, 76).overlay(alignment: .bottom) { RtMiniBar(asleep: asleep).padding(.bottom, 12) }
             MooTabBar(state: TabState.shared)
@@ -629,10 +634,11 @@ struct ShotView: View {
         let last = RTime.add(day, -1)
         func find(_ id: String, _ d: String) -> RBlock { store.blocks(d).first { $0.id == id } ?? store.blocks(d)[0] }
         switch Shots.name {
-        case "night", "nightbed", "nightin", "pillnight", "pillbed", "pillslept":
+        case "night", "nightbed", "nightin", "pillnight", "pillbed", "pillslept", "v2rootnight":
             for b in store.blocks(day) where b.id != "bed" && b.of.isEmpty {
                 store.answer(day, b, Routine.choices[b.kind]?.first?.0 ?? "done", project: b.project, rating: b.rate.isEmpty ? nil : 4, at: b.at)
             }
+            if Shots.name == "v2rootnight" { return V2Shots.view(Shots.name) }
             if Shots.name == "nightbed" { return AnyView(BlockSheet(day: day, block: find("bed", day), full: true)) }
             if Shots.name == "nightin" {
                 let at = RTime.clock(cur)

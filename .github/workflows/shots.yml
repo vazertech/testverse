@@ -82,8 +82,12 @@ jobs:
           GM="gmailpin gmailpinall gmailpick"
           PUT="inputsmeal inputsfood inputslist inputswork inputsinstead inputsbreak inputsagain inputslate opensheet openedit bedalarm foodsearch foodkind foodquick swapadd vitals vitalsday vitalsrow fillers fillersnack"
           YEAR="yearplan yearpicked yearread yearempty yearwater yeardone yearmonth yearnext yearform yearformonce yearedit yeargoal"
+          NUDGE="v2rooton v2rootsmall v2rootplay v2rootgame v2rootgym v2rootaway v2rootawaychats"
           LOOK=v2
           for s in $V2; do w=6; case $s in v2root*) w=35 ;; mkt*) w=10 ;; esac; shoot $s $s-v2 $w; done
+          for s in $NUDGE; do shoot $s $s-v2 35; done
+          shoot v2rootnight v2rootnight-v2 35 3
+          for s in v2playown playown; do shoot $s $s-v2 6; done
           for s in $TALE; do shoot $s $s 6; done
           for s in $GM; do shoot $s $s-v2 6; done
           for s in $PUT; do shoot $s $s-v2 6; done
@@ -92,6 +96,8 @@ jobs:
           for s in $DECK; do shoot $s $s 6; done
           xcrun simctl ui "$dev" appearance dark
           for s in $V2; do w=6; case $s in v2root*) w=35 ;; mkt*) w=10 ;; esac; shoot $s $s-v2-dark $w; done
+          for s in v2rooton v2rootgym v2rootaway; do shoot $s $s-v2-dark 35; done
+          shoot v2rootnight v2rootnight-v2-dark 35 3
           for s in $TALE; do shoot $s $s-dark 6; done
           for s in $GM; do shoot $s $s-v2-dark 6; done
           for s in inputsmeal inputswork inputsagain inputslate vitals vitalsrow fillersnack; do shoot $s $s-v2-dark 6; done
@@ -121,7 +127,7 @@ jobs:
           for s in offwhy offran offelse swipeday swipemid swipeend swipecall swipeout swipeoutsheet; do shoot $s $s 5 22; done
           for s in night nightbed nightin; do shoot $s $s 5 3; done
           shoot early early 5 8
-          for s in playing playsheet playlock played untaken latestart latesheet; do shoot $s $s; done
+          for s in playing playsheet playlock played playown untaken latestart latesheet; do shoot $s $s; done
           for s in ticks tickday ticksheet; do shoot $s $s 5 16; done
           for s in up upplain lastbed slept quick quickday; do shoot $s $s 5 11; done
           xcrun simctl ui "$dev" appearance dark

@@ -18,7 +18,10 @@ final class RoutineKeep: NSObject, ObservableObject, CLLocationManagerDelegate {
         set { objectWillChange.send(); UserDefaults.standard.set(newValue, forKey: "routine.keep"); if !newValue { end() } }
     }
     var allowed: Bool { mgr.authorizationStatus == .authorizedAlways }
-    private var ready: Bool { on && Self.mode && allowed && RoutineAlarms.shared.enabled && !RoutineSync.shared.pcs.isEmpty }
+    private var ready: Bool {
+        on && Self.mode && allowed && RoutineAlarms.shared.enabled
+            && (!RoutineSync.shared.pcs.isEmpty || (RoutinePlay.shared.enabled && MooLink.shared.paired))
+    }
 
     override init() {
         super.init()
@@ -44,8 +47,9 @@ final class RoutineKeep: NSObject, ObservableObject, CLLocationManagerDelegate {
                 if Task.isCancelled { return }
                 RoutineStore.shared.tick()
                 if news || RoutineAlarms.shared.stale { await RoutineAlarms.shared.apply() }
-                guard sync.pcHere || RoutineCalls.shared.since != nil || RoutineStore.shared.callSoon() || RoutinePlay.shared.on() || Date().timeIntervalSince(me.since) < Self.patience else { break }
-                try? await Task.sleep(nanoseconds: UInt64(RoutineAlarms.shared.nextLook() * 1_000_000_000))
+                guard sync.pcHere || RoutinePlay.shared.pcHere() || RoutineCalls.shared.since != nil || RoutineStore.shared.callSoon() || RoutinePlay.shared.on() || Date().timeIntervalSince(me.since) < Self.patience else { break }
+                let rest = min(RoutineAlarms.shared.nextLook(), RoutinePlay.shared.on() ? 60 : 300)
+                try? await Task.sleep(nanoseconds: UInt64(rest * 1_000_000_000))
             }
             if !Task.isCancelled { self?.rest() }
         }

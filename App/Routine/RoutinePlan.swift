@@ -330,7 +330,7 @@ struct RoutinePlan {
 
 extension Routine {
     static let brief = 20
-    static let playGap = 10, playLeast = 10, playEarly = 60
+    static let playGap = 10, playLeast = 10, playEarly = 60, playRoom = 15
 
     static func lapsed(_ b: RBlock, cur: Int, rang: Int? = nil) -> Bool {
         b.kind == "brk" && b.of.isEmpty && !RoutinePlan.travel.contains(b.id) && b.mins <= brief && cur >= max(b.start, rang ?? 0) + b.mins
@@ -347,10 +347,14 @@ extension Routine {
         return at / 5 * 5
     }
 
-    static func sitting(_ list: [(from: Int, to: Int)], for b: RBlock, begun: Int?) -> (from: Int, to: Int)? {
+    static func sitting(_ list: [(from: Int, to: Int)], for b: RBlock, begun: Int?, busy: Int = 0) -> (from: Int, to: Int)? {
         let real = list.filter { $0.to - $0.from >= playLeast }.sorted { $0.from < $1.from }
         if let s = begun { return real.last { $0.to > s && $0.from < max(b.end, s + b.mins) } }
-        return real.first { $0.from >= b.start - playEarly }
+        return real.first { $0.from >= b.start - playEarly } ?? real.first { $0.from >= busy }
+    }
+
+    static func sittings(_ list: [(from: Int, to: Int)], beside game: (from: Int, to: Int)?) -> [(from: Int, to: Int)] {
+        list.filter { s in s.to - s.from >= playLeast && !(game.map { s.from < $0.to && s.to > $0.from } ?? false) }.sorted { $0.from < $1.from }
     }
 }
 

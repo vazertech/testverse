@@ -9,11 +9,11 @@ enum RtInputsRule {
 
     static func question(_ b: RBlock, over: Bool = false) -> String {
         if !b.items.isEmpty { return "Skipping anything?" }
+        if b.isPlay { return "What are you playing?" }
         switch b.kind {
         case "wake": return "How did you sleep?"
         case "meal": return over ? "What did you eat?" : "What are you eating?"
         case "work": return "What are you working on?"
-        case "game": return "What are you playing?"
         case "call": return "What's the call about?"
         case "brk": return "What are you doing?"
         case "gym": return "What are you training?"

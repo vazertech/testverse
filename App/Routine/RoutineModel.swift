@@ -20,6 +20,7 @@ struct RBlock: Codable, Hashable, Identifiable {
     var start: Int { RTime.rel(at) }
     var end: Int { start + mins }
     var endClock: String { RTime.clock(end) }
+    var isPlay: Bool { kind == "game" || id.hasPrefix(Routine.playID) }
     var bare: String { ["gym", "wake"].contains(kind) ? title.components(separatedBy: " · ")[0] : title }
 }
 
@@ -60,6 +61,7 @@ enum RTime {
 
 enum Routine {
     static let fixed: Set<String> = ["game", "call", "bed", "wind", "event"]
+    static let playID = "ev-play-"
     static let kept: Set<String> = ["wake", "bath", "meal", "wind", "bed"]
     static let onTime = 10
     static let stays: Set<String> = ["wake", "meal", "gym", "bed", "habit"]
@@ -129,13 +131,13 @@ enum Routine {
         }
     }
     static func icon(_ b: RBlock) -> String {
+        if b.isPlay { return "gamecontroller.fill" }
         switch b.kind {
         case "wake": return "sun.max.fill"
         case "bath": return "shower.fill"
         case "meal": return "fork.knife"
         case "work": return b.work == "focus" ? "brain.head.profile" : b.work == "team" ? "person.2.fill" : "laptopcomputer"
         case "brk": return "cup.and.saucer.fill"
-        case "game": return "gamecontroller.fill"
         case "gym": return "dumbbell.fill"
         case "call": return "phone.fill"
         case "wind", "bed": return "moon.stars.fill"
