@@ -150,7 +150,19 @@ struct GymHome: View {
     }
 
     @ViewBuilder private var plan: some View {
-        if let s = book.live {
+        if Skin.v2, let s = book.live {
+            LiveAsk(icon: "dumbbell.fill", title: book.title(s), line: "In progress, " + GymBook.planLine(s.exercises, minutes: s.minutes), live: true,
+                    yes: LiveWay("Go on", "play.fill") { link.tab = "gymlive" }, inset: true, open: { link.tab = "gymlive" }) {
+                thumbs(s.exercises.map(\.lib))
+            }
+        } else if Skin.v2, book.onPlan {
+            let next = book.ahead(1).first, d = next?.day ?? book.nextDay, list = book.planned(d)
+            LiveAsk(icon: "dumbbell.fill", title: d.name, line: "\(list.count) exercise\(list.count == 1 ? "" : "s"), \(book.about(d)) min", side: next?.when ?? "Up next",
+                    yes: LiveWay("Start", "play.fill") { link.tab = "gymstart" }, no: LiveWay("The plan", "list.bullet") { path.append(.plan(d.id)) },
+                    tone: .dark, inset: true, open: { path.append(.plan(d.id)) }) {
+                thumbs(list.map(\.lib))
+            }
+        } else if let s = book.live {
             Button { link.tab = "gymlive" } label: {
                 planCard(title: book.title(s), line: "In progress · " + GymBook.planLine(s.exercises, minutes: s.minutes),
                          libs: s.exercises.map(\.lib), live: true)
@@ -194,17 +206,21 @@ struct GymHome: View {
                 }
             }
             Text(line).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1).padding(.top, 3)
-            HStack(spacing: -6) {
-                ForEach(Array(libs.prefix(7).enumerated()), id: \.offset) { _, lib in
-                    GymBodyThumb(muscles: [GymLibrary.byID[lib]?.muscle ?? ""], size: 34)
-                        .overlay(Circle().stroke(GymLook.card, lineWidth: 2))
-                }
-            }
-            .padding(.top, 12)
-            .padding(.leading, 2)
+            thumbs(libs)
+                .padding(.top, 12)
+                .padding(.leading, 2)
         }
         .gymCard()
         .contentShape(Rectangle())
+    }
+
+    private func thumbs(_ libs: [String]) -> some View {
+        HStack(spacing: -6) {
+            ForEach(Array(libs.prefix(7).enumerated()), id: \.offset) { _, lib in
+                GymBodyThumb(muscles: [GymLibrary.byID[lib]?.muscle ?? ""], size: 34)
+                    .overlay(Circle().stroke(GymLook.card, lineWidth: 2))
+            }
+        }
     }
 
     private var goal: some View {

@@ -649,6 +649,7 @@ struct V2Health: View {
 
     @ObservedObject private var book = V2HealthBook.shared
     @ObservedObject private var store = BodyStore.shared
+    @AppStorage(Nudge.dayKey) private var away = ""
     @ObservedObject private var gym = GymBook.shared
     @AppStorage("tools.water.last") private var waterMark = ""
     @AppStorage("tools.sleep.last") private var sleepMark = ""
@@ -708,8 +709,8 @@ struct V2Health: View {
         Button { sheet = .sleep } label: { Label("Last night's sleep", systemImage: "moon") }
     }
 
-    private func drink(_ ml: Int) {
-        Haptic.done()
+    private func drink(_ ml: Int, felt: Bool = false) {
+        if !felt { Haptic.done() }
         Task {
             _ = await HealthLog.addWater(ml)
             book.touch()
@@ -740,6 +741,9 @@ struct V2Health: View {
     }
 
     @ViewBuilder private var page: some View {
+        mealAsk.padding(.bottom, Live.gap)
+        waterCard.padding(.bottom, Live.gap)
+        nightsCard.padding(.bottom, Live.gap)
         V2Tiles(height: 146, tiles: tiles)
         eatenToday
         thisWeek
@@ -800,7 +804,52 @@ struct V2Health: View {
     }
 
     private var tiles: [V2Tiles.Tile] {
-        [waterTile, weightTile, targetsTile, sleepTile, stepsTile, gymTile].compactMap { $0 }
+        [weightTile, targetsTile, stepsTile, gymTile].compactMap { $0 }
+    }
+
+    @ViewBuilder private var mealAsk: some View {
+        if let m = mealNow, m.block.start <= RTime.nowRel(), RoutineStore.shared.answers(today)[m.block.key] == nil,
+           !RoutineStore.shared.food(today, m.block).isEmpty, !floats(m) {
+            let over = RoutineStore.shared.phase(today, m.block) == .over
+            LiveAsk(icon: Routine.icon(m.block), title: m.words.isEmpty ? m.title : m.words, line: Self.facts(m), side: m.block.at,
+                    live: true, yes: LiveWay(over ? "Ate as planned" : "Eating now", "checkmark") { ate(m, over) },
+                    no: LiveWay("Something else", "square.and.pencil") { openMeal(m) }, open: { openMeal(m) })
+        }
+    }
+
+    private static func facts(_ m: V2HealthMeal) -> String {
+        [m.words.isEmpty ? "" : m.title, m.kcal >= 1 ? Fmt.n(m.kcal.rounded()) + " kcal" : "", m.protein >= 1 ? Fmt.n(m.protein.rounded()) + " g protein" : ""]
+            .filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private func floats(_ m: V2HealthMeal) -> Bool {
+        guard gym.live == nil, let p = RoutineStore.shared.mini() else { return false }
+        return p.block.id == m.block.id && p.tag != away
+    }
+
+    private func ate(_ m: V2HealthMeal, _ over: Bool) {
+        if over { RoutineStore.shared.answer(today, m.block, "planned", at: m.block.at) } else if !RoutineStore.shared.startNow(today, id: m.block.id) { openMeal(m) }
+    }
+
+    private func openMeal(_ m: V2HealthMeal) {
+        if !RtInputs.shared.reopen(today, m.block.id) { sheet = .meal(today, m.block) }
+    }
+
+    @ViewBuilder private var waterCard: some View {
+        if let t = book.target(.water), t > 0 {
+            LiveWater(have: book.value(.water, today) ?? 0, goal: t, tone: .dark, add: { drink($0, felt: true) }, undo: HealthLog.waterUndo ? { undoWater() } : nil,
+                      open: { cover = .goal(.water) })
+        }
+    }
+
+    private var nightsCard: some View {
+        LiveNights(days: lastDays, hours: lastDays.map { book.value(.sleep, $0) }, goal: book.target(.sleep) ?? 7.5,
+                   log: { h in
+                       Task {
+                           _ = await HealthLog.logSleep(h, quality: 0)
+                           book.touch()
+                       }
+                   }, open: { cover = .goal(.sleep) })
     }
 
     private var lastDays: [String] { V2HealthDay.list(V2HealthDay.add(today, -6), today) }
@@ -810,13 +859,6 @@ struct V2Health: View {
         guard v.compactMap({ $0 }).count >= 2 else { return nil }
         let lit: Int? = v.last.flatMap { $0 } == nil ? nil : v.count - 1
         return .bars(v.map { $0 ?? 0 }, lit: lit)
-    }
-
-    private var waterTile: V2Tiles.Tile? {
-        guard let t = book.target(.water), t > 0 else { return nil }
-        let v: Double = book.value(.water, today) ?? 0
-        return V2Tiles.Tile(label: "Water", icon: "drop.fill", value: V2HealthGoal.water.text(v), unit: "of \(V2HealthGoal.water.text(t)) L",
-                            art: .part(v / t), add: { drink(250) }, open: { cover = .goal(.water) })
     }
 
     private var weightTile: V2Tiles.Tile? {
@@ -831,14 +873,6 @@ struct V2Health: View {
         guard n.of > 0 else { return nil }
         return V2Tiles.Tile(label: "Targets", icon: "flag.fill", value: "\(n.ok)", unit: "of \(n.of)", art: .steps(n.ok, of: n.of),
                             open: { cover = .day(today) })
-    }
-
-    private var sleepTile: V2Tiles.Tile? {
-        let v = book.value(.sleep, today), art = bars(.sleep)
-        guard v != nil || art != nil else { return nil }
-        let add: (() -> Void)? = v == nil ? { sheet = .sleep } : nil
-        return V2Tiles.Tile(label: "Sleep", icon: "moon.fill", value: v.map { V2HealthGoal.span($0) } ?? "Not logged", art: art,
-                            add: add, open: { cover = .goal(.sleep) })
     }
 
     private var stepsTile: V2Tiles.Tile? {

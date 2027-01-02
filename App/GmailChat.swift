@@ -148,6 +148,12 @@ struct GmailChatView: View {
                     CardListNote(text: rest.isEmpty ? "Nothing new." : "Nothing new. \(rest.count) read or done \(rest.count == 1 ? "mail is" : "mails are") hidden.",
                                  button: rest.isEmpty || g.showAll ? nil : "Unhide all") { g.setShowAll(true) }
                 }
+                if Skin.v2 && !selecting {
+                    LiveMail(list: visible.filter { self.g.isUnread($0) }, time: { GmailStore.time($0) }, done: { r in self.g.done([r]) }, open: { r in self.open = r })
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Paper.page)
+                        .listRowSeparator(.hidden)
+                }
                 ForEach(visible) { row($0) }
                 if g.showAll && !rest.isEmpty {
                     CardListLabel(text: "Read, done and hidden")

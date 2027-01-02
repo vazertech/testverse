@@ -11,6 +11,7 @@ struct V2Money: View {
     @State private var gone: MoneyEntry?
     @State private var swiped: String?
     @State private var askBudget = false
+    @State private var budgetOpen = false
     @State private var budgetText = ""
     @State private var syncing = false
 
@@ -51,6 +52,10 @@ struct V2Money: View {
             .sheet(item: $bucketOpen) { b in
                 MoneyBucketSheet(bucket: b.isNew ? nil : b.bucket).presentationDetents([.medium, .large])
             }
+            .sheet(isPresented: $budgetOpen) {
+                LiveBudget(now: store.book.budget, spent: MoneyMonthSplit(stats: MoneyStats(book: store.book, month: MoneyMath.monthStart(Date())), book: store.book).spent,
+                           save: { store.setBudget($0) }, type: typeBudget)
+            }
             .alert("Monthly budget", isPresented: $askBudget) {
                 TextField("Amount in ₹", text: $budgetText).keyboardType(.numberPad)
                 Button("Save") { store.setBudget(MoneyFmt.parse(budgetText) ?? 0) }
@@ -85,6 +90,7 @@ struct V2Money: View {
             banner(sp)
         } content: {
             look
+            days
             recent
             buckets(sp)
             people
@@ -187,10 +193,25 @@ struct V2Money: View {
     }
 
     @ViewBuilder private var look: some View {
-        let n: Int = store.book.entries.filter(MoneyAll.unmapped).count
-        if n > 0 {
-            V2Notice(icon: "tag.fill", title: n == 1 ? "1 needs a look" : "\(n) need a look",
-                     sub: n == 1 ? "Give it a kind and a name" : "Give them a kind and a name", button: "Look") { page = .look }
+        let list: [MoneyEntry] = store.book.entries.filter(MoneyAll.unmapped).sorted { $0.at > $1.at }
+        if !list.isEmpty {
+            LiveSort(list: list, guess: { e in store.suggest(e) }, when: { e in V2MoneyDay.head(e.at) }, take: { e, k in
+                var x = e
+                x.category = k
+                store.update(x)
+            }, edit: { e in edit(e) }, all: { page = .look })
+        }
+    }
+
+    @ViewBuilder private var days: some View {
+        let stats = MoneyStats(book: store.book, month: month)
+        if stats.daily.contains(where: { $0 > 0 }) {
+            V2Section("Day by day", link: "Report", go: { page = .report }) {
+                LiveSpent(daily: stats.daily, today: stats.today) { n in
+                    (Calendar.current.date(byAdding: .day, value: n, to: stats.start) ?? stats.start).formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+                }
+                .id(month)
+            }
         }
     }
 
@@ -304,9 +325,14 @@ struct V2Money: View {
         return MoneyFmt.rupees(each) + " a day for \(days) day" + (days == 1 ? "" : "s")
     }
 
-    private func setBudget() {
+    private func setBudget() { budgetOpen = true }
+
+    private func typeBudget() {
         budgetText = MoneyFmt.field(store.book.budget)
-        askBudget = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            askBudget = true
+        }
     }
 
     private struct Person: Identifiable {
@@ -697,6 +723,11 @@ private enum V2MoneyDay {
         let n: Int = cal.dateComponents([.day], from: cal.startOfDay(for: d), to: cal.startOfDay(for: Date())).day ?? 99
         if n > 0 && n < 7 { return weekF.string(from: d) }
         return (thisYear(d) ? dayF : oldF).string(from: d)
+    }
+
+    static func head(_ d: Date) -> String {
+        let s = said(d)
+        return s.prefix(1).uppercased() + s.dropFirst()
     }
 
     static func ahead(_ d: Date) -> String {

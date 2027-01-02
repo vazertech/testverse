@@ -576,6 +576,7 @@ struct V2Tiles: View {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(t.value).font(.system(size: columns > 2 ? 21 : 26, weight: .semibold)).kerning(-0.7).monospacedDigit()
                         .minimumScaleFactor(0.6).layoutPriority(1)
+                        .contentTransition(.numericText()).animation(Live.still ? nil : Live.spring, value: t.value)
                     if !t.unit.isEmpty {
                         Text(t.unit).font(.system(size: 14.5, weight: .medium)).minimumScaleFactor(0.75)
                             .foregroundStyle(t.hot ? Color.white.opacity(0.85) : Skin.mut)
@@ -936,6 +937,7 @@ struct V2Meter: View {
     var on: Color
     var off: Color
     var height: CGFloat
+    @State private var up = false
 
     init(_ part: Double, on: Color = Skin.ink, off: Color = Skin.soft2, height: CGFloat = 8) {
         self.part = part.isFinite ? min(1, max(0, part)) : 0
@@ -948,11 +950,13 @@ struct V2Meter: View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: height / 3).fill(off)
-                RoundedRectangle(cornerRadius: height / 3).fill(on).frame(width: g.size.width * CGFloat(part))
+                RoundedRectangle(cornerRadius: height / 3).fill(on).frame(width: g.size.width * CGFloat(up || Live.still ? part : 0))
             }
         }
         .frame(height: height)
         .animation(.easeOut(duration: 0.4), value: part)
+        .animation(.easeOut(duration: 0.6), value: up)
+        .onAppear { up = true }
         .accessibilityHidden(true)
     }
 }
@@ -965,6 +969,7 @@ struct V2Columns: View {
     var height: CGFloat = 120
     var onTop = false
     var pick: ((Int) -> Void)?
+    @State private var up = false
 
     var body: some View {
         let top = max(values.max() ?? 0, goal ?? 0, 0.0001)
@@ -976,7 +981,8 @@ struct V2Columns: View {
                     ForEach(values.indices, id: \.self) { i in
                         let h = max(3, g.size.height * CGFloat(max(0, values[i]) / top))
                         Rectangle().fill(i == lit ? (onTop ? Color.white : Skin.red) : (onTop ? Color.white.opacity(0.35) : Skin.soft2))
-                            .frame(width: w, height: h).offset(x: CGFloat(i) * (w + gap))
+                            .frame(width: w, height: up || Live.still ? h : 3).offset(x: CGFloat(i) * (w + gap))
+                            .animation(Live.come(i, of: n), value: up)
                     }
                     if let goal, goal > 0 {
                         Line().stroke(onTop ? Color.white : Skin.ink, style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
@@ -985,12 +991,12 @@ struct V2Columns: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .contentShape(Rectangle())
-                .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { v in
-                    guard let pick, !values.isEmpty else { return }
-                    pick(min(values.count - 1, max(0, Int(v.location.x / (w + gap)))))
-                }, including: pick == nil ? .none : .all)
+                .onTapGesture { p in choose(Int(p.x / (w + gap))) }
+                .modifier(LiveTrace(at: { x in choose(Int(x / (w + gap))) }))
+                .allowsHitTesting(pick != nil)
             }
             .frame(height: height)
+            .onAppear { up = true }
             if !labels.isEmpty {
                 HStack(spacing: 0) {
                     ForEach(Array(labels.enumerated()), id: \.offset) { i, l in
@@ -1002,6 +1008,13 @@ struct V2Columns: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Chart, \(values.count) values")
+    }
+
+    private func choose(_ n: Int) {
+        let i = min(values.count - 1, max(0, n))
+        guard let pick, !values.isEmpty, i != lit else { return }
+        V2.haptic()
+        withAnimation(Live.still ? nil : .snappy(duration: 0.18)) { pick(i) }
     }
 
     private struct Line: Shape {

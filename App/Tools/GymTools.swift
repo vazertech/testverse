@@ -681,7 +681,9 @@ struct WaterTool: View {
     var body: some View {
         let done = ml / 250
         ToolPage(title: "Water") {
-            ToolCard(title: "Today") {
+            if Skin.v2 {
+                LiveWater(have: Double(ml) / 1000, goal: goal, inset: true, add: { add($0) }, undo: lastIsToday ? { undo() } : nil, note: note)
+            } else { ToolCard(title: "Today") {
                 HStack(alignment: .center, spacing: 16) {
                     FillingGlass(level: filled, tint: look.accent.color)
                         .frame(width: 88, height: 88)
@@ -713,7 +715,7 @@ struct WaterTool: View {
                     Button("Undo the last one") { undo() }.font(.subheadline.weight(.semibold))
                 }
                 if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(.secondary) }
-            }
+            } }
             ToolCard(title: "This week") {
                 DotColumns(values: week, labels: weekLetters, highlight: 6)
                 Text("Each column is a day, full at your goal.").font(.caption).foregroundStyle(.secondary)

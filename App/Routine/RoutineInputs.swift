@@ -8,6 +8,7 @@ import UIKit
     private var state: RtInputsState?
     private var looking: Task<Void, Never>?
     private var again = false
+    private var at = ""
 
     func begin() {
         let c = NotificationCenter.default
@@ -53,6 +54,7 @@ import UIKit
 
     func takes(_ day: String, _ id: String) -> Bool {
         if let s = state, s.day == day, s.id == id { return true }
+        if window != nil, at == WorkRule.tag(day, id) { return true }
         guard let m = mark, m.day == day, m.block == id, block(m) != nil else { return reopen(day, id) }
         look()
         return true
@@ -75,12 +77,43 @@ import UIKit
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }) else { return false }
         mark = nil
         if GymRoom.opens(m.day, b) { GymStart.openGymPage(); return true }
+        if b.kind == "work", RoutineStore.shared.insteadOn(m.day, b) == nil {
+            let tomorrow = RTime.add(RTime.today(), 1)
+            if !again, RtNextRule.asks(b, cur: RTime.nowRel()), RoutineStore.shared.dayData(tomorrow).worksSet != true { plan(tomorrow, in: scene) } else { work(m.day, b.id, in: scene) }
+            again = false
+            return true
+        }
         put(RtInputsState(m.day, b, again: again), in: scene)
         again = false
         return true
     }
 
-    func put(_ s: RtInputsState, in scene: UIWindowScene) {
+    private var shown: UIWindowScene? { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive } }
+
+    func openWork(_ day: String, _ id: String) -> Bool {
+        let store = RoutineStore.shared
+        guard let b = store.blocks(day).first(where: { $0.id == id }), b.kind == "work", !b.work.isEmpty, store.insteadOn(day, b) == nil, let scene = shown else { return false }
+        if window == nil || at != WorkRule.tag(day, id) { work(day, id, in: scene) }
+        return true
+    }
+    func openPlan(_ day: String) {
+        guard let scene = shown else { return }
+        plan(day, in: scene)
+    }
+    private func work(_ day: String, _ id: String, in scene: UIWindowScene) {
+        cover(V2Work(day: day, id: id) { [weak self] in self?.close() }, WorkRule.tag(day, id), scene)
+    }
+    private func plan(_ day: String, in scene: UIWindowScene) {
+        cover(V2WorkPlan(day: day) { [weak self] in self?.close() }, day, scene)
+    }
+    private func cover(_ page: some View, _ tag: String, _ scene: UIWindowScene) {
+        let under = lift(scene), host = UIHostingController(rootView: page)
+        at = tag
+        host.modalPresentationStyle = .fullScreen
+        under.present(host, animated: true)
+    }
+
+    private func lift(_ scene: UIWindowScene) -> UIViewController {
         state?.keep(leaving: true)
         window?.isHidden = true
         let w = UIWindow(windowScene: scene), under = UIViewController()
@@ -90,6 +123,13 @@ import UIKit
         w.rootViewController = under
         w.makeKeyAndVisible()
         window = w
+        state = nil
+        at = ""
+        return under
+    }
+
+    func put(_ s: RtInputsState, in scene: UIWindowScene) {
+        let under = lift(scene)
         state = s
         let page = UIHostingController(rootView: RtInputsPage(state: s) { [weak self] in self?.close() })
         page.modalPresentationStyle = .pageSheet
@@ -115,6 +155,8 @@ import UIKit
         guard w === window else { return }
         window = nil
         state = nil
+        if !at.isEmpty { StatusBar.back() }
+        at = ""
         w.isHidden = true
         w.windowScene?.windows.first { $0 !== w && $0.windowLevel == .normal && !$0.isHidden }?.makeKey()
     }
@@ -154,8 +196,6 @@ import UIKit
     @Published var move = true { didSet { touched = true } }
     let asksBed: Bool
     let recent: [String]
-    let next: RtNextWork?
-    let planned: [String]
     private var touched = false
     private let free: Bool
 
@@ -169,8 +209,6 @@ import UIKit
         asksBed = b.kind == "wake" && night?.choice != "bed"
         free = day == RTime.today() && store.dayData(day).shift == 0 && !store.blocks(day).contains { $0.kind != "wake" && store.startedAt(day, $0) != nil }
         recent = Self.recent(day, b)
-        next = day == RTime.today() && RtNextRule.asks(b, cur: RTime.nowRel()) ? RtNextWork(RTime.add(day, 1)) : nil
-        planned = b.kind == "work" ? store.tasks(day)[b.work] ?? [] : []
         let a = store.answers(day)[b.key]
         switch b.kind {
         case "wake":
@@ -194,7 +232,7 @@ import UIKit
     var block: RBlock { store.blocks(day).first { $0.id == id } ?? was }
     private var given: RoutineAnswer? { store.answers(day)[was.key] }
     var over: Bool { kind == "meal" && store.onNow(day, block) == nil }
-    var question: String { next == nil ? RtInputsRule.question(was, over: over) : "What will you work on tomorrow?" }
+    var question: String { RtInputsRule.question(was, over: over) }
     var line: String {
         if kind == "wake" { return "Up at " + clock }
         if began != nil { return was.bare }
@@ -274,7 +312,6 @@ import UIKit
     func save() { touched = true }
 
     func keep(leaving: Bool) {
-        next?.keep()
         if kind == "wake" {
             if leaving && touched { keepNight(); touched = false }
             return
@@ -314,13 +351,9 @@ import UIKit
 
 struct RtInputsPage: View {
     @ObservedObject var state: RtInputsState
-    var made: [String]?
+    var alone = true
     let close: () -> Void
     @ObservedObject private var store = RoutineStore.shared
-    @ObservedObject private var pulse = PulseStore.shared
-    @State private var asking = false
-    @State private var name = ""
-    @State private var nowToo = false
 
     var body: some View {
         ScrollView {
@@ -330,11 +363,7 @@ struct RtInputsPage: View {
                     Text(state.question).font(.largeTitle.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                 }
-                if let next = state.next {
-                    RtNextView(next: next, made: made)
-                    RtRows { RtFold(title: "Right now", on: nowToo) { nowToo.toggle() } }
-                    if nowToo { usual }
-                } else { usual }
+                usual
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20).padding(.top, 30).padding(.bottom, 24)
@@ -348,23 +377,29 @@ struct RtInputsPage: View {
             }
             .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 8).background(Paper.page.ignoresSafeArea())
         }
-        .alert("Project", isPresented: $asking) {
-            TextField("Name", text: $name)
-            Button("Use") { let p = String(name.trimmingCharacters(in: .whitespaces).prefix(60)); name = ""; if !p.isEmpty { state.use(p) } }
-            Button("Cancel", role: .cancel) { name = "" }
-        }
-        .onAppear { state.offer(lines) }
-        .onChange(of: lines) { _, l in state.offer(l) }
+        .onAppear { state.offer(state.recent) }
     }
 
     @ViewBuilder private var usual: some View {
         if state.turns {
             RtPick(options: [(false, state.kind == "meal" ? "From the plan" : "As planned"), (true, "Something else")],
-                   value: Binding(get: { state.otherwise }, set: { state.turn($0) }))
+                   value: Binding(get: { state.otherwise }, set: { turn($0) }))
         }
         inputs
         if let t = state.began {
             RtRows { RtTimeRow(title: state.kind == "meal" ? "Ate at" : "Started", at: Binding(get: { state.began ?? t }, set: { state.began = $0 })) }
+        }
+    }
+
+    private func turn(_ on: Bool) {
+        state.turn(on)
+        guard !on, state.kind == "work" else { return }
+        let day = state.day, id = state.id
+        close()
+        guard alone else { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            _ = RtInputs.shared.openWork(day, id)
         }
     }
 
@@ -380,40 +415,8 @@ struct RtInputsPage: View {
         } else if !state.items.isEmpty { list } else if state.otherwise {
             RtInstead(block: state.block, over: false, other: $state.other, day: state.day, titled: false)
         } else {
-            if state.kind == "work" { work } else if !state.recent.isEmpty { chips }
+            if !state.recent.isEmpty { chips }
             note
-        }
-    }
-
-    private var tasks: [String] {
-        let open = (made ?? (pulse.lists?.today ?? []).filter { !$0.done }.map(\.text)).map(RtInputsRule.short).filter { !$0.isEmpty }
-        return state.kind == "work" ? Array(open.filter { !state.planned.contains($0) }.prefix(8)) : []
-    }
-    private var lines: [String] { state.planned + tasks + state.recent }
-    private var projects: [String] {
-        let s = store.settings
-        return Array(Set((s.projects + [s.focusProject, state.project]).filter { !$0.isEmpty })).sorted()
-    }
-
-    @ViewBuilder private var work: some View {
-        if ["focus", "mixed"].contains(state.block.work) {
-            VStack(alignment: .leading, spacing: 10) {
-                RtHeading(text: "Project")
-                RtGrid {
-                    ForEach(projects, id: \.self) { p in RtChip(title: p, on: state.project == p) { state.use(p) } }
-                    RtChip(title: projects.isEmpty ? "Add a project" : "Another", on: false) { asking = true }
-                }
-            }
-        }
-        if !state.planned.isEmpty { ticks("Planned", state.planned) }
-        let list = tasks + state.picked.filter { !tasks.contains($0) && !state.planned.contains($0) }
-        if !list.isEmpty { ticks("From today's tasks", list) }
-    }
-
-    private func ticks(_ title: String, _ list: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            RtHeading(text: title)
-            RtRows { ForEach(list, id: \.self) { t in RtTick(title: t, on: state.picked.contains(t)) { state.pick(t) }.padding(.horizontal, 16) } }
         }
     }
 
@@ -422,7 +425,7 @@ struct RtInputsPage: View {
     }
 
     private var note: some View {
-        TextField(lines.isEmpty ? "Type it here" : "Or in your own words", text: $state.own, axis: .vertical).lineLimit(2...6).rtCard(22)
+        TextField(state.recent.isEmpty ? "Type it here" : "Or in your own words", text: $state.own, axis: .vertical).lineLimit(2...6).rtCard(22)
     }
 
     private var list: some View {

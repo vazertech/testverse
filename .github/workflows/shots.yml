@@ -40,7 +40,7 @@ jobs:
           xcrun simctl install "$dev" "$app"
           id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
           mkdir shots
-          ONLY="v2"
+          ONLY="v2chief v2brief"
           LOOK=""
           parts=" "; n=0
           shoot() {
@@ -76,11 +76,12 @@ jobs:
           xcrun simctl ui "$dev" appearance light
           SIMCTL_CHILD_MOO_SHOT=day xcrun simctl launch "$dev" "$id" || true
           sleep 75
-          V2="v2root-chats v2root-pulse v2root-health v2root-updates v2root-money v2root-you v2root-pc v2setup v2sheet v2today v2todayon v2todayopen v2todayopenlow v2todayticks v2todayedit v2todayinputs v2todayreopen v2todaynone v2todayday v2todaywork v2todaypast v2todaylow v2todaytasks v2todayred v2todayleft v2todayswipe v2todaylow2 v2todaygoals v2todaymonth v2todayyear v2todaylife v2health v2healthlow v2weight v2weightlow v2targets v2targetsweek v2weightlist v2weightlog v2targetsone v2money v2moneylow v2moneyempty v2you v2youlow v2ring v2ringjoin v2ringfail v2callend day answer onsheet alarms gymhome gymhers gymherslow gymhersdone gymplan gymwork plate mktlist mktboard mktstock mktswing mktmap mktcurve mktpaper mktlistmid mktlistlow mktboardmid mktboardlow mktstockmid mktinsight mktinsightindex mktipo mktipomid mktipos mktdeep mktdeeplow mktrated mktratings mktratingsshares mktratingsissues mktlistsmall mktstockhalf mktstocksmall mktchart mktchartall mktchartwide mktchartalert mktratessmall mktkeys"
+          V2="v2chief v2chiefnew v2chiefpicks v2chieftaken v2chiefbusy v2chiefoff v2chiefme v2chiefmelow v2chiefring v2chiefcall v2chieflook v2chieffail v2chiefpc v2chiefkey v2root-chats v2root-pulse v2root-health v2root-updates v2root-money v2root-you v2root-pc v2setup v2sheet v2today v2todayon v2todayopen v2todayopenlow v2todayticks v2todayedit v2todayinputs v2todayreopen v2todaynone v2todayday v2todaywork v2todaycard v2todaypast v2todaylow v2todaytasks v2todayred v2todayleft v2todayswipe v2todaylow2 v2todaygoals v2todaymonth v2todayyear v2todaylife v2health v2healthlow v2weight v2weightlow v2targets v2targetsweek v2weightlist v2weightlog v2targetsone v2money v2moneylow v2moneyempty v2you v2youlow v2ring v2ringjoin v2ringfail day answer onsheet alarms gymhome gymhers gymherslow gymhersdone gymplan gymwork plate mktlist mktboard mktstock mktswing mktmap mktcurve mktpaper mktlistmid mktlistlow mktboardmid mktboardlow mktstockmid mktinsight mktinsightindex mktipo mktipomid mktipos mktdeep mktdeeplow mktrated mktratings mktratingsshares mktratingsissues mktlistsmall mktstockhalf mktstocksmall mktchart mktchartall mktchartwide mktchartalert mktratessmall mktkeys v2liveswipe v2livelists v2liveset v2liveread v2livebudget v2livetimer v2livewater v2livesleep v2livepc v2livedeadline v2brief v2brieflow v2briefmore v2briefrest v2briefopen v2briefaway v2briefback v2briefnone v2briefoff v2briefquiet v2briefgym"
           TALE="talerow talerowend talerowseen talemarket talemarketmid talemarketopen talemarketread taledollar taledollaropen taleshare taleshareopen talenews talenewsopen talenewsshort taletopic taletopicopen talemoney talemoneyopen talemorning talemorningopen taleworkout taleworkoutopen talework taleworkopen talepulse talepulseopen talehers talehersopen talewait talegrow talepicture taleside taledown"
           DECK="v2deck v2deckhold v2deckmute v2decktops v2deckmakeup v2deckposes v2deckview v2decklight v2decktalk v2deckaway"
           GM="gmailpin gmailpinall gmailpick"
-          PUT="inputsmeal inputsfood inputslist inputswork inputsinstead inputsbreak inputsagain inputslate opensheet openedit bedalarm foodsearch foodkind foodquick swapadd vitals vitalsday vitalsrow fillers fillersnack inputsnight inputsnightset inputsplanned workpage"
+          PUT="inputsmeal inputsfood inputslist inputsinstead inputsbreak inputslate opensheet openedit bedalarm foodsearch foodkind foodquick swapadd vitals vitalsday vitalsrow fillers fillersnack"
+          WORK="workon worklow workslide workitem workwait workover workempty workplan workplankept workplanlow"
           YEAR="yearplan yearpicked yearread yearempty yearwater yeardone yearmonth yearnext yearform yearformonce yearedit yeargoal"
           NUDGE="v2rooton v2rootsmall v2rootplay v2rootgame v2rootgym v2rootaway v2rootawaychats"
           LOOK=v2
@@ -91,6 +92,8 @@ jobs:
           for s in $TALE; do shoot $s $s 6; done
           for s in $GM; do shoot $s $s-v2 6; done
           for s in $PUT; do shoot $s $s-v2 6; done
+          for s in $WORK; do shoot $s $s-v2 6; done
+          shoot v2todayplan v2todayplan-v2 6 21
           for s in inputswake inputswakebed; do shoot $s $s-v2 6 11; done
           for s in $YEAR; do shoot $s $s-v2 6; done
           for s in $DECK; do shoot $s $s 6; done
@@ -100,14 +103,16 @@ jobs:
           shoot v2rootnight v2rootnight-v2-dark 35 3
           for s in $TALE; do shoot $s $s-dark 6; done
           for s in $GM; do shoot $s $s-v2-dark 6; done
-          for s in inputsmeal inputswork inputsagain inputslate vitals vitalsrow fillersnack inputsnightset; do shoot $s $s-v2-dark 6; done
+          for s in inputsmeal inputslate vitals vitalsrow fillersnack workon worklow workslide workitem workplan; do shoot $s $s-v2-dark 6; done
+          shoot v2todayplan v2todayplan-v2-dark 6 21
           shoot inputswake inputswake-v2-dark 6 11
           for s in yearpicked yearnext yearform; do shoot $s $s-v2-dark 6; done
           LOOK=""
           xcrun simctl ui "$dev" appearance light
           for s in $GM; do shoot $s $s 6; done
-          for s in inputsmeal inputswork inputslate openday vitals vitalsrow fillers fillersday inputsnight daywork; do shoot $s $s 6; done
+          for s in inputsmeal inputslate openday vitals vitalsrow fillers fillersday workon workplan daywork; do shoot $s $s 6; done
           for s in yearday yearpicked yearform; do shoot $s $s 6; done
+          for s in v2brief v2briefmore v2briefrest v2briefaway; do shoot $s $s 6; done
           for s in mktlist mktstock mktinsight mktipo mktdeep mktrated mktratings; do shoot $s $s 10; done
           if [ "$ONLY" = "v2" ]; then exit 0; fi
           MKT="mktlist mktlistlow mktstocklow mkttools mktcompare mktpast mktswing mktbeta mktmonths mktdrops mktaccounts mktworth mktideas mktcrowd mktmap mktmovers mktscreen mkttogether mktcalendar mktimpact mktcurve mktmoney mktbond mktmix mktalerts"
@@ -149,6 +154,8 @@ jobs:
           ./inputs
           swiftc -o nextwork App/Routine/RoutineModel.swift App/Routine/RoutinePlan.swift App/Routine/RoutineInputsRule.swift App/Routine/RoutineNextRule.swift tools/parity/next/main.swift
           ./nextwork
+          swiftc -o workrule App/Routine/RoutineModel.swift App/Routine/RoutinePlan.swift App/Routine/WorkRule.swift tools/parity/work/main.swift
+          ./workrule
           swiftc -o yearcount App/Routine/RoutineModel.swift App/Routine/RoutinePlan.swift App/Routine/YearGoals.swift tools/parity/year/main.swift
           ./yearcount
           swiftc -o vitals App/Routine/Vitals.swift tools/parity/vitals/main.swift

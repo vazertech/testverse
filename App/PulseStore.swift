@@ -113,6 +113,7 @@ final class PulseStore: ObservableObject {
             stats = s
             UserDefaults.standard.set(try? JSONEncoder().encode(s), forKey: "pulse.stats")
             publishWork()
+            RoutineStore.shared.tidy(s)
         }
         counting = false
         push()
@@ -120,6 +121,7 @@ final class PulseStore: ObservableObject {
 
     private func take(_ l: PulseLists) {
         lists = l
+        RoutineStore.shared.tidy(l)
         UserDefaults.standard.set(try? JSONEncoder().encode(l), forKey: "pulse.lists")
         toBoard(l)
     }

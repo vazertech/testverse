@@ -18,6 +18,18 @@ extension V2Shots {
         case "v2todaywork":
             Shots.planWork(RTime.add(day, 1))
             return todayPage(V2Today(day: RTime.add(day, 1), made: made))
+        case "v2todaycard":
+            Shots.planWork(day)
+            workOn(day)
+            made.work = Shots.work
+            return todayPage(V2Today(made: made))
+        case "v2todayplan":
+            let next = RTime.add(day, 1)
+            RoutineStore.shared.pretend(day, type: "normal")
+            Shots.planWork(next)
+            nothingOn(day)
+            made.work = Shots.work
+            return todayPage(V2Today(made: made))
         case "v2todaypast":
             let was = RTime.add(day, -1), store = RoutineStore.shared
             store.pretend(was, type: "gym")

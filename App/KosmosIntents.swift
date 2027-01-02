@@ -137,6 +137,30 @@ struct PCAction: AppIntent {
     }
 }
 
+struct AwayFromPC: AppIntent {
+    static let title: LocalizedStringResource = "Away from the PC"
+    static let description: IntentDescription? = IntentDescription("Says that you are out, so the PC can work on your briefing, or that you are back.")
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
+    @Parameter(title: "Away", default: true) var away: Bool
+    @Parameter(title: "Back at") var back: Date?
+    static var parameterSummary: some ParameterSummary {
+        Summary("Away from the PC: \(\.$away), back at \(\.$back)")
+    }
+    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+        let s = BriefStore.shared
+        guard MooLink.shared.paired else { return .result(dialog: "Pair your PC first.") }
+        s.load()
+        let until = away ? back.map { BriefTime.clock($0) } ?? "" : ""
+        s.setAway(away, back: until)
+        await s.sendAway()
+        let line: String
+        if !s.awaySays.isEmpty { line = s.awaySays }
+        else if s.away.waits { line = away ? "Saved. \(s.name) gets it once the PC is on." : "Saved. The PC hears it once it is on." }
+        else { line = away ? "\(s.name) has the PC now." + (until.isEmpty ? "" : " Back at \(until).") : "Welcome back." }
+        return .result(dialog: "\(line)")
+    }
+}
+
 struct AskCompanion: AppIntent {
     static let title: LocalizedStringResource = "Ask Moo"
     static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }

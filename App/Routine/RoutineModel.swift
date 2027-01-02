@@ -436,6 +436,8 @@ struct RoutineDay: Codable, Equatable {
     var ahead: [String]?
     var lapsed: [String]?
     var tasks: [String: [String]]?
+    var works: [String: String]?
+    var worksSet: Bool?
 }
 
 struct RoutineAway: Codable, Equatable {

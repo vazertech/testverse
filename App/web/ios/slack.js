@@ -251,6 +251,30 @@
     gmEl._t = Number(p.time) || 0;
     return gmEl;
   }
+  const C = { row: null };
+  let chEl = null;
+  function chHtml(p) {
+    const n = Number(p.unread) || 0, name = String(p.name || "Chief of Staff"), pic = String(p.pic || "");
+    const face = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(pic) ? `<img src="${pic}" alt="">` : esc(name.slice(0, 1).toUpperCase());
+    return `<li class="chat-li v2-row ch-row${n ? " unread" : ""}" data-id="staff" tabindex="0" role="button" aria-label="${esc(name)}${n ? ", " + n + " unread" : ""}">`
+      + `<span class="mav" aria-hidden="true">${face}</span>`
+      + `<span class="v2-mid"><span class="v2-l1"><span class="t">${esc(name)}</span><span class="w">${esc(when(Number(p.time) || 0))}</span></span>`
+      + `<span class="v2-l2"><span class="p">${esc(p.preview)}</span>${n ? `<span class="v2-pill">${n > 99 ? "99+" : n}</span>` : ""}</span></span></li>`;
+  }
+  function chRow(f) {
+    const p = C.row;
+    if (!p || !p.on) return null;
+    if (f && !(String(p.name) + " chief of staff " + String(p.preview || "")).toLowerCase().includes(f)) return null;
+    const html = chHtml(p);
+    if (!chEl || chEl._h !== html) {
+      const box = document.createElement("ul");
+      box.innerHTML = html;
+      chEl = box.firstElementChild;
+      chEl._h = html;
+    }
+    chEl._t = Number(p.time) || 0;
+    return chEl;
+  }
   function mooTime(id) {
     try {
       const c = (typeof S === "object" && S && S.chats || []).find(x => x.id === id);
@@ -284,8 +308,11 @@
     const slackN = sk.length;
     ul.querySelectorAll(':scope > li[data-id="gmail"]:not(.gm-row)').forEach(li => li.remove());
     const gm = gmRow(f);
-    if (gm) { sk.push(gm); sk.sort((a, b) => b._t - a._t); }
-    const moo = Array.from(ul.querySelectorAll(":scope > li.v2-row:not(.sk-row):not(.gm-row), :scope > li.chat-li:not(.sk-row):not(.gm-row)"));
+    const ch = chRow(f);
+    if (gm) sk.push(gm);
+    if (ch) sk.push(ch);
+    if (gm || ch) sk.sort((a, b) => b._t - a._t);
+    const moo = Array.from(ul.querySelectorAll(":scope > li.v2-row:not(.sk-row):not(.gm-row):not(.ch-row), :scope > li.chat-li:not(.sk-row):not(.gm-row):not(.ch-row)"));
     if (typeof window.iosPinMark === "function") window.iosPinMark(moo.concat(sk));
     const rank = typeof window.iosPinRank === "function" ? window.iosPinRank : () => 0;
     const isPin = li => li.classList.contains("pinned");
@@ -301,7 +328,7 @@
     const same = now.length === order.length && now.every((li, k) => li === order[k]);
     if (!same) {
       const keep = new Set(sk);
-      ul.querySelectorAll(":scope > li.sk-row, :scope > li.gm-row").forEach(li => { if (!keep.has(li)) li.remove(); });
+      ul.querySelectorAll(":scope > li.sk-row, :scope > li.gm-row, :scope > li.ch-row").forEach(li => { if (!keep.has(li)) li.remove(); });
       order.forEach(li => ul.appendChild(li));
     }
     ul.classList.toggle("sk-has", slackN > 0);
@@ -1543,6 +1570,14 @@
       if (obs) obs.takeRecords();
     }
   };
+  window.MooChief = {
+    row(p) {
+      C.row = p && typeof p === "object" ? p : null;
+      watch();
+      place();
+      if (obs) obs.takeRecords();
+    }
+  };
   window.MooSlack = {
     list(p) {
       L.on = !!(p && p.on);
@@ -1612,6 +1647,6 @@
     close() { closeAll(); }
   };
 
-  function start() { watch(); say({ act: "ready" }); post({ gmail: { act: "ready" } }); }
+  function start() { watch(); say({ act: "ready" }); post({ gmail: { act: "ready" } }); post({ chief: { act: "ready" } }); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();

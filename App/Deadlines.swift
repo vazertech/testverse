@@ -331,6 +331,9 @@ struct DeadlineDetail: View {
     private func page(_ x: Deadline) -> some View {
         ToolPage(title: x.title) {
             head(x)
+            if Skin.v2, !x.done, let s = x.next {
+                LiveStep(item: x, step: s, inset: true, tick: { store.toggleStep(x.id, s.id) })
+            }
             numbers(x)
             if x.timeGone != nil || x.progress != nil { timeline(x) }
             steps(x)
@@ -386,13 +389,14 @@ struct DeadlineDetail: View {
         let cols = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
         let open = x.steps.count - x.stepsDone
         let weeks = max(Double(x.left) / 7, 0)
+        let said = Skin.v2 && !x.done && x.next != nil
         return LazyVGrid(columns: cols, spacing: 10) {
-            MiniStat(label: "Sub-tasks", value: x.steps.isEmpty ? "None" : "\(x.stepsDone)/\(x.steps.count)",
+            if !said { MiniStat(label: "Sub-tasks", value: x.steps.isEmpty ? "None" : "\(x.stepsDone)/\(x.steps.count)",
                      icon: "checklist", tint: look.accent.color,
                      sub: x.progress.map { "\(Int(($0 * 100).rounded()))% done" } ?? "Add them below")
             MiniStat(label: "Next up", value: x.next?.title ?? (x.steps.isEmpty ? "—" : "All done"),
                      icon: "arrow.right.circle", tint: look.accent.color,
-                     sub: x.next.map { s in s.left.map { Self.leftLine($0) } ?? "No date" } ?? "")
+                     sub: x.next.map { s in s.left.map { Self.leftLine($0) } ?? "No date" } ?? "") }
             if let t = x.timeGone {
                 MiniStat(label: "Time gone", value: "\(Int((t * 100).rounded()))%", icon: "hourglass", tint: Skin.c(.orange),
                          sub: "Since " + (Deadline.dayF.date(from: x.made)?.formatted(.dateTime.day().month(.abbreviated)) ?? ""))

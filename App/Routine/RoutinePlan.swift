@@ -73,6 +73,9 @@ struct RoutinePlan {
             if let t = settings.times[id] { list[i].at = t }
             if let r = settings.ring[id] { list[i].ring = r }
             if let m = today[id] ?? every[id] { list[i].mins = m }
+            if let w = data.works?[id], list[i].kind == "work", w != list[i].work, let name = Routine.workNames[w] {
+                list[i].work = w; list[i].title = name; list[i].rate = w == "focus" ? "focus" : ""
+            }
             if list[i].work == "focus" { list[i].project = settings.focusProject }
             if let p = data.projects[id] { list[i].project = p }
         }

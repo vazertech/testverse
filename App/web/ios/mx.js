@@ -11,7 +11,7 @@
     post({ vibrate: 8 });
     post({ open: b.dataset.act === "gym" ? "gym" : "gymstart" });
   }, true);
-  const CARD_CHATS = new Map([["pulse", "pulsechat"], ["gmail", "gmailchat"]]);
+  const CARD_CHATS = new Map([["pulse", "pulsechat"], ["gmail", "gmailchat"], ["staff", "chief"]]);
   const cardChat = e => {
     if (!inApp() || e.defaultPrevented || !e.target.closest || e.target.closest(".ios-swact, .ios-swpin")) return "";
     const li = e.target.closest('#chatList li.chat-li[data-id], button.v2-noti[data-act="open"][data-id]');

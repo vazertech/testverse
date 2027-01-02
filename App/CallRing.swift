@@ -36,8 +36,8 @@ final class CallRing: NSObject, CXProviderDelegate {
         c.supportedHandleTypes = [.generic]
         c.includesCallsInRecents = false
         c.ringtoneSound = Self.sound
-        if let heart = UIImage(systemName: "heart.fill")?.withConfiguration(UIImage.SymbolConfiguration(pointSize: 34)) {
-            c.iconTemplateImageData = heart.pngData()
+        if let mark = UIImage(systemName: "bubble.left.fill")?.withConfiguration(UIImage.SymbolConfiguration(pointSize: 34)) {
+            c.iconTemplateImageData = mark.pngData()
         }
         provider = CXProvider(configuration: c)
         super.init()

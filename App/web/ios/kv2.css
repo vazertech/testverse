@@ -39,7 +39,9 @@ html.v2.ios-app[data-look="v2"] #uiHead { padding: 6px 6px 8px !important; }
 html.v2.ios-app[data-look="v2"] #uiHead::after { display: none; }
 html.v2.ios-app[data-look="v2"] .ios-seg { gap: 18px; }
 html.v2.ios-app[data-look="v2"] .ios-seg button, html.v2.ios-app[data-look="v2"] .ios-seg button.on { font: 600 26px/44px var(--sans); letter-spacing: -.5px; }
-html.v2.ios-app[data-look="v2"] #uiCompose { width: 40px; height: 40px; border-radius: 13px; background: var(--kv) !important; color: #FFFFFF !important; }
+html.v2.ios-app[data-look="v2"] #uiCompose { width: 40px; height: 40px; border-radius: 13px; background: var(--soft) !important; color: var(--ink) !important; }   
+html.v2.ios-app[data-look="v2"] #uiCompose svg { width: 23px; height: 23px; stroke-width: 1.8; }
+html.v2.ios-app[data-look="v2"] #uiCompose.waits::after { top: -2px; right: -2px; width: 10px; height: 10px; background: var(--kv); }
 html.v2.ios-app[data-look="v2"] #kvNow { height: 40px; max-width: 118px; margin-right: 8px; padding: 0 12px; border: 0; border-radius: 13px; background: var(--soft); color: var(--ink);
   font: 600 15px/40px var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html.v2.ios-app[data-look="v2"] #kvNow.waits { background: var(--kv); color: #FFFFFF; }

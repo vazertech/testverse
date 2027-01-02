@@ -564,12 +564,12 @@ struct ClaudeSetupSection: View {
                     .confirmationDialog("Forget the Claude API key?", isPresented: $asking, titleVisibility: .visible) {
                         Button("Forget the key", role: .destructive) { g.forgetClaude() }
                     } message: {
-                        Text("Suggested replies, Format in Pulse and deep reads in Markets stop until you add a key again.")
+                        Text("Your Chief of Staff's chat, suggested replies, Format in Pulse and deep reads in Markets stop until you add a key again.")
                     }
             }
             if !g.claudeLine.isEmpty { Text(g.claudeLine).font(.footnote).foregroundStyle(.secondary) }
         } header: { Text("Claude") } footer: {
-            Text("For the suggested reply in a Gmail thread, Format in Pulse and the deep reads in Markets (Claude Sonnet). Make a key in the Claude Console › API keys. It stays in this phone's Keychain and only goes to Anthropic, with what you ask about. Deep reads also need web search switched on in the Console.")
+            Text("For your Chief of Staff's chat, the suggested reply in a Gmail thread, Format in Pulse and the deep reads in Markets (Claude Sonnet). Make a key in the Claude Console › API keys. It stays in this phone's Keychain and only goes to Anthropic, with what you ask about. Deep reads and her looks online also need web search switched on in the Console.")
         }
     }
 }

@@ -44,6 +44,7 @@ struct SetupView: View {
                 SlackSetupSection()
                 GmailSetupSection()
                 ClaudeSetupSection()
+                ChiefSetupSection()
                 MarketsSetupSection()
                 placeSection
                 healthSection

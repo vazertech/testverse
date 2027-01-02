@@ -34,9 +34,7 @@ enum PCStats {
     }
 
     static func apps(_ ds: [Today]) -> [Today.Use] {
-        var secs: [String: Double] = [:]
-        for t in ds { for a in t.apps where a.seconds > 0 { secs[a.app, default: 0] += a.seconds } }
-        return secs.map { Today.Use(app: $0.key, seconds: $0.value) }.sorted { $0.seconds > $1.seconds }
+        Today.Use.sum(ds.flatMap(\.apps))
     }
 
     static func averageHours(_ ds: [Today]) -> [Today.Hour] {
@@ -223,6 +221,7 @@ struct PCStatsView: View {
                 }
             }
             .frame(height: 5)
+            if let p = a.parts { PCParts(parts: p).padding(.top, 3) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(a.app + ", " + Today.span(a.seconds) + ", " + PCStats.percent(share))
@@ -375,5 +374,23 @@ struct PCStatsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct PCParts: View {
+    let parts: [Today.Use.Part]
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ForEach(parts.filter { $0.seconds >= 60 }.prefix(6), id: \.name) { p in
+                HStack(spacing: 8) {
+                    Text(p.name).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text("~" + Today.span(p.seconds)).monospacedDigit()
+                }
+                .font(.footnote).foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }

@@ -351,6 +351,7 @@ enum Background {
                 await WidgetBoard.wait()
                 if PulseKey.ready { await PulseInbox.shared.refresh() }
                 if SlackKey.ready { await SlackStore.shared.backgroundLook() }
+                await BriefStore.shared.refresh()
                 await Markets.shared.watchAlerts()
                 await Markets.shared.watchNews()
             }

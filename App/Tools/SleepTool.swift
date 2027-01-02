@@ -19,7 +19,20 @@ struct SleepTool: View {
 
     var body: some View {
         ToolPage(title: "Sleep") {
-            ToolCard(title: loggedToday ? "Logged this morning" : "Last night") {
+            if Skin.v2 {
+                LivePanel(icon: "moon.fill", title: loggedToday ? "Logged this morning" : "Last night", inset: true, side: { EmptyView() }) {
+                    LiveStepper(less: { halves = max(0, halves - 1) }, more: { halves = min(24, halves + 1) }, by: "Half an hour") {
+                        LiveNumber(V2HealthGoal.span(hours), size: 48)
+                    }
+                    .padding(.top, 4)
+                    Text(hours >= goal - 0.25 ? "Your goal, met" : V2HealthGoal.span(goal - hours) + " under your goal of " + V2HealthGoal.span(goal))
+                        .font(.system(size: 15)).foregroundStyle(Skin.mut).contentTransition(.numericText()).frame(maxWidth: .infinity)
+                        .animation(Live.still ? nil : Live.spring, value: halves)
+                    V2HealthRuler(value: Binding(get: { hours }, set: { halves = Int(($0 * 2).rounded()) }), step: 0.5, range: 0...12, major: 2, gap: 26,
+                                  label: { Fmt.n($0) + " h" })
+                        .padding(.top, 16).padding(.horizontal, -16)
+                }
+            } else { ToolCard(title: loggedToday ? "Logged this morning" : "Last night") {
                 HStack(alignment: .center, spacing: 16) {
                     ZStack {
                         Circle().fill(look.accent.color.opacity(0.14))
@@ -55,7 +68,7 @@ struct SleepTool: View {
                     }
                 }
                 Text("Each moon is half an hour: tap the last one you slept to.").font(.caption).foregroundStyle(.secondary)
-            }
+            } }
             ToolCard(title: "How it felt") {
                 HStack(spacing: 8) {
                     ForEach(Array(Self.faces.enumerated()), id: \.offset) { i, f in

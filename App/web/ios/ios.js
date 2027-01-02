@@ -6,6 +6,7 @@
   const FILL = d => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="none">${d}</svg>`;
   const I = {
     plus: SVG('<path d="M12 5v14M5 12h14"/>'),
+    brief: SVG('<path d="M5.4 4.4h10.2a1.6 1.6 0 0 1 1.6 1.6v11.6a2 2 0 0 0 2 2H6.2a2.4 2.4 0 0 1-2.4-2.4V6a1.6 1.6 0 0 1 1.6-1.6z"/><path d="M17.2 9.2h2.2a1.2 1.2 0 0 1 1.2 1.2v7.8a1.4 1.4 0 0 1-1.4 1.4"/><path d="M7.4 8.2h6.2v3.2H7.4zM7.4 14.6h6.2M7.4 16.9h3.8" stroke-width="1.7"/>'),
     video: SVG('<rect x="2.8" y="6.3" width="12.9" height="11.4" rx="3"/><path d="m15.7 10.4 4.6-2.7a.6.6 0 0 1 .9.5v7.6a.6.6 0 0 1-.9.5l-4.6-2.7"/>'),
     phone: SVG('<path d="M7.2 3.6h-1A2.4 2.4 0 0 0 3.8 6.2c.6 7.7 6.3 13.4 14 14a2.4 2.4 0 0 0 2.6-2.4v-1a1.2 1.2 0 0 0-.9-1.2l-3.1-.8a1.2 1.2 0 0 0-1.2.4l-1 1.2a11 11 0 0 1-5.6-5.6l1.2-1a1.2 1.2 0 0 0 .4-1.2l-.8-3.1a1.2 1.2 0 0 0-1.2-.9z"/>'),
     mic: SVG('<rect x="8.6" y="2.8" width="6.8" height="11.6" rx="3.4"/><path d="M5.3 11.2a6.7 6.7 0 0 0 13.4 0M12 17.9v3.3"/>'),
@@ -35,8 +36,19 @@
 
   function compose() {
     const b = document.getElementById("uiCompose");
-    if (b && !b.dataset.ios) { b.dataset.ios = "1"; b.innerHTML = I.plus; }
+    if (!b) return;
+    if (!b.dataset.ios) {
+      b.dataset.ios = "1";
+      b.innerHTML = I.brief;
+      b.removeAttribute("title");
+      b.addEventListener("click", e => { e.preventDefault(); e.stopImmediatePropagation(); post({ open: "brief" }); }, true);
+    }
+    const n = Math.max(0, Math.floor(Number(window.__mooBrief) || 0));
+    const say = "Today's briefing" + (n ? ", " + n + (n > 1 ? " need you" : " needs you") : "");
+    if (b.getAttribute("aria-label") !== say) b.setAttribute("aria-label", say);
+    if (b.classList.contains("waits") !== !!n) b.classList.toggle("waits", !!n);
   }
+  addEventListener("moo:brief", compose);
 
   const swapSvg = s => { const t = document.createElement("span"); t.innerHTML = I.back; t.firstChild.dataset.ios = "1"; s.replaceWith(t.firstChild); };
   function icons() {
@@ -129,8 +141,8 @@
     const q = !!String((document.getElementById("search") || {}).value || "").trim();
     if (list.classList.contains("ios-q") !== q) list.classList.toggle("ios-q", q);
     const L = s => list.querySelectorAll(s + ":not(.ios-arch)").length;
-    const rows = L("li.v2-row"), mine = L('li.v2-row[data-id^="c"]'), slack = L("li.sk-row");
-    const n = { unread: L("li.v2-row.unread"), pinned: L("li.v2-row.pinned"), momo: mine, slack: L("li.sk-row.unread"), updates: rows - mine - slack,
+    const rows = L("li.v2-row"), mine = L('li.v2-row[data-id^="c"]'), slack = L("li.sk-row"), staff = L("li.ch-row");
+    const n = { unread: L("li.v2-row.unread"), pinned: L("li.v2-row.pinned"), momo: mine, slack: L("li.sk-row.unread"), updates: rows - mine - slack - staff,
                 archived: list.querySelectorAll("li.v2-row.ios-arch").length, insta: +window.__mooInsta || 0 };
     c.querySelectorAll("button").forEach(b => {
       const on = b.dataset.f === filter, k = b.dataset.f, t = k === "all" || !n[k] ? "" : n[k] > 99 ? "99+" : String(n[k]);
@@ -203,7 +215,7 @@
         const g = typeof S === "object" && S && (S.chats || []).find(c => c && c.id === "gmail");
         if (g && typeof unreadOf === "function") off += Number(unreadOf(g)) || 0;
       } catch (_) {}
-      if (arch.size) document.querySelectorAll('#chatList > li.v2-row[data-id]:not(.sk-row):not(.gm-row):not([data-id="gmail"])').forEach(li => {
+      if (arch.size) document.querySelectorAll('#chatList > li.v2-row[data-id]:not(.sk-row):not(.gm-row):not(.ch-row):not([data-id="gmail"])').forEach(li => {
         const p = arch.has(li.dataset.id) && li.querySelector(".v2-pill");
         if (p) off += parseInt(p.textContent, 10) || 0;
       });
@@ -1585,7 +1597,7 @@
   const her = () => chatList().find(c => c.mode === "talk" && !ICONS[c.id]);
   function inHerChat(then) {
     const c = her();
-    if (!c) { const b = document.getElementById("uiCompose"); if (b) b.click(); return; }
+    if (!c) { location.hash = "#/new"; return; }
     location.hash = "#/c/" + encodeURIComponent(c.id);
     let n = 0;
     const t = setInterval(() => {

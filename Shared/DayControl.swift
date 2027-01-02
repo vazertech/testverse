@@ -23,6 +23,17 @@ struct OpenMoneyControl: AppIntent {
     }
 }
 
+struct AwayControlIntent: AppIntent {
+    static let title: LocalizedStringResource = "Away from the PC"
+    static let openAppWhenRun = true
+    static let isDiscoverable = false
+    func perform() async throws -> some IntentResult {
+        MooGroup.defaults?.set(Date().timeIntervalSince1970,forKey:"open.away")
+        NotificationCenter.default.post(name:Notification.Name("open.routine"),object:nil)
+        return .result()
+    }
+}
+
 struct OpenPCControl: AppIntent {
     static let title: LocalizedStringResource = "Open PC"
     static let openAppWhenRun = true

@@ -245,7 +245,6 @@ struct RoutinePage: View {
                 case "week": NavigationStack { RoutineWeek() }
                 case "goal": NavigationStack { YearAimForm(day) { sheet = nil } }
                 case "ticks": NavigationStack { RtTickOff(day: day) { sheet = nil } }
-                case "work": NavigationStack { RtNextPage(day: day) { sheet = nil } }
                 case "alarms": NavigationStack { RtAlarms() }
                 case "timer": NavigationStack { RtTimerPage() }
                 default: NavigationStack { RoutineSettingsView() }
@@ -404,7 +403,8 @@ struct RoutinePage: View {
     }
 
     private func show(_ b: RBlock) {
-        if GymRoom.opens(day, b) { GymStart.openGymPage() } else if !RtInputs.shared.reopen(day, b.id) { open = b }
+        if GymRoom.opens(day, b) { GymStart.openGymPage(); return }
+        if !RtInputs.shared.openWork(day, b.id) && !RtInputs.shared.reopen(day, b.id) { open = b }
     }
 
     private func drop(_ b: RBlock) {
@@ -657,7 +657,7 @@ struct RoutinePage: View {
         Menu {
             Button { year = V2Days.Ask() } label: { Label("Your year", systemImage: "circle.grid.3x3.fill") }
             Button { sheet = "calendar" } label: { Label("Calendar and shortcuts", systemImage: "calendar.badge.clock") }
-            if day >= RTime.today() { Button { sheet = "work" } label: { Label("Plan the work", systemImage: "list.bullet") } }
+            if day >= RTime.today() { Button { RtInputs.shared.openPlan(day) } label: { Label("Plan the work", systemImage: "list.bullet") } }
             Button { sheet = "planDate" } label: { Label("Plan a date", systemImage: "calendar") }
             Button { sheet = "weekRules" } label: { Label("Weekday rules", systemImage: "calendar.badge.checkmark") }
             Button { sheet = "gymDays" } label: { Label("Gym days", systemImage: "dumbbell") }

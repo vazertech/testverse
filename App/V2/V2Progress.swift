@@ -351,13 +351,17 @@ struct V2HealthRuler: View {
     var gap: CGFloat = 11
     let label: (Double) -> String
     @State private var from: Double?
+    @State private var pos: Double?
+
+    private var at: Double { pos ?? value / step }
 
     var body: some View {
-        Canvas { c, size in draw(c, size) }
+        V2RulerFace(pos: at, step: step, range: range, major: major, gap: gap, label: label)
+            .animation(Live.still || from != nil ? nil : .snappy(duration: 0.2), value: at)
             .frame(height: 74)
             .overlay(alignment: .top) { Rectangle().fill(Skin.act).frame(width: 3, height: 46) }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 1).onChanged { g in slide(g.translation.width) }.onEnded { _ in from = nil })
+            .modifier(PulsePan(right: true, left: true, moved: slide, ended: { from = nil; pos = nil }))
             .accessibilityElement()
             .accessibilityLabel("Ruler")
             .accessibilityValue(label(value))
@@ -367,9 +371,11 @@ struct V2HealthRuler: View {
     }
 
     private func slide(_ x: CGFloat) {
-        let start = from ?? value
+        let start = from ?? at
         if from == nil { from = start }
-        put(start - Double(x / gap) * step)
+        let p = min(range.upperBound / step, max(range.lowerBound / step, start - Double(x / gap)))
+        pos = p
+        put(p * step)
     }
 
     private func put(_ v: Double) {
@@ -378,15 +384,30 @@ struct V2HealthRuler: View {
         value = n
         V2.haptic()
     }
+}
+
+private struct V2RulerFace: View, Animatable {
+    var pos: Double
+    let step: Double
+    let range: ClosedRange<Double>
+    let major: Int
+    let gap: CGFloat
+    let label: (Double) -> String
+    var animatableData: Double {
+        get { pos }
+        set { pos = newValue }
+    }
+
+    var body: some View { Canvas { c, size in draw(c, size) } }
 
     private func draw(_ c: GraphicsContext, _ size: CGSize) {
-        let mid = size.width / 2, now = Int((value / step).rounded())
+        let mid = size.width / 2, now = Int(pos.rounded())
         let n = Int(mid / gap) + 1
         for i in -n...n {
             let k = now + i, v = Double(k) * step
             guard v >= range.lowerBound - step / 2, v <= range.upperBound + step / 2 else { continue }
             let long = k % major == 0
-            let x = mid + CGFloat(i) * gap
+            let x = mid + CGFloat(Double(k) - pos) * gap
             var p = Path()
             p.addRect(CGRect(x: x - 0.8, y: 0, width: 1.6, height: long ? 34 : 20))
             c.fill(p, with: .color(long ? Skin.ink : Skin.mut.opacity(0.6)))
@@ -400,12 +421,13 @@ struct V2HealthRuler: View {
 struct V2HealthNudge: View {
     let icon: String
     let label: String
+    var ground = Skin.soft
     let act: () -> Void
 
     var body: some View {
         Button { V2.haptic(); act() } label: {
             Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(Skin.ink).frame(width: 48, height: 48)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Skin.soft))
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(ground))
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -1296,6 +1318,7 @@ struct V2LogWeight: View {
                 V2HealthNudge(icon: "minus", label: "Less") { bump(-0.1) }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(V2Kilos.text(kg)).font(.system(size: 62, weight: .semibold)).kerning(-2).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                        .contentTransition(.numericText()).animation(Live.still ? nil : .snappy(duration: 0.2), value: kg)
                     Text("kg").font(.system(size: 20, weight: .semibold)).foregroundStyle(Skin.mut)
                 }
                 .frame(maxWidth: .infinity)
@@ -2264,6 +2287,7 @@ struct V2ChangeTarget: View {
                     V2HealthNudge(icon: "minus", label: "Less") { bump(-step) }
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(goal == .gym ? Fmt.n(value) : goal.text(value)).font(.system(size: 52, weight: .semibold)).kerning(-1.6).monospacedDigit()
+                            .contentTransition(.numericText()).animation(Live.still ? nil : .snappy(duration: 0.2), value: value)
                             .lineLimit(1).minimumScaleFactor(0.6)
                         if !goal.unit.isEmpty { Text(goal.unit).font(.system(size: 20, weight: .semibold)).foregroundStyle(Skin.mut) }
                     }

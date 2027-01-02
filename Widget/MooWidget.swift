@@ -144,7 +144,7 @@ struct MooWidgets: WidgetBundle {
     var body: some Widget {
         MooStats()
         DayLinks()
-        if #available(iOS 18.0, *) { DayControl(); MoneyControl(); PCControl() }
+        if #available(iOS 18.0, *) { DayControl(); MoneyControl(); PCControl(); AwayControl() }
         MooTodo()
         MooGym()
         MooRing()
@@ -183,6 +183,15 @@ struct MoneyControl: ControlWidget {
         StaticControlConfiguration(kind:"app.moo.phone.money") {
             ControlWidgetButton(action:OpenMoneyControl()) { Label("Money",systemImage:"indianrupeesign.circle") }
         }.displayName("Money in Kosmos")
+    }
+}
+
+@available(iOS 18.0, *)
+struct AwayControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind:"app.moo.phone.away") {
+            ControlWidgetButton(action:AwayControlIntent()) { Label("Away from the PC",systemImage:"figure.walk") }
+        }.displayName("Away from the PC")
     }
 }
 

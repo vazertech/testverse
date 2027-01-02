@@ -30,14 +30,52 @@ enum Shots {
         try? FileManager.default.removeItem(at: dir.appendingPathComponent("routine.json"))
     }
 
-    @MainActor static func planWork(_ day: String, all: Bool = true) {
+    @MainActor static func planWork(_ day: String) {
         let store = RoutineStore.shared
+        store.setWork { $0 = [] }
         store.pretend(day, type: "normal")
-        store.setTasks(day, "assigned", ["Fix the header on small phones", "Check the new form", "Answer the client about the invoice"])
-        store.setTasks(day, "team", ["Review two open changes"])
-        guard all else { return }
-        store.setTasks(day, "focus", ["Write the onboarding page"])
-        store.setTasks(day, "mixed", ["Reply to mails", "Plan the next sprint"])
+        let all: [(String, String, Int, String)] = [("Fix the header on small phones", "assigned", 60, "WEB-214"), ("Check the new form", "assigned", 30, ""), ("Answer the client about the invoice", "assigned", 20, ""),
+                             ("Rework the search page", "assigned", 120, "WEB-201"), ("Test the import with a big file", "assigned", 60, ""), ("Write the onboarding page", "focus", 45, ""),
+                             ("Think through the referral flow", "focus", 60, ""), ("Sketch the empty pages", "focus", 30, ""), ("Review two open changes", "team", 40, ""),
+                             ("Reply to mails", "mixed", 20, ""), ("Plan the next sprint", "mixed", 30, "")]
+        for (t, k, m, p) in all {
+            store.addWork(t, k, from: day, pulse: p.isEmpty ? nil : p, mins: m)
+        }
+    }
+    static let work = V2WorkMade(offers: [
+        "assigned": [WorkOffer(title: "Make the menu work with the keyboard", pulse: "WEB-188", line: "WEB-188, late"), WorkOffer(title: "Show the delivery date in the cart", pulse: "APP-140", line: "APP-140, high"),
+                     WorkOffer(title: "Shorter texts on the first page", pulse: "WEB-230", line: "WEB-230")],
+        "mixed": [WorkOffer(title: "Renew the domain")],
+        "focus": [WorkOffer(title: "Write the release note", line: "On today's list"), WorkOffer(title: "Check the new prices", line: "On today's list")]])
+
+    @MainActor static func workPage(_ name: String, _ day: String) -> AnyView {
+        let store = RoutineStore.shared, next = RTime.add(day, 1), tag = WorkRule.tag(day, "f1")
+        var made = work
+        func page(_ id: String) -> AnyView { AnyView(V2Work(day: day, id: id, made: made) {}) }
+        store.pretend(next, type: "normal")
+        planWork(name.hasPrefix("workplan") ? next : day)
+        if name.hasPrefix("workplan") {
+            if name == "workplankept" { store.setWorks(next, [:], set: true) }
+            let p = V2WorkPlan(day: next, made: made) {}
+            return name == "workplanlow" ? AnyView(p.defaultScrollAnchor(.bottom)) : AnyView(p)
+        }
+        if name == "workwait" {
+            let cur = RTime.nowRel()
+            if let l = store.blocks(day).first(where: { $0.id == "lunch" }) { store.answer(day, l, "planned", at: l.at) }
+            if let f = store.blocks(day).first(where: { $0.id == "f1" }) { store.move(day, f, to: RTime.clock(max(0, cur - 2)), every: false, push: false) }
+            return page("f1")
+        }
+        V2Shots.workOn(day)
+        if name == "workempty" { store.setWork { l in l.removeAll { $0.work == "focus" } }; return page("f1") }
+        if let id = store.addWork("List what slows sign-up", "focus", from: day, mins: 30) { store.setDone(id, true, in: tag) }
+        switch name {
+        case "workslide": made.slide = 150; made.card = 120
+        case "workitem": made.item = store.carried(tag).first?.id ?? ""
+        case "workover":
+            for o in store.on() { store.finish(day, o.block) }
+        default: break
+        }
+        return name == "worklow" ? AnyView(V2Work(day: day, id: "f1", made: made) {}.defaultScrollAnchor(.bottom)) : page("f1")
     }
 
     @MainActor static func unsaid(_ day: String) {
@@ -385,29 +423,21 @@ struct ShotView: View {
             if Shots.name == "openedit" { return nav(RtEdit(day: day, block: b) {}) }
             return Shots.name == "opensheet" ? AnyView(BlockSheet(day: day, block: b, full: true)) : AnyView(RtInputsPage(state: RtInputsState(day, b, again: true)) {})
         case "bedalarm": return nav(RtAlarmEdit(day: day, block: bed, start: bed.at, long: bed.mins) {})
-        case "inputswork", "inputsinstead", "inputsbreak", "inputsagain":
+        case "inputsinstead", "inputsbreak":
             working(store, day, cur, 34)
             if Shots.name == "inputsbreak" {
                 if let a = store.answers(day)["brk1"] { store.undo(a) }
                 store.start(day, id: "brk1")
             }
-            if Shots.name == "inputsagain" { store.setNote(day, find("f1"), "Write the release note; waiting for the client's logo") }      // tapped again while it is on
-            let s = RtInputsState(day, find(Shots.name == "inputsbreak" ? "brk1" : "f1"), again: Shots.name == "inputsagain")
-            if Shots.name == "inputsinstead" { s.turn(true) } else if Shots.name == "inputswork" { s.pick("Fix the header on small phones") }
-            return AnyView(RtInputsPage(state: s, made: ["Fix the header on small phones", "Write the release note", "Check the new form"]) {})
-        case "inputsnight", "inputsnightset", "inputsplanned", "workpage", "daywork":
-            let todo = ["Fix the header on small phones", "Answer the client about the invoice", "Write the release note", "Check the new form", "Plan the next sprint"]
+            let s = RtInputsState(day, find(Shots.name == "inputsbreak" ? "brk1" : "f1"))
+            if Shots.name == "inputsinstead" { s.turn(true) }
+            return AnyView(RtInputsPage(state: s) {})
+        case "workon", "worklow", "workslide", "workitem", "workwait", "workover", "workempty", "workplan", "workplankept", "workplanlow":
+            return Shots.workPage(Shots.name, day)
+        case "daywork":
             store.pretend(day, type: "normal")
-            store.pretend(next, type: "normal")
-            if Shots.name == "workpage" { Shots.planWork(next); return nav(RtNextPage(day: next) {}) }
-            if Shots.name == "daywork" { Shots.planWork(day); return AnyView(RoutinePage()) }
-            if Shots.name == "inputsplanned" {
-                Shots.planWork(day)
-                working(store, day, cur, 34)
-                return AnyView(RtInputsPage(state: RtInputsState(day, find("f1")), made: todo) {})
-            }
-            if Shots.name == "inputsnightset" { Shots.planWork(next, all: false) }
-            return AnyView(RtInputsPage(state: RtInputsState(day, find("mx2")), made: todo) {})
+            Shots.planWork(day)
+            return AnyView(RoutinePage())
         case "yearplan", "yearpicked", "yearread", "yearempty", "yearwater", "yeardone", "yearmonth", "yearnext", "yearform", "yearformonce", "yearedit", "yeargoal":
             return Shots.year(Shots.name)
         case "yearday": return AnyView(RoutinePage())

@@ -63,7 +63,7 @@ enum V2Shots {
             RoutineStore.shared.played()
             return today("v2today")
         case "v2sheet": return AnyView(Color.gray.ignoresSafeArea().sheet(isPresented: .constant(true)) { SetupView() })
-        default: return today(name) ?? health(name) ?? money(name) ?? story(name) ?? AnyView(Text(name))
+        default: return today(name) ?? health(name) ?? money(name) ?? live(name) ?? brief(name) ?? chief(name) ?? story(name) ?? AnyView(Text(name))
         }
     }
 }

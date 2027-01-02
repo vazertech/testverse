@@ -347,15 +347,14 @@ struct GymSessionSetup: View {
                         .font(.footnote.weight(.semibold)).foregroundStyle(acc)
                 }
             }
+            BriefLeave()
             GymStartBar(height: 60, off: !can) { start() }
                 .disabled(!can)
         }
         .padding(.horizontal, 12)
         .padding(.top, 12)
         .padding(.bottom, 8)
-        .background(
-            LinearGradient(colors: [GymLook.card.opacity(0), GymLook.card], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.3))
-        )
+        .background(GymLook.card)
     }
 
     private func load() {

@@ -51,6 +51,7 @@ struct MarketsHome: View {
             if box.settings.sample { MktSampleNote() } else if !box.prices(.india) || !box.prices(.us) { MktKeyCard() }
             if !board { hours }
             today
+            if Skin.v2 { movers }
             if board, seg == .rates { MktRateTiles() } else { watching }
             faults
             issues
@@ -101,6 +102,14 @@ struct MarketsHome: View {
     private var hours: some View {
         HStack(alignment: .top, spacing: 12) { ForEach(Mkt.allCases, id: \.self) { m in MktHoursCard(market: m) } }
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var movers: some View {
+        let l: [LiveMovers.Mover] = box.settings.watch.compactMap { i in
+            guard let q = box.quote(i), let pct = q.percent else { return nil }
+            return LiveMovers.Mover(item: i, price: q.price, pct: pct)
+        }
+        if l.count > 1 { LiveMovers(list: Array(l.sorted { $0.pct > $1.pct }.prefix(12))) }
     }
 
     @ViewBuilder private var today: some View {

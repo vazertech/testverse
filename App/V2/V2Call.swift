@@ -318,49 +318,6 @@ struct V2CallStart: View {
     }
 }
 
-struct V2CallEnd: View {
-    let seconds: TimeInterval
-    let again: () -> Void
-    let close: () -> Void
-
-    var body: some View {
-        GeometryReader { g in
-            let s = V2CallSpace(g)
-            screen(s).offset(x: -s.left, y: -s.top)
-        }
-    }
-
-    private func screen(_ s: V2CallSpace) -> some View {
-        ZStack(alignment: .top) {
-            V2CallLook.night
-            V2CallPicture().scaleEffect(min(1, s.k)).position(x: s.size.width / 2, y: 330 * s.k)
-            V2CallWords(title: "Call ended", line: Self.length(seconds), quiet: true).padding(.top, 443 * s.k)
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                V2CallBar(blocks: blocks, low: s.low)
-            }
-        }
-        .frame(width: s.size.width, height: s.size.height)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-        .accessibilityAction(.escape) { close() }
-    }
-
-    private var blocks: [V2CallBlock] {
-        [V2CallBlock(title: "Call again", icon: "video.fill", act: again),
-         V2CallBlock(title: "Close", icon: "xmark", tone: .red, act: close)]
-    }
-
-    static func length(_ s: TimeInterval) -> String {
-        let n = max(1, Int(s.rounded()))
-        if n < 60 { return n == 1 ? "1 second with Moo" : "\(n) seconds with Moo" }
-        let m = n / 60
-        if m < 60 { return "\(m) min with Moo" }
-        return "\(m / 60) h \(m % 60) min with Moo"
-    }
-}
-
 enum V2CallLook {
     static let beat = 2.2
     static let night = Color(uiColor: Skin.ui(0x111111))
@@ -370,7 +327,7 @@ enum V2CallLook {
     fileprivate static let ask = #"(() => { const k = window.KosmosFace; if (!k) return null; const p = /(\d+)%/.exec(k.momo3d?.note?.textContent || ""); return [k.playing ? 1 : 0, p ? +p[1] : -1]; })()"#
 }
 
-private struct V2CallSpace {
+struct V2CallSpace {
     let size: CGSize
     let left: CGFloat
     let top: CGFloat
@@ -440,7 +397,7 @@ struct V2CallPress: ButtonStyle {
     }
 }
 
-private struct V2CallWords: View {
+struct V2CallWords: View {
     let title: String
     let line: String
     var quiet = false
@@ -461,7 +418,7 @@ private struct V2CallWords: View {
     }
 }
 
-private struct V2CallRings: View {
+struct V2CallRings: View {
     let light: Double
     let still: Bool
 
@@ -506,44 +463,19 @@ private struct V2CallGround: View {
             .frame(width: g.size.width, height: g.size.height)
             .clipped()
         }
-        .onAppear { if her == nil { her = V2CallPicture.kept() } }
+        .onAppear { if her == nil { her = Faces.kept("moo") } }
         .accessibilityHidden(true)
     }
 }
 
 private struct V2CallPicture: View {
     var dim = false
-    @State private var her: UIImage?
 
     var body: some View {
-        face
-            .frame(width: 184, height: 184)
-            .overlay { Color.black.opacity(dim ? 0.4 : 0) }
-            .clipShape(Circle())
+        FaceCircle(who: "moo", name: "Moo", size: 184, dark: true)
+            .background(Circle().fill(V2CallLook.night))
+            .overlay { Circle().fill(Color.black.opacity(dim ? 0.4 : 0)) }
             .grayscale(dim ? 1 : 0)
-            .onAppear { if her == nil { her = Self.kept() } }
-            .accessibilityHidden(true)
-    }
-
-    @ViewBuilder private var face: some View {
-        if let her {
-            Image(uiImage: her).resizable().scaledToFill()
-        } else {
-            ZStack {
-                Color.white
-                Image(systemName: "heart.fill").font(.system(size: 84, weight: .semibold)).foregroundStyle(Color.black)
-            }
-        }
-    }
-
-    @MainActor static func kept() -> UIImage? {
-        if let d = ApiCache.get("/api/avatars")?.0,
-           let all = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
-           let moo = all["moo"] as? [String: Any], let at = moo["url"] as? String,
-           let key = PicStore.objectKey(path: at, query: nil), let pic = PicStore.stored(key),
-           let img = UIImage(data: pic.data) { return img }
-        if let big = Bundled.file("site/icon-512.png"), let img = UIImage(data: big.0) { return img }
-        return TabState.logo
     }
 }
 

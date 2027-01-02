@@ -63,7 +63,12 @@ struct CountdownTool: View {
     var body: some View {
         let r = remaining(now)
         ToolPage(title: title) {
-            ToolCard {
+            if Skin.v2 {
+                LiveTimerCard(icon: "timer", title: label, left: r, whole: max(len, r), on: running, held: paused, set: $len, step: step,
+                              most: max(presets.max() ?? 0, 3600) * 1.5, nudge: nudge, start: start, pause: pause, stop: reset)
+                if !running && !paused { ChipPicker(items: presets, pick: $len) { Fmt.short($0) } }
+                if let w = LiveTimer.missing(key) { Text(w).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+            } else { ToolCard {
                 RingClock(frac: len > 0 ? r / max(len, r) : 0, text: Fmt.clock(r), label: label)
                 if let w = LiveTimer.missing(key) {
                     Text(w).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -83,7 +88,7 @@ struct CountdownTool: View {
                     }
                     if running || paused { WideButton(title: "Reset", quiet: true) { reset() } }
                 }
-            }
+            } }
             ToolFootnote(text: note)
         }
         .onAppear { LiveTimer.show(key, start: false) }

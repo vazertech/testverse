@@ -17,7 +17,6 @@ extension V2Shots {
         case "v2decklight": return deck(.setup, page: .light)
         case "v2decktalk": return deck(.setup, page: .talk)
         case "v2deckaway": return deck(.setup, page: .view, away: true)
-        case "v2callend": return overCall(V2CallEnd(seconds: 754, again: {}, close: {}))
         default: return nil
         }
     }

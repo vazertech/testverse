@@ -21,15 +21,22 @@ struct V2ArtView: View {
     var rest: Color = Skin.ink.opacity(0.2)
     var onInk: Color = Skin.page
     var height: CGFloat = 44
+    @State private var up = false
 
-    var body: some View {
+    private var on: Bool { up || Live.still }
+
+    var body: some View { drawing.onAppear { up = true } }
+
+    @ViewBuilder private var drawing: some View {
         switch art {
         case .part(let p):
             V2Meter(p, on: ink, off: rest, height: 9)
         case .steps(let n, let all):
             HStack(spacing: all > 10 ? 2 : 4) {
                 ForEach(0..<min(20, max(1, all)), id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 3).fill(i < n ? ink : rest).frame(height: 9)
+                    RoundedRectangle(cornerRadius: 3).fill(on && i < n ? ink : rest).frame(height: 9)
+                        .animation(Live.come(i, of: min(20, max(1, all))), value: up)
+                        .animation(Live.still ? nil : Live.spring, value: n)
                 }
             }
             .accessibilityHidden(true)
@@ -39,13 +46,16 @@ struct V2ArtView: View {
                 V2BarsPath(values: v, at: at, litOnly: true).fill(lit)
             }
             .frame(height: height)
+            .scaleEffect(y: on ? 1 : 0.04, anchor: .bottom)
+            .animation(Live.still ? nil : Live.spring, value: up)
             .accessibilityHidden(true)
         case .line(let v):
             ZStack {
-                V2LinePath(values: v, dot: false).stroke(ink, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
-                V2LinePath(values: v, dot: true).fill(ink)
+                V2LinePath(values: v, dot: false).trim(from: 0, to: on ? 1 : 0).stroke(ink, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                V2LinePath(values: v, dot: true).fill(ink).opacity(on ? 1 : 0)
             }
             .frame(height: min(height, 38))
+            .animation(Live.still ? nil : .easeOut(duration: 0.7), value: up)
             .accessibilityHidden(true)
         case .week(let marks):
             V2WeekMarks(marks: marks, ink: ink, lit: lit, rest: rest, onInk: onInk)

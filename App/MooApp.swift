@@ -261,6 +261,11 @@ final class TabState: ObservableObject {
         web?.evaluateJavaScript("window.__mooPulse = \(n); dispatchEvent(new Event('moo:pulse'))")
     }
 
+    func tellBrief() {
+        let b = BriefStore.shared
+        web?.evaluateJavaScript("window.__mooBrief = \(b.open(b.today)); dispatchEvent(new Event('moo:brief'))")
+    }
+
     func tellGym() {
         web?.evaluateJavaScript("window.__mxAtGym = \(Places.shared.atGym); dispatchEvent(new Event('moo:atgym'))")
         tellGymCard()
@@ -395,6 +400,8 @@ struct Root: View {
         .fullScreenCover(isPresented: covers(["gymstart", "gymlive"])) { GymCover() }
         .fullScreenCover(isPresented: cover("pulsechat")) { PulseChatView() }
         .fullScreenCover(isPresented: cover("gmailchat")) { GmailChatView() }
+        .fullScreenCover(isPresented: cover("brief")) { BriefPage() }
+        .fullScreenCover(isPresented: cover("chief")) { ChiefChat() }
         .fullScreenCover(isPresented: cover("reels")) { SavedReelsView() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
@@ -417,6 +424,8 @@ struct Root: View {
             if p == .active { LiveTimer.sweep() }
             if p == .active { InstaWeb.shared.warm() }
             if p == .active { ReelStore.shared.wake() }
+            if p == .active { BriefStore.shared.load(); BriefNote.plan(); TabState.shared.tellBrief() }
+            if p == .active { ChiefFill.run(); ChiefFill.tell(); ChiefStore.shared.front() }
         }
         .onChange(of: bar.inCall) { _, c in
             if !c { GymStart.cameToFront() }
@@ -460,7 +469,7 @@ struct Root: View {
 
     private func checkRoutineControl() {
         guard let d = MooGroup.defaults else { return }
-        for key in ["routine","money","pc"] {
+        for key in ["routine","money","pc","away","brief"] {
             let at = d.double(forKey:"open."+key)
             if abs(Date().timeIntervalSince1970 - at) < 30 {
                 d.removeObject(forKey:"open."+key)
@@ -490,7 +499,7 @@ struct Root: View {
 
     private var darkClock: Bool {
         design.v2 && scheme == .light && !darkTop && !bar.inCall && !bar.story
-            && !["pulsechat", "gmailchat", "reels", "video", "gymstart", "gymlive"].contains(link.tab)
+            && !["pulsechat", "gmailchat", "brief", "chief", "reels", "video", "gymstart", "gymlive"].contains(link.tab)
     }
 
     private func clock() { StatusBar.base(dark: darkClock) }
@@ -568,11 +577,11 @@ enum StatusBar {
 
 @MainActor
 enum MooRoute {
-    private static let free: Set<String> = ["moo", "setup", "tools", "widgets", "gymstart", "gymlive", "body", "goal", "reels", "routine", "alarms", "timer"]
+    private static let free: Set<String> = ["moo", "setup", "tools", "widgets", "gymstart", "gymlive", "body", "goal", "reels", "routine", "alarms", "timer", "brief", "chief"]
 
     static func open(_ url: URL) {
         guard url.scheme == "mooapp", let key = url.host else { return }
-        open(key + url.path)
+        open(key == "away" ? "brief" : key + url.path)
     }
 
     static func open(_ what: String) {
@@ -629,6 +638,15 @@ enum MooRoute {
             link.tab = "here"
         case "reels":
             link.tab = "reels"
+        case "brief", "away":
+            if key == "away" {
+                BriefStore.shared.setAway(!BriefStore.shared.away.on)
+            }
+            BriefStore.shared.ask = parts.count > 1 && BriefDay.valid(parts[1]) ? parts[1] : BriefStore.shared.today
+            link.tab = "brief"
+        case "chief":
+            ChiefChat.call = parts.count > 1 && parts[1] == "call"
+            link.tab = "chief"
         case "pulsechat", "gmailchat":
             link.tab = key
         case "body", "goal":
@@ -890,7 +908,6 @@ struct VideoCall: View {
     @State private var dressing = false
 
     @State private var since: Date?
-    @State private var lasted: TimeInterval?
 
     @State private var here = false
     @State private var stage: V2CallStart.Stage?
@@ -928,8 +945,8 @@ struct VideoCall: View {
     private var call: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if lasted == nil && held == nil { WebPage(path: "/desk?call=1").ignoresSafeArea() }
-            if Skin.v2 && lasted == nil { start }
+            if held == nil { WebPage(path: "/desk?call=1").ignoresSafeArea() }
+            if Skin.v2 { start }
             Group {
                 if Skin.v2 { deck } else {
                     VStack(spacing: 0) {
@@ -948,7 +965,6 @@ struct VideoCall: View {
             if dressing && !Skin.v2 { Wardrobe { dress(false) }.zIndex(2).transition(.opacity) }
         }
         .environment(\.colorScheme, .dark)
-        .overlay { if Skin.v2, let lasted { ended(lasted) } }
         .sheet(isPresented: Skin.v2 ? Binding.constant(false) : $drawer) { CallDrawer(teach: teach) }
         .onChange(of: desk.face.ready && desk.face.momo) { _, there in if !there { dressing = false } }
         .statusBarHidden()
@@ -1045,22 +1061,7 @@ struct VideoCall: View {
                     voice: { leave { link.switchCall(drive: false) } }, picked: { since = Date() }, says: { stage = $0 })
     }
 
-    private func ended(_ lasted: TimeInterval) -> some View {
-        V2CallEnd(seconds: lasted, again: { since = nil; stage = .ringing; self.lasted = nil; desk.feel(true) },
-                  close: { leave { link.tab = "moo" } })
-    }
-
-    private func hangUp() {
-        guard Skin.v2, let since else { leave { link.tab = "moo" }; return }
-        if holding { holding = false; desk.talk("pointercancel") }
-        if muted { mute(false) }
-        drawer = false
-        dressing = false
-        desk.drive = false
-        desk.face = CallFace()
-        desk.feel(false)
-        withAnimation(.easeOut(duration: 0.25)) { lasted = Date().timeIntervalSince(since) }
-    }
+    private func hangUp() { leave { link.tab = "moo" } }
 
     private func dress(_ on: Bool) {
         if on {
@@ -1349,6 +1350,8 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         RoutineStore.shared.tellPage()
         TabState.shared.tellGoal()
         TabState.shared.tellPulse()
+        TabState.shared.tellBrief()
+        ChiefStore.shared.pushRow()
         TabState.shared.tellInsta()
         TabState.shared.tellGym()
     }
@@ -1399,6 +1402,9 @@ final class WebCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScri
         }
         if let g = d["gmail"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" {
             GmailStore.shared.handle(g)
+        }
+        if let c = d["chief"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" {
+            ChiefStore.shared.handle(c)
         }
         if let l = d["log"] as? [String: Any], m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == "moo" {
             HealthLog.handle(l)

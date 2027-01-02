@@ -13,11 +13,13 @@ final class RoutineStore: ObservableObject {
         var weekRules: [RtWeekRule]?
         var noEggs: Bool?
         var fuller: Bool?
+        var work: [WorkItem]?
     }
     struct Op: Codable { var path: String; var body: Data }
 
-    @Published private(set) var saved = Saved() { didSet { filled = nil } }
+    @Published private(set) var saved = Saved() { didSet { filled = nil; board = nil } }
     var filled: (day: String, at: Int, all: [String: [RtPart]])?
+    var board: WorkBoard?
     @Published var askBlock: String?
     @Published var askDay: String?
     @Published var askWhat = ""
@@ -59,6 +61,19 @@ final class RoutineStore: ObservableObject {
                 saved.settings.meals.merge(plan) { $1 }
                 if let d = try? JSONSerialization.data(withJSONObject: ["meals": plan]) { saved.queue.append(Op(path: "/api/routine/settings", body: d)) }
             }
+            if let data = try? JSONEncoder().encode(saved) { try? data.write(to: file, options: .atomic) }
+        }
+        if saved.work == nil {
+            var all: [WorkItem] = []
+            let today = RTime.today(), last = saved.days.filter { $0.key < today && $0.key >= RTime.add(today, -7) && $0.value.tasks != nil }.keys.max()
+            for (day, d) in saved.days.sorted(by: { $0.key < $1.key }) {
+                guard let t = d.tasks else { continue }
+                let said = saved.answers.filter { $0.day == day && !$0.gone && $0.choice == "done" }
+                let lines = WorkRule.move(t, day: day, said: Dictionary(said.map { ($0.block, $0.note) }, uniquingKeysWith: { $1 }))
+                if day >= today { all += lines } else if day == last { all += lines.filter { $0.done == nil } }
+                saved.days[day]?.tasks = nil
+            }
+            saved.work = all
             if let data = try? JSONEncoder().encode(saved) { try? data.write(to: file, options: .atomic) }
         }
         if saved.noEggs != true {
@@ -503,7 +518,7 @@ final class RoutineStore: ObservableObject {
 
     func onNow(_ day: String, _ b: RBlock, _ now: Date = Date()) -> RoutineOn? { on(now).first { $0.day == day && $0.block.id == b.id } }
 
-    private func begunAfter(_ day: String, _ b: RBlock, _ from: Int, in p: RoutinePlan) -> Int? {
+    func begunAfter(_ day: String, _ b: RBlock, _ from: Int, in p: RoutinePlan) -> Int? {
         let bed = answers(day)["bed"].flatMap { $0.choice == "bed" ? RTime.rel($0.at) : nil }
         let rest = p.blocks().compactMap { n -> Int? in
             guard n.id != b.id, n.kind != "wake", n.kind != "bed", !RoutinePlan.isSmall(n), !p.isOff(n), let s = startedAt(day, n) else { return nil }
@@ -529,16 +544,22 @@ final class RoutineStore: ObservableObject {
     private func wrapUp(_ day: String, _ b: RBlock, at: String) {
         let d = detail(day, b)
         if d.instead.isEmpty {
-            answer(day, b, "done", project: b.project, items: usualItems(day, b), note: noteOn(day, b), at: at)
+            answer(day, b, "done", project: b.project, items: usualItems(day, b), note: workSaid(day, b) ?? noteOn(day, b), at: at)
         } else { insteadOf(day, b, d.instead, work: d.work, project: d.project, at: at) }
     }
-    func setTasks(_ day: String, _ work: String, _ lines: [String]) {
-        let new = RtNextRule.tidy(lines)
-        guard new != dayData(day).tasks?[work] ?? [] else { return }
+    func setWork(_ fn: (inout [WorkItem]) -> Void) {
+        var l = saved.work ?? []
+        fn(&l)
+        guard l != saved.work ?? [] else { return }
+        saved.work = WorkRule.trim(l, today: RTime.today())
+        write()
+    }
+    func setWorks(_ day: String, _ new: [String: String?], set: Bool = false) {
         change(day) { d in
-            var t = d.tasks ?? [:]
-            t[work] = new.isEmpty ? nil : new
-            d.tasks = t.isEmpty ? nil : t
+            var w = d.works ?? [:]
+            for (k, v) in new { w[k] = v }
+            d.works = w.isEmpty ? nil : w
+            if set { d.worksSet = true }
         }
         write()
     }

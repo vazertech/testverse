@@ -79,7 +79,23 @@ enum WakeRules {
 }
 
 struct Today: Codable, Equatable {
-    struct Use: Codable, Equatable, Hashable { let app: String; let seconds: Double }
+    struct Use: Codable, Equatable, Hashable {
+        let app: String; let seconds: Double
+        var parts: [Part]? = nil
+        struct Part: Codable, Equatable, Hashable { let name: String; let seconds: Double }
+
+        static func sum(_ all: [Use]) -> [Use] {
+            var secs: [String: Double] = [:], within: [String: [String: Double]] = [:]
+            for a in all where a.seconds > 0 {
+                secs[a.app, default: 0] += a.seconds
+                for p in a.parts ?? [] { within[a.app, default: [:]][p.name, default: 0] += p.seconds }
+            }
+            return secs.map { app, s in
+                let p = (within[app] ?? [:]).map { Part(name: $0.key, seconds: $0.value) }.sorted { $0.seconds > $1.seconds }
+                return Use(app: app, seconds: s, parts: p.isEmpty ? nil : p)
+            }.sorted { $0.seconds > $1.seconds }
+        }
+    }
     struct Hour: Codable, Equatable, Hashable {
         let hour: Int; let active: Double; let idle: Double
         var busy: Bool { active >= Today.busyFrom }
@@ -109,7 +125,8 @@ struct Today: Codable, Equatable {
         last = d["last"].flatMap { $0 is NSNull ? nil : "\($0)" }
         apps = ((d["apps"] as? [[String: Any]]) ?? []).compactMap { a in
             guard let n = a["app"] as? String else { return nil }
-            return Use(app: n, seconds: num(a["seconds"]))
+            let parts = ((a["projects"] as? [[String: Any]]) ?? []).compactMap { p in (p["name"] as? String).map { Use.Part(name: $0, seconds: num(p["seconds"])) } }
+            return Use(app: n, seconds: num(a["seconds"]), parts: n == "Claude" && !parts.isEmpty ? parts : nil)
         }
         fetched = at
         idle = num(d["idle"])
@@ -212,6 +229,9 @@ final class MooLink: ObservableObject {
     private var sleptAt: Double?
     private var relaySkew: Double?
     private var todayAt = Date.distantPast
+    #if targetEnvironment(simulator)
+    func pretend(_ t: Today?) { today = t; todayAt = Date() }
+    #endif
     private var chatsAt = Date.distantPast
     var openChat: String?
     var route: String?
@@ -366,6 +386,10 @@ final class MooLink: ObservableObject {
         await HealthSync.shared.sync()
         await BodyStore.shared.sendPending()
         await Pics.shared.ensureKey()
+        await BriefStore.shared.refresh()
+        await ChiefStore.shared.refresh()
+        ChiefFill.run()
+        await Faces.sync()
     }
 
     func wake() async {
@@ -441,6 +465,12 @@ final class MooLink: ObservableObject {
         guard body == nil || data != nil, let req = request(path, post: data), let got = try? await session.data(for: req),
               let http = got.1 as? HTTPURLResponse else { return (0, nil) }
         return (http.statusCode, (try? JSONSerialization.jsonObject(with: got.0)) as? [String: Any])
+    }
+
+    func picture(_ path: String) async -> (mime: String, data: Data)? {
+        guard on, let req = request(path), let got = try? await session.data(for: req), let http = got.1 as? HTTPURLResponse,
+              http.statusCode == 200, let mime = http.mimeType, mime.hasPrefix("image/"), !got.0.isEmpty else { return nil }
+        return (mime, got.0)
     }
 
     func healthCall(_ body: Data) async -> Bool {

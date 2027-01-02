@@ -6,6 +6,7 @@ struct V2TodayMade {
     var game: GameBoard?
     var days: [Today] = []
     var editing = false
+    var work: V2WorkMade?
 }
 
 struct V2Today: View {
@@ -213,7 +214,12 @@ struct V2Today: View {
     private func onLine(_ o: RoutineOn) -> String {
         if let end = ["out": "until you're back", "call": "until you hang up", "game": "until you stop"][o.open] { return end }
         var w: [String] = []
-        if !o.note.isEmpty { w.append(o.note) }
+        var note = o.note
+        if o.block.kind == "work" && o.instead.isEmpty {
+            let own = store.noteOn(day, o.block)
+            note = own == store.plannedNote(day, o.block) ? "" : own
+        }
+        if !note.isEmpty { w.append(note) }
         let by = o.from - (o.due ?? o.block.start)
         if by > Routine.onTime { w.append(Routine.span(by) + " late") }
         if !o.long(now) { w.append("until " + RTime.clock(o.last)) }
@@ -323,7 +329,8 @@ struct V2Today: View {
     }
 
     private func show(_ b: RBlock) {
-        if GymRoom.opens(day, b) { GymStart.openGymPage() } else if !RtInputs.shared.reopen(day, b.id) { put("open", b) }
+        if GymRoom.opens(day, b) { GymStart.openGymPage(); return }
+        if !RtInputs.shared.openWork(day, b.id) && !RtInputs.shared.reopen(day, b.id) { put("open", b) }
     }
 
     private func go(_ b: RBlock) {
@@ -440,7 +447,10 @@ struct V2Today: View {
 
     @ViewBuilder private func page(_ p: Plan) -> some View {
         strip.padding(.top, 4)
-        if isToday { active(p).padding(.top, 14) }
+        if isToday {
+            active(p).padding(.top, 14)
+            V2WorkCard(day: day, now: now, made: made?.work).padding(.top, 8)
+        }
         band
         if isToday {
             V2HighlightsSection()
@@ -1182,7 +1192,7 @@ struct V2Today: View {
         if isToday { Button { put("late") } label: { Label("Woke up late", systemImage: "alarm") } }
         if store.type(day) == "sunday" { Button { put("sunday") } label: { Label("Move Sunday's work", systemImage: "clock.arrow.2.circlepath") } }
         if !tickable.isEmpty { Button { put("ticks") } label: { Label("Tick off as planned", systemImage: "checklist") } }
-        if day >= RTime.today() { Button { put("work") } label: { Label("Plan the work", systemImage: "list.bullet") } }
+        if day >= RTime.today() { Button { RtInputs.shared.openPlan(day) } label: { Label("Plan the work", systemImage: "list.bullet") } }
         Button { put("planDate") } label: { Label("Plan a date", systemImage: "calendar") }
         Button { put("gymDays") } label: { Label("Gym days", systemImage: "dumbbell") }
         Button { put("weekRules") } label: { Label("Weekday rules", systemImage: "calendar.badge.checkmark") }
@@ -1222,7 +1232,6 @@ struct V2Today: View {
         case "add": RtAlarmAdd(day: d) { up = nil }
         case "goal": YearAimForm(d) { up = nil }
         case "ticks": RtTickOff(day: d) { up = nil }
-        case "work": RtNextPage(day: d) { up = nil }
         case "off": OffSheet(day: d)
         case "week": RoutineWeek()
         case "alarms": RtAlarms()

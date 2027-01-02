@@ -8,7 +8,8 @@ html.v2.ios-app .sk-mark { position: absolute; right: -2px; bottom: -2px; width:
 html.v2.ios-app:not(.sk-on) #iosChips button[data-f="slack"] { display: none; }
 html.v2.ios-app #chatList[data-f="slack"] li.v2-row:not(.sk-row),
 html.v2.ios-app #chatList[data-f="slack"] li.chat-li:not(.sk-row),
-html.v2.ios-app #chatList[data-f="updates"] li.sk-row { display: none !important; }
+html.v2.ios-app #chatList[data-f="updates"] li.sk-row,
+html.v2.ios-app #chatList[data-f="updates"] li.ch-row { display: none !important; }
 html.v2.ios-app #chatList.sk-has > li.empty-list { display: none; }
 
 .sk-view { position: fixed; left: 0; right: 0; top: 0; height: 100%; z-index: 900; pointer-events: none; overflow: hidden; touch-action: manipulation; }

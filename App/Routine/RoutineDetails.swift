@@ -60,7 +60,7 @@ struct RtInstead: View {
             VStack(alignment: .leading, spacing: 10) {
                 RtHeading(text: "Other work")
                 RtGrid {
-                    ForEach(Self.kinds, id: \.self) { k in
+                    ForEach(Self.kinds.filter { $0 != Routine.workNames[block.work] || $0 == other.work }, id: \.self) { k in
                         RtChip(title: k, on: other.work == k) { other.work = other.work == k ? "" : k; other.pick = ""; if other.work.isEmpty { other.project = "" } }
                     }
                 }
@@ -119,7 +119,7 @@ extension RoutineStore {
         guard t != noteOn(day, b) else { return }
         var d = detail(day, b)
         d.note = t
-        d.bare = t.isEmpty && b.kind == "work" && tasks(day)[b.work] != nil ? true : nil
+        d.bare = t.isEmpty && !plannedNote(day, b).isEmpty ? true : nil
         setDetail(day, b, d)
         if let a = answers(day)[b.key], a.choice != "going", !a.isInstead {
             answer(day, b, a.choice, project: a.project, rating: a.rating, items: a.items, note: t, at: a.at, reason: a.reason ?? "", filed: true)

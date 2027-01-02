@@ -30,6 +30,7 @@ struct V2You: View {
         } banner: {
             banner
         } content: {
+            nextStep.padding(.bottom, Live.gap)
             tiles
             V2HighlightsSection()
             yours
@@ -53,6 +54,12 @@ struct V2You: View {
     private var next: Deadline? {
         let l: [Deadline] = deadlines.open
         return l.first { $0.left >= 0 } ?? l.last
+    }
+
+    @ViewBuilder private var nextStep: some View {
+        if let d = next, let s = d.next {
+            LiveStep(item: d, step: s, tick: { deadlines.toggleStep(d.id, s.id) }, open: { MooRoute.open("deadlines/" + d.id) })
+        }
     }
 
     @ViewBuilder private var banner: some View {

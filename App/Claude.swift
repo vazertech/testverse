@@ -151,16 +151,29 @@ enum Claude {
     }
 
     private static func ask(system: String, user: String) async -> ClaudeAnswer {
+        switch await send(["max_tokens": 16000, "system": system, "messages": [["role": "user", "content": user]]]) {
+        case .failed(let why): return .failed(why)
+        case .got(let j):
+            if (j["stop_reason"] as? String) == "refusal" { return .refused }
+            let t = text(j)
+            return t.isEmpty ? .refused : .text(t)
+        }
+    }
+
+    enum Sent { case got([String: Any]), failed(String) }
+
+    static func text(_ j: [String: Any]) -> String {
+        ((j["content"] as? [[String: Any]]) ?? [])
+            .filter { ($0["type"] as? String) == "text" }
+            .compactMap { $0["text"] as? String }
+            .joined()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func send(_ what: [String: Any]) async -> Sent {
         guard let key = ClaudeKey.read() else { return .failed("Add your Claude API key in Setup to use this") }
         guard let url = URL(string: "https://api.anthropic.com/v1/messages") else { return .failed("couldn't reach Claude") }
-        let body: [String: Any] = [
-            "model": model,
-            "max_tokens": 16000,
-            "output_config": ["effort": "low"],
-            "fallbacks": "default",
-            "system": system,
-            "messages": [["role": "user", "content": user]]
-        ]
+        let body = what.merging(["model": model, "output_config": ["effort": "low"], "fallbacks": "default"] as [String: Any]) { mine, _ in mine }
         var r = URLRequest(url: url)
         r.httpMethod = "POST"
         r.timeoutInterval = 120
@@ -178,13 +191,7 @@ enum Claude {
                 let msg = ((j["error"] as? [String: Any])?["message"] as? String) ?? ""
                 return .failed(msg.isEmpty ? "Claude answered \(code)" : "Claude: " + String(msg.prefix(160)))
             }
-            if (j["stop_reason"] as? String) == "refusal" { return .refused }
-            let text = ((j["content"] as? [[String: Any]]) ?? [])
-                .filter { ($0["type"] as? String) == "text" }
-                .compactMap { $0["text"] as? String }
-                .joined()
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return text.isEmpty ? .refused : .text(text)
+            return .got(j)
         } catch let e as URLError where e.code == .timedOut {
             return .failed("Claude took too long: try again")
         } catch let e as URLError where e.code == .notConnectedToInternet {

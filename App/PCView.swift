@@ -5,6 +5,7 @@ struct PCView: View {
     var inTab = false
     @ObservedObject private var link = MooLink.shared
     @ObservedObject private var look = Look.shared
+    @State private var reading: Int?
     @State private var sleepIn = 0
     @State private var countdown: Timer?
     @State private var boardTick = 0
@@ -43,7 +44,8 @@ struct PCView: View {
                         .padding(.top, 6)
                     }
                     notesLine
-                    workCard.id("day")
+                    if Skin.v2 { wakeAsk }
+                    Group { if Skin.v2 && workDays.contains(where: { $0.minutes >= 1 }) { workLive } else { workCard } }.id("day")
                     timerRow
                     pageHead(dayTitle)
                     daySection
@@ -350,6 +352,40 @@ struct PCView: View {
         .healthCard()
     }
 
+    private var workLive: some View {
+        let days: [WorkDay] = workDays
+        let at: Int = reading ?? days.firstIndex { $0.id == (day.isEmpty ? Self.ymd(Date()) : day) } ?? max(days.count - 1, 0)
+        let worked: [Double] = days.map(\.minutes).filter { $0 >= 1 }
+        let avg: Double = worked.isEmpty ? 0 : worked.reduce(0, +) / Double(worked.count)
+        let cur: Double = days.indices.contains(at) ? days[at].minutes : 0
+        let today: Bool = at == days.count - 1
+        let name: String = today ? "Today" : Self.dayF.date(from: days.indices.contains(at) ? days[at].id : "").map { Self.longF.string(from: $0) } ?? ""
+        let last7: Double = days.suffix(7).reduce(0.0) { $0 + $1.minutes }
+        let before7: Double = days.prefix(max(0, days.count - 7)).reduce(0.0) { $0 + $1.minutes }
+        let gap: Double = cur - avg
+        let tail: String = avg < 1 || today || cur < 1 ? "" : abs(gap) < 10 ? ", as most days" : ", " + DayLog.span(abs(gap)) + (gap > 0 ? " over" : " under") + " your average"
+        let bars: [LiveColumns.Bar] = days.enumerated().map { n, w in
+            let d: Date? = Self.dayF.date(from: w.id)
+            let long: String = d.map { Self.longF.string(from: $0) + ", " } ?? ""
+            return LiveColumns.Bar(id: w.id, name: d.map { Self.letterF.string(from: $0) } ?? "", value: w.minutes,
+                                   said: long + DayLog.span(w.minutes), red: n == days.count - 1)
+        }
+        return LiveTime(icon: "briefcase.fill", title: "Work time", main: DayLog.span(cur), rest: name + tail, bars: bars,
+                        pick: Binding(get: { at }, set: { reading = $0 }),
+                        foot: last7 + before7 >= 1 ? DayLog.span(last7) + " in the last 7 days, " + DayLog.span(before7) + " in the 7 before" : "",
+                        inset: true, ended: { n in
+                            if days.indices.contains(n) { pick(days[n].id) }
+                            reading = nil
+                        }, side: { EmptyView() })
+    }
+
+    @ViewBuilder private var wakeAsk: some View {
+        if link.paired, away, link.view.button, !link.busy, sleepIn == 0 {
+            LiveAsk(icon: "power", title: "Her PC is " + stateWord.lowercased(), line: "Ready about a minute after you wake it",
+                    yes: LiveWay("Wake it", "power") { Task { await link.wake() } }, inset: true)
+        }
+    }
+
     private func againstAverage(_ cur: Double, _ avg: Double, today: Bool) -> String {
         let mean: String = avg >= 1 ? "your two-week average of " + DayLog.span(avg) : ""
         if today { return mean.isEmpty ? "So far today." : "So far today. That's against " + mean + "." }
@@ -505,6 +541,7 @@ struct PCView: View {
                             Text(Today.span(p.seconds)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                         }
                         .accessibilityElement(children: .combine)
+                        if let within = t.apps.first(where: { $0.app == p.app })?.parts { PCParts(parts: within).padding(.leading, 18) }
                     }
                 }
                 .padding(.top, 14)
@@ -761,9 +798,7 @@ extension Today {
         let all: [Today] = (pc.map { [$0] } ?? []) + others
         guard let base = all.first else { return nil }
         if all.count == 1 { return base }
-        var secs: [String: Double] = [:]
-        for t in all { for a in t.apps { secs[a.app, default: 0] += a.seconds } }
-        let apps: [Use] = secs.map { Use(app: $0.key, seconds: $0.value) }.sorted { $0.seconds > $1.seconds }
+        let apps: [Use] = Use.sum(all.flatMap(\.apps))
         var hours: [Hour]? = nil
         var idle: Double = all.reduce(0.0) { $0 + $1.away }
         if all.contains(where: { $0.hours != nil }) {

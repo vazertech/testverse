@@ -689,6 +689,7 @@ struct PulseView: View {
             } else if groups.isEmpty {
                 empty(query.isEmpty ? "Nothing here" : "No match", emptyLine, icon: filter.icon)
             }
+            nextUp
             ForEach(groups) { g in
                 Section {
                     ForEach(g.items, id: \.key) { it in itemRow(it, mentioned: mentioned.contains(it.key)) }
@@ -708,6 +709,15 @@ struct PulseView: View {
         .refreshable {
             await store.look(numbers: true, force: true)
             await inbox.refresh(force: true)
+        }
+    }
+
+    @ViewBuilder private var nextUp: some View {
+        if Skin.v2, filter == .assigned, query.isEmpty, let it = LivePulse.first(shown) {
+            LivePulse(item: it, move: { s in ask = PulseStateAsk(key: it.key, state: s) }, open: { open = PulseOpen(key: it.key, ticket: false, focus: nil) })
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Paper.page)
+                .listRowSeparator(.hidden)
         }
     }
 
@@ -1605,7 +1615,7 @@ struct PulseDrag: ViewModifier {
     }
 }
 
-private struct PulsePan: ViewModifier {
+struct PulsePan: ViewModifier {
     var right: Bool
     var left: Bool
     var moved: (CGFloat) -> Void
