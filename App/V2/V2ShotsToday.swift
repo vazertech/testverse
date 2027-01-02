@@ -15,6 +15,17 @@ extension V2Shots {
             nothingOn(day)
             return todayPage(V2Today(made: made))
         case "v2todayday": return todayPage(V2Today(day: RTime.add(day, 1), made: made))
+        case "v2todaywork":
+            Shots.planWork(RTime.add(day, 1))
+            return todayPage(V2Today(day: RTime.add(day, 1), made: made))
+        case "v2todaypast":
+            let was = RTime.add(day, -1), store = RoutineStore.shared
+            store.pretend(was, type: "gym")
+            func at(_ t: String) -> Date { RTime.moment(was, t) ?? Date() }
+            if let f = store.blocks(was).first(where: { $0.id == "f1" }) { store.answer(was, f, "other", note: "Gaming", at: f.endClock, filed: true) }
+            RoutinePlay.shared.pretend([.init(from: at("15:00"), to: at("16:10")), .init(from: at("22:42"), to: at("23:32"))])
+            store.played()
+            return AnyView(todayPage(V2Today(day: was, made: made)).defaultScrollAnchor(.bottom))
         case "v2todaylow":
             workOn(day)
             return todayPage(V2Today(at: "next", made: made))

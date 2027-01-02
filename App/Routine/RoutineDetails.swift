@@ -110,7 +110,8 @@ extension RoutineStore {
     }
     func noteOn(_ day: String, _ b: RBlock) -> String {
         if let a = answers(day)[b.key], a.choice != "going", !a.isInstead { return a.note }
-        return detail(day, b).note
+        let d = detail(day, b)
+        return d.note.isEmpty && d.bare != true ? plannedNote(day, b) : d.note
     }
 
     func setNote(_ day: String, _ b: RBlock, _ text: String) {
@@ -118,6 +119,7 @@ extension RoutineStore {
         guard t != noteOn(day, b) else { return }
         var d = detail(day, b)
         d.note = t
+        d.bare = t.isEmpty && b.kind == "work" && tasks(day)[b.work] != nil ? true : nil
         setDetail(day, b, d)
         if let a = answers(day)[b.key], a.choice != "going", !a.isInstead {
             answer(day, b, a.choice, project: a.project, rating: a.rating, items: a.items, note: t, at: a.at, reason: a.reason ?? "", filed: true)

@@ -675,7 +675,7 @@ struct GymDoneView: View {
                     }
                     .gymCard()
                     HStack(spacing: 10) {
-                        stat("Time", GymText.clock((s.end ?? s.lastMove).timeIntervalSince(s.start)))
+                        stat("Time", s.mins == nil ? "–" : GymText.clock((s.end ?? s.lastMove).timeIntervalSince(s.start)))
                         stat("Sets", "\(s.doneSets)")
                         stat("Lifted", s.volume > 0 ? GymBook.load(s.volume) : "–")
                     }

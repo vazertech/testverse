@@ -40,7 +40,7 @@ extension RoutineStore {
             let list = blocks(day)
             for b in list where b.of.isEmpty && ticked(day, b) && !isOff(b, day) && missed(day, b, now) {
                 guard let choice = Routine.planned(b.kind) else { continue }
-                let words = detail(day, b).note
+                let words = noteOn(day, b)
                 var at = b.at
                 if b.kind == "meal", let s = dayData(day).started?[b.id], RTime.rel(s) >= b.start - 60 { at = s }
                 let when = at

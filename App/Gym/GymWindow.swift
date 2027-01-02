@@ -1092,7 +1092,7 @@ struct GymLearnView: View {
 
     private func lastTime(_ lib: String) -> String? {
         for s in book.finished {
-            guard let e = s.exercises.first(where: { $0.lib == lib && $0.doneSets > 0 }) else { continue }
+            guard let e = s.exercises.first(where: { $0.lib == lib && $0.doneSets > 0 }), !GymBook.unweighed(e) else { continue }
             let done = e.sets.filter { $0.done != nil }
             let kgs = Set(done.map(\.kg))
             let reps = done.map { "\($0.reps)" }.joined(separator: ", ")

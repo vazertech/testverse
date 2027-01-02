@@ -245,6 +245,7 @@ struct RoutinePage: View {
                 case "week": NavigationStack { RoutineWeek() }
                 case "goal": NavigationStack { YearAimForm(day) { sheet = nil } }
                 case "ticks": NavigationStack { RtTickOff(day: day) { sheet = nil } }
+                case "work": NavigationStack { RtNextPage(day: day) { sheet = nil } }
                 case "alarms": NavigationStack { RtAlarms() }
                 case "timer": NavigationStack { RtTimerPage() }
                 default: NavigationStack { RoutineSettingsView() }
@@ -374,7 +375,8 @@ struct RoutinePage: View {
 
     private func about(_ b: RBlock) -> String {
         if b.kind == "meal" { let m = store.plateText(day, b); if !m.isEmpty { return RtPlan.text(RtPlan.parts(m)) } }
-        return store.tip(b, day)?.line ?? ""
+        let work = store.aboutWork(day, b)
+        return work.isEmpty ? store.tip(b, day)?.line ?? "" : work
     }
 
     private func alsoOn(_ x: RoutineOn, till: Bool = false) -> some View {
@@ -631,8 +633,10 @@ struct RoutinePage: View {
             parts.append(b.start >= RTime.nowRel(now) - 1 ? "Starts now" : Routine.notYet(b.kind))
         }
         if !b.project.isEmpty { parts.append(b.project) }
+        let work = store.aboutWork(day, b)
+        if !work.isEmpty { parts.append(work) }
         if b.kind == "meal" { let m = store.plateText(day, b); if !m.isEmpty { parts.append(m) } }
-        if !due && !["meal", "wake", "bed"].contains(b.kind) { parts.append(Routine.span(b.mins)) }
+        if !due && work.isEmpty && !["meal", "wake", "bed"].contains(b.kind) { parts.append(Routine.span(b.mins)) }
         if b.cut > 0 { parts.append("\(b.cut) min less today") }
         if store.dayData(day).due(b) == nil, let d = (store.dayData(day).delays ?? []).last(where: { $0.block == b.id }) {
             parts.append("from " + d.from + (d.reason.isEmpty ? "" : ", " + Routine.lateName(d.reason).lowercased()))
@@ -653,6 +657,7 @@ struct RoutinePage: View {
         Menu {
             Button { year = V2Days.Ask() } label: { Label("Your year", systemImage: "circle.grid.3x3.fill") }
             Button { sheet = "calendar" } label: { Label("Calendar and shortcuts", systemImage: "calendar.badge.clock") }
+            if day >= RTime.today() { Button { sheet = "work" } label: { Label("Plan the work", systemImage: "list.bullet") } }
             Button { sheet = "planDate" } label: { Label("Plan a date", systemImage: "calendar") }
             Button { sheet = "weekRules" } label: { Label("Weekday rules", systemImage: "calendar.badge.checkmark") }
             Button { sheet = "gymDays" } label: { Label("Gym days", systemImage: "dumbbell") }

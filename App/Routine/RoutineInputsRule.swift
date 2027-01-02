@@ -51,8 +51,8 @@ enum RtInputsRule {
         }
         var text: String { day + "|" + block + "|" + String(Int(at.timeIntervalSince1970)) }
     }
-    static func due(_ m: Mark, kind: String, now: Date) -> Bool {
+    static func due(_ m: Mark, kind: String, long: Bool = false, now: Date) -> Bool {
         let gone = now.timeIntervalSince(m.at)
-        return m.day == RTime.today(now) && gone > -60 && gone <= (kind == "wake" ? 7200 : 1800)
+        return m.day == RTime.today(now) && gone > -60 && gone <= (kind == "wake" || long ? 7200 : 1800)
     }
 }

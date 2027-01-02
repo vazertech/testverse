@@ -76,17 +76,36 @@ extension RoutineStore {
         return cur >= b.start - Routine.playEarly && cur < b.end + 60
     }
 
+    private func sat(_ day: String) -> [(from: Int, to: Int)] {
+        RoutinePlay.shared.sittings.filter { RTime.today($0.from) == day && RTime.today($0.to) == day }
+            .map { (from: RTime.nowRel($0.from), to: RTime.nowRel($0.to)) }
+    }
+
+    private func saidGame(_ day: String, _ b: RBlock, _ a: RoutineAnswer, begun: Int?) -> (from: Int, to: Int)? {
+        let over: Int = dayData(day).finished?[b.id].map { RTime.rel($0) } ?? b.end
+        guard begun != nil || a.choice != Routine.cancelChoice(b.kind) else { return nil }
+        return (from: min(b.start, begun ?? b.start), to: max(b.end, over))
+    }
+
+    private func wrote(_ day: String, _ s: (from: Int, to: Int)) -> Bool {
+        let said = answers(day)
+        return blocks(day).contains { b in
+            guard !b.isPlay, s.from < b.end, s.to > b.start else { return false }
+            if b.kind == "event" { return Routine.saysPlay(b.title) && said[b.key]?.choice != "none" }
+            return said[b.key].map { $0.isInstead && Routine.saysPlay($0.note) } ?? false
+        }
+    }
+
     func played(_ now: Date = Date()) {
         let day = RTime.today(now), play = RoutinePlay.shared
         guard play.enabled, !play.sittings.isEmpty else { return }
-        let list: [(from: Int, to: Int)] = play.sittings.filter { RTime.today($0.from) == day && RTime.today($0.to) == day }
-            .map { (from: RTime.nowRel($0.from), to: RTime.nowRel($0.to)) }
+        playedBefore(RTime.add(day, -1))
+        let list = sat(day)
         var had: (from: Int, to: Int)?
         if let b = game(day) {
             let begun: Int? = startedAt(day, b).map { RTime.rel($0) }
             if let a = answers(day)[b.key] {
-                let over: Int = dayData(day).finished?[b.id].map { RTime.rel($0) } ?? b.end
-                if begun != nil || a.choice != Routine.cancelChoice(b.kind) { had = (from: min(b.start, begun ?? b.start), to: max(b.end, over)) }
+                had = saidGame(day, b, a, begun: begun)
             } else if let s = Routine.sitting(list, for: b, begun: begun, busy: lastBegun(day, but: b.key)) {
                 had = s
                 quietly { follow(day, b, s, now, moves: true) }
@@ -95,17 +114,46 @@ extension RoutineStore {
         for s in Routine.sittings(list, beside: had) { own(day, s, now) }
     }
 
+    private func playedBefore(_ day: String) {
+        let list = sat(day).filter { s in RTime.moment(day, RTime.clock(s.to)).map { RoutinePlay.shared.over($0) } ?? false }
+        guard !list.isEmpty else { return }
+        var had: (from: Int, to: Int)?
+        if let b = game(day) {
+            let begun: Int? = startedAt(day, b).map { RTime.rel($0) }
+            if let a = answers(day)[b.key] {
+                had = saidGame(day, b, a, begun: begun)
+            } else if let s = Routine.sittingBefore(list, for: b, begun: begun) {
+                had = s
+                quietly { record(day, b, "done", from: RTime.clock(s.from), to: RTime.clock(s.to)) }
+            }
+        }
+        for s in Routine.sittings(list, beside: had) {
+            let id = Self.playID(s), was = blocks(day).first { $0.id == id }
+            if let was, answers(day)[was.key] != nil { continue }
+            if was == nil {
+                guard !RoutinePlay.shared.forgot(day, id), !wrote(day, s), (dayData(day).events ?? []).count < Self.eventsMost else { continue }
+            }
+            let at = s.from / 5 * 5
+            quietly {
+                saveEvent(day, RoutineEvent(id: id, name: "Game", at: RTime.clock(at), mins: max(5, (s.to - at + 4) / 5 * 5), covers: []), told: false)
+                if let b = blocks(day).first(where: { $0.id == id }) { record(day, b, "done", from: RTime.clock(s.from), to: RTime.clock(s.to)) }
+            }
+        }
+    }
+
+    private static func playID(_ s: (from: Int, to: Int)) -> String { Routine.playID + RTime.clock(s.from).replacingOccurrences(of: ":", with: "") }
+
     private func lastBegun(_ day: String, but key: String) -> Int {
         let main = blocks(day).filter { $0.key != key && $0.kind != "wake" && $0.kind != "bed" && !RoutinePlan.isSmall($0) && !isOff($0, day) }
         return main.compactMap { b -> Int? in startedAt(day, b).map { RTime.rel($0) } }.max() ?? 0
     }
 
     private func own(_ day: String, _ s: (from: Int, to: Int), _ now: Date) {
-        let id = Routine.playID + RTime.clock(s.from).replacingOccurrences(of: ":", with: "")
+        let id = Self.playID(s)
         let free = lastBegun(day, but: id) <= s.from
         quietly {
             if !blocks(day).contains(where: { $0.id == id }) {
-                guard !RoutinePlay.shared.forgot(day, id), (dayData(day).events ?? []).count < Self.eventsMost else { return }
+                guard !RoutinePlay.shared.forgot(day, id), !wrote(day, s), (dayData(day).events ?? []).count < Self.eventsMost else { return }
                 saveEvent(day, RoutineEvent(id: id, name: "Game", at: RTime.clock(s.from / 5 * 5), mins: Routine.playRoom, covers: []), told: false)
                 if free, let b = blocks(day).first(where: { $0.id == id }) { length(day, b, Routine.playRoom, every: false) }
             }

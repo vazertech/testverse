@@ -114,8 +114,7 @@ extension GymBook {
     }
 
     func lastLine(_ s: GymSession) -> String {
-        let mins = Int(((s.end ?? s.lastMove).timeIntervalSince(s.start) / 60).rounded())
-        return "\(title(s)) · \(Self.ago(s.start)) · \(max(1, mins)) min"
+        "\(title(s)) · \(Self.ago(s.start))" + (s.mins.map { " · \($0) min" } ?? "")
     }
 
     static func when(_ d: Date) -> String {

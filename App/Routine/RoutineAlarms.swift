@@ -337,7 +337,10 @@ final class RoutineAlarms: ObservableObject {
         if b.kind == "gym", let tip = store.tip(b, day) { t += " · " + tip.line }
         if b.kind == "wind" { t = "PC off by " + RTime.hhmm((RTime.mins(b.at) ?? 0) + 10) + " · night routine" }
         else if b.kind == "brk" { t += " · " + Routine.span(b.mins) }
-        else if !Routine.stays.contains(b.kind) { t += (b.project.isEmpty ? "" : " · " + b.project) + " · until " + b.endClock }
+        else if !Routine.stays.contains(b.kind) {
+            let about = b.kind == "work" ? RtNextRule.brief(store.noteOn(day, b)) : ""
+            t += (b.project.isEmpty ? "" : " · " + b.project) + " · " + (about.isEmpty ? "until " + b.endClock : about)
+        }
 
         return again == 0 ? t : b.title + " · delayed, was " + b.at
     }
@@ -358,7 +361,8 @@ final class RoutineAlarms: ObservableObject {
                 guard store.dayData(day).finished?[b.id] == nil, let at = on?.start ?? shifted ?? RTime.moment(day, b.at) else { continue }
                 let end = on?.end ?? at.addingTimeInterval(Double(b.mins) * 60)
                 let proj = b.project.isEmpty ? "" : " · " + b.project
-                let focus = store.tip(b, day).map { " · " + $0.line } ?? ""
+                let about = store.aboutWork(day, b)
+                let focus = about.isEmpty ? store.tip(b, day).map { " · " + $0.line } ?? "" : " · " + about
                 let span = "\(b.at)–\(b.endClock)" + focus
                 let before = list.count
                 switch b.kind {

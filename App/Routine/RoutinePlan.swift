@@ -356,6 +356,16 @@ extension Routine {
     static func sittings(_ list: [(from: Int, to: Int)], beside game: (from: Int, to: Int)?) -> [(from: Int, to: Int)] {
         list.filter { s in s.to - s.from >= playLeast && !(game.map { s.from < $0.to && s.to > $0.from } ?? false) }.sorted { $0.from < $1.from }
     }
+
+    static func sittingBefore(_ list: [(from: Int, to: Int)], for b: RBlock, begun: Int?) -> (from: Int, to: Int)? {
+        guard let s = sitting(list, for: b, begun: begun, busy: 1440), begun != nil || s.from < b.end + 60 else { return nil }
+        return s
+    }
+
+    static func saysPlay(_ words: String) -> Bool {
+        let plays: Set<String> = ["game", "games", "gaming", "gamed", "play", "played", "playing"]
+        return words.lowercased().split { !$0.isLetter }.contains { plays.contains(String($0)) }
+    }
 }
 
 extension RoutineDay {

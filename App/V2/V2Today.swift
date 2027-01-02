@@ -303,7 +303,8 @@ struct V2Today: View {
 
     private func about(_ b: RBlock) -> String {
         if b.kind == "meal" { let m = store.plateText(day, b); if !m.isEmpty { return RtPlan.text(RtPlan.parts(m)) } }
-        return store.tip(b, day)?.line ?? ""
+        let work = store.aboutWork(day, b)
+        return work.isEmpty ? store.tip(b, day)?.line ?? "" : work
     }
 
     private func since(_ b: RBlock) -> String {
@@ -761,12 +762,14 @@ struct V2Today: View {
             w.append(b.start >= RTime.nowRel(now) - 1 ? "starts now" : Self.low(Routine.notYet(b.kind)))
         }
         if !b.project.isEmpty { w.append(b.project) }
+        let work = store.aboutWork(day, b)
+        if !work.isEmpty { w.append(work) }
         if b.kind == "meal" {
             let m = store.plateText(day, b)
             w.append(m.isEmpty ? "not planned yet" : m)
         }
         if b.kind == "bed", let t = store.wakeTime(after: day), let n = Routine.slept(bed: b.at, woke: t, asleep: 0) { w.append(Routine.span(n) + " of sleep") }
-        if !s.due && !["meal", "wake", "bed"].contains(b.kind) { w.append((first ? "for " : "") + Routine.span(b.mins)) }
+        if !s.due && work.isEmpty && !["meal", "wake", "bed"].contains(b.kind) { w.append((first ? "for " : "") + Routine.span(b.mins)) }
         if b.cut > 0 { w.append("\(b.cut) min less today") }
         if store.dayData(day).due(b) == nil, let d = (store.dayData(day).delays ?? []).last(where: { $0.block == b.id }) {
             w.append("from " + d.from + (d.reason.isEmpty ? "" : ", " + Routine.lateName(d.reason).lowercased()))
@@ -1149,7 +1152,7 @@ struct V2Today: View {
                 V2Row("Weekday rules", sub: rules, lead: .icon("calendar.badge.checkmark"), action: { put("weekRules") })
             }
             Menu { dayMenu } label: {
-                V2Row("Change this day", sub: "Day off, woke up late, gym days, plan a date", lead: .icon("slider.horizontal.3"), trailing: { V2Go() })
+                V2Row("Change this day", sub: "Day off, woke up late, plan the work, plan a date", lead: .icon("slider.horizontal.3"), trailing: { V2Go() })
             }
             V2Row("Last 7 days", sub: "Your work, meals and sleep", lead: .icon("chart.bar.fill"), action: { put("week") })
             moos
@@ -1179,6 +1182,7 @@ struct V2Today: View {
         if isToday { Button { put("late") } label: { Label("Woke up late", systemImage: "alarm") } }
         if store.type(day) == "sunday" { Button { put("sunday") } label: { Label("Move Sunday's work", systemImage: "clock.arrow.2.circlepath") } }
         if !tickable.isEmpty { Button { put("ticks") } label: { Label("Tick off as planned", systemImage: "checklist") } }
+        if day >= RTime.today() { Button { put("work") } label: { Label("Plan the work", systemImage: "list.bullet") } }
         Button { put("planDate") } label: { Label("Plan a date", systemImage: "calendar") }
         Button { put("gymDays") } label: { Label("Gym days", systemImage: "dumbbell") }
         Button { put("weekRules") } label: { Label("Weekday rules", systemImage: "calendar.badge.checkmark") }
@@ -1218,6 +1222,7 @@ struct V2Today: View {
         case "add": RtAlarmAdd(day: d) { up = nil }
         case "goal": YearAimForm(d) { up = nil }
         case "ticks": RtTickOff(day: d) { up = nil }
+        case "work": RtNextPage(day: d) { up = nil }
         case "off": OffSheet(day: d)
         case "week": RoutineWeek()
         case "alarms": RtAlarms()

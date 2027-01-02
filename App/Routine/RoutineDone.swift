@@ -235,7 +235,10 @@ struct RtDone: View {
         }
     }
 
-    private var session: GymSession? { gym.saved.sessions.last { RTime.today($0.start) == day && $0.doneSets > 0 } }
+    private var session: GymSession? {
+        gym.saved.sessions.last { RTime.today($0.start) == day && $0.doneSets > 0 }
+            ?? gym.finished.first { RTime.today($0.start) == day && $0.doneSets > 0 }
+    }
 
     private func sets(_ s: GymSession) -> some View {
         VStack(alignment: .leading, spacing: 10) {

@@ -23,7 +23,7 @@ import UIKit
     }
     private func block(_ m: RtInputsRule.Mark) -> RBlock? {
         let store = RoutineStore.shared
-        guard let b = store.blocks(m.day).first(where: { $0.id == m.block }), RtInputsRule.due(m, kind: b.kind, now: Date()) else { return nil }
+        guard let b = store.blocks(m.day).first(where: { $0.id == m.block }), RtInputsRule.due(m, kind: b.kind, long: RtNextRule.asks(b, cur: RTime.nowRel()), now: Date()) else { return nil }
         let said = store.answers(m.day)[b.key]?.choice
         return (b.kind == "wake" ? said == "up" : store.onNow(m.day, b) != nil || RtInputsRule.allDay(b, choice: said, day: m.day, now: Date())) ? b : nil
     }
@@ -154,6 +154,8 @@ import UIKit
     @Published var move = true { didSet { touched = true } }
     let asksBed: Bool
     let recent: [String]
+    let next: RtNextWork?
+    let planned: [String]
     private var touched = false
     private let free: Bool
 
@@ -167,6 +169,8 @@ import UIKit
         asksBed = b.kind == "wake" && night?.choice != "bed"
         free = day == RTime.today() && store.dayData(day).shift == 0 && !store.blocks(day).contains { $0.kind != "wake" && store.startedAt(day, $0) != nil }
         recent = Self.recent(day, b)
+        next = day == RTime.today() && RtNextRule.asks(b, cur: RTime.nowRel()) ? RtNextWork(RTime.add(day, 1)) : nil
+        planned = b.kind == "work" ? store.tasks(day)[b.work] ?? [] : []
         let a = store.answers(day)[b.key]
         switch b.kind {
         case "wake":
@@ -190,7 +194,7 @@ import UIKit
     var block: RBlock { store.blocks(day).first { $0.id == id } ?? was }
     private var given: RoutineAnswer? { store.answers(day)[was.key] }
     var over: Bool { kind == "meal" && store.onNow(day, block) == nil }
-    var question: String { RtInputsRule.question(was, over: over) }
+    var question: String { next == nil ? RtInputsRule.question(was, over: over) : "What will you work on tomorrow?" }
     var line: String {
         if kind == "wake" { return "Up at " + clock }
         if began != nil { return was.bare }
@@ -270,6 +274,7 @@ import UIKit
     func save() { touched = true }
 
     func keep(leaving: Bool) {
+        next?.keep()
         if kind == "wake" {
             if leaving && touched { keepNight(); touched = false }
             return
@@ -315,6 +320,7 @@ struct RtInputsPage: View {
     @ObservedObject private var pulse = PulseStore.shared
     @State private var asking = false
     @State private var name = ""
+    @State private var nowToo = false
 
     var body: some View {
         ScrollView {
@@ -324,14 +330,11 @@ struct RtInputsPage: View {
                     Text(state.question).font(.largeTitle.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                 }
-                if state.turns {
-                    RtPick(options: [(false, state.kind == "meal" ? "From the plan" : "As planned"), (true, "Something else")],
-                           value: Binding(get: { state.otherwise }, set: { state.turn($0) }))
-                }
-                inputs
-                if let t = state.began {
-                    RtRows { RtTimeRow(title: state.kind == "meal" ? "Ate at" : "Started", at: Binding(get: { state.began ?? t }, set: { state.began = $0 })) }
-                }
+                if let next = state.next {
+                    RtNextView(next: next, made: made)
+                    RtRows { RtFold(title: "Right now", on: nowToo) { nowToo.toggle() } }
+                    if nowToo { usual }
+                } else { usual }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20).padding(.top, 30).padding(.bottom, 24)
@@ -354,6 +357,17 @@ struct RtInputsPage: View {
         .onChange(of: lines) { _, l in state.offer(l) }
     }
 
+    @ViewBuilder private var usual: some View {
+        if state.turns {
+            RtPick(options: [(false, state.kind == "meal" ? "From the plan" : "As planned"), (true, "Something else")],
+                   value: Binding(get: { state.otherwise }, set: { state.turn($0) }))
+        }
+        inputs
+        if let t = state.began {
+            RtRows { RtTimeRow(title: state.kind == "meal" ? "Ate at" : "Started", at: Binding(get: { state.began ?? t }, set: { state.began = $0 })) }
+        }
+    }
+
     @ViewBuilder private var inputs: some View {
         if state.kind == "wake" { morning } else if state.kind == "meal" {
             if state.otherwise {
@@ -373,9 +387,9 @@ struct RtInputsPage: View {
 
     private var tasks: [String] {
         let open = (made ?? (pulse.lists?.today ?? []).filter { !$0.done }.map(\.text)).map(RtInputsRule.short).filter { !$0.isEmpty }
-        return state.kind == "work" ? Array(open.prefix(8)) : []
+        return state.kind == "work" ? Array(open.filter { !state.planned.contains($0) }.prefix(8)) : []
     }
-    private var lines: [String] { tasks + state.recent }
+    private var lines: [String] { state.planned + tasks + state.recent }
     private var projects: [String] {
         let s = store.settings
         return Array(Set((s.projects + [s.focusProject, state.project]).filter { !$0.isEmpty })).sorted()
@@ -391,12 +405,15 @@ struct RtInputsPage: View {
                 }
             }
         }
-        let list = tasks + state.picked.filter { !tasks.contains($0) }
-        if !list.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                RtHeading(text: "From today's tasks")
-                RtRows { ForEach(list, id: \.self) { t in RtTick(title: t, on: state.picked.contains(t)) { state.pick(t) }.padding(.horizontal, 16) } }
-            }
+        if !state.planned.isEmpty { ticks("Planned", state.planned) }
+        let list = tasks + state.picked.filter { !tasks.contains($0) && !state.planned.contains($0) }
+        if !list.isEmpty { ticks("From today's tasks", list) }
+    }
+
+    private func ticks(_ title: String, _ list: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            RtHeading(text: title)
+            RtRows { ForEach(list, id: \.self) { t in RtTick(title: t, on: state.picked.contains(t)) { state.pick(t) }.padding(.horizontal, 16) } }
         }
     }
 

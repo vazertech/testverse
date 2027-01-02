@@ -328,10 +328,11 @@ import SwiftUI
     private func workout() -> StoryRing? {
         let book = GymBook.shared, today = LifeDay.key()
         guard let s = book.finished.first, s.doneSets > 0, LifeDay.key(s.start) >= RTime.add(today, -1) else { return nil }
-        let mins = max(1, Int((s.end ?? s.lastMove).timeIntervalSince(s.start) / 60))
+        let time = s.mins.map { Routine.span($0) } ?? ""
         let done = s.exercises.filter { $0.doneSets > 0 }
         func kg(_ v: Double) -> String { MktSay.count(v.rounded(), .india) + " kg" }
-        var tiles: [TaleTiles.Tile] = [.init(name: "Sets", value: "\(s.doneSets)"), .init(name: "Exercises", value: "\(done.count)"), .init(name: "Time", value: Routine.span(mins))]
+        var tiles: [TaleTiles.Tile] = [.init(name: "Sets", value: "\(s.doneSets)"), .init(name: "Exercises", value: "\(done.count)")]
+        if !time.isEmpty { tiles.append(.init(name: "Time", value: time)) }
         if let up = done.filter({ ($0.up ?? 0) > 0 }).max(by: { ($0.up ?? 0) < ($1.up ?? 0) }), let u = up.up {
             tiles.append(.init(name: "Went up", value: "+" + Self.weight(u), small: up.name))
         } else if s.volume > 0 { tiles.append(.init(name: "Lifted", value: kg(s.volume))) }
@@ -349,10 +350,10 @@ import SwiftUI
         }
         let t = Tale(id: "k.workout", title: book.title(s), slimValue: s.volume > 0 ? kg(s.volume) : "\(s.doneSets) sets",
                      head: s.volume > 0 ? .number(Tale.Number(value: s.volume.rounded(), say: { kg($0) })) : .number(Tale.Number(value: Double(s.doneSets), say: { "\(Int($0.rounded())) sets" })),
-                     small: "in \(Routine.span(mins))",
-                     drawing: lifts ? .bars(bars) : .facts([Tale.Fact(name: "Exercises", value: "\(done.count)"), Tale.Fact(name: "Time", value: Routine.span(mins))]),
+                     small: time.isEmpty ? "" : "in " + time,
+                     drawing: lifts ? .bars(bars) : .facts([Tale.Fact(name: "Exercises", value: "\(done.count)")] + (time.isEmpty ? [] : [Tale.Fact(name: "Time", value: time)])),
                      page: { _ in AnyView(TaleWorkout(tiles: tiles, muscles: muscles, list: list)) }, seconds: 8, mark: s.id, chip: s.volume > 0 ? "\(s.doneSets) sets" : "",
-                     tile: s.volume > 0 ? Tale.Tile(big: MktSay.count(s.volume.rounded(), .india), line: "kg lifted") : Tale.Tile(big: "\(s.doneSets)", unit: "sets", line: "in " + Routine.span(mins)))
+                     tile: s.volume > 0 ? Tale.Tile(big: MktSay.count(s.volume.rounded(), .india), line: "kg lifted") : Tale.Tile(big: "\(s.doneSets)", unit: "sets", line: time.isEmpty ? "done" : "in " + time))
         return StoryRing(id: "k.workout", label: "Workout", icon: "dumbbell.fill", tales: [t])
     }
     private static func weight(_ v: Double) -> String { (v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)) + " kg" }

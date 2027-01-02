@@ -30,6 +30,16 @@ enum Shots {
         try? FileManager.default.removeItem(at: dir.appendingPathComponent("routine.json"))
     }
 
+    @MainActor static func planWork(_ day: String, all: Bool = true) {
+        let store = RoutineStore.shared
+        store.pretend(day, type: "normal")
+        store.setTasks(day, "assigned", ["Fix the header on small phones", "Check the new form", "Answer the client about the invoice"])
+        store.setTasks(day, "team", ["Review two open changes"])
+        guard all else { return }
+        store.setTasks(day, "focus", ["Write the onboarding page"])
+        store.setTasks(day, "mixed", ["Reply to mails", "Plan the next sprint"])
+    }
+
     @MainActor static func unsaid(_ day: String) {
         let store = RoutineStore.shared
         for b in store.blocks(day) where b.kind == "meal" && b.of.isEmpty && b.start < RTime.nowRel() { store.unsay(day, b) }
@@ -274,6 +284,15 @@ struct ShotView: View {
                                         skip: mine ? [s.lib] : Set(d.slots.map(\.lib)).subtracting([s.lib]).union(["0127"]), like: mine ? s.lib : "0127",
                                         slot: mine ? nil : s, note: mine ? nil : "Keeps 3 × 8–10 and its place, for today.") { _, _ in })
         case "gymdone": return AnyView(GymDoneView(session: s.sessions[1]) {})
+        case "gymhers", "gymherslow", "gymhersdone":
+            let day = RTime.add(RTime.today(), -1)
+            let rows: [[String: Any]] = GymPlan.days[2].slots.flatMap { p in
+                (0..<p.sets).map { _ -> [String: Any] in ["lib": p.lib, "name": p.her, "kg": 0, "reps": p.lo, "at": day + " 21:00:00"] }
+            }
+            s.older = GymBook.read([["plan_id": 9001, "day": day, "name": "Upper body C", "sets": rows]], but: [])
+            book.pretend(s)
+            if Shots.name == "gymhersdone", let c = book.finished.first { return AnyView(GymDoneView(session: c, title: GymText.day.string(from: c.start)) {}) }
+            return Shots.name == "gymherslow" ? AnyView(GymHome().defaultScrollAnchor(.bottom)) : AnyView(GymHome())
         default:
             var x = GymSession(start: Date().addingTimeInterval(-300), parts: ["legs"], place: "Gym", minutes: 60, intensity: "steady", exercises: next)
             x.day = book.nextDay.id
@@ -376,6 +395,19 @@ struct ShotView: View {
             let s = RtInputsState(day, find(Shots.name == "inputsbreak" ? "brk1" : "f1"), again: Shots.name == "inputsagain")
             if Shots.name == "inputsinstead" { s.turn(true) } else if Shots.name == "inputswork" { s.pick("Fix the header on small phones") }
             return AnyView(RtInputsPage(state: s, made: ["Fix the header on small phones", "Write the release note", "Check the new form"]) {})
+        case "inputsnight", "inputsnightset", "inputsplanned", "workpage", "daywork":
+            let todo = ["Fix the header on small phones", "Answer the client about the invoice", "Write the release note", "Check the new form", "Plan the next sprint"]
+            store.pretend(day, type: "normal")
+            store.pretend(next, type: "normal")
+            if Shots.name == "workpage" { Shots.planWork(next); return nav(RtNextPage(day: next) {}) }
+            if Shots.name == "daywork" { Shots.planWork(day); return AnyView(RoutinePage()) }
+            if Shots.name == "inputsplanned" {
+                Shots.planWork(day)
+                working(store, day, cur, 34)
+                return AnyView(RtInputsPage(state: RtInputsState(day, find("f1")), made: todo) {})
+            }
+            if Shots.name == "inputsnightset" { Shots.planWork(next, all: false) }
+            return AnyView(RtInputsPage(state: RtInputsState(day, find("mx2")), made: todo) {})
         case "yearplan", "yearpicked", "yearread", "yearempty", "yearwater", "yeardone", "yearmonth", "yearnext", "yearform", "yearformonce", "yearedit", "yeargoal":
             return Shots.year(Shots.name)
         case "yearday": return AnyView(RoutinePage())

@@ -116,7 +116,7 @@ extension GymBook {
         max(5, Int((GymPlan.seconds(list) * tempo / 60 / 5).rounded()) * 5)
     }
     private var tempo: Double {
-        let was = finished.filter { $0.doneSets >= 8 }.prefix(6).map { s -> Double in
+        let was = finished.filter { $0.doneSets >= 8 && $0.mins != nil }.prefix(6).map { s -> Double in
             s.lastMove.timeIntervalSince(s.start) / GymPlan.seconds(s.exercises.map { (sets: $0.doneSets, rest: $0.rest) })
         }.filter { $0 > 0.4 && $0 < 2.5 }.sorted()
         guard !was.isEmpty else { return 1 }

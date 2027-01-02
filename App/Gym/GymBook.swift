@@ -87,6 +87,10 @@ struct GymSession: Codable, Identifiable, Hashable {
     var doneSets: Int { exercises.reduce(0) { $0 + $1.doneSets } }
     var volume: Double { exercises.reduce(0) { $0 + $1.volume } }
     var lastMove: Date { exercises.flatMap { $0.sets.compactMap(\.done) }.max() ?? start }
+    var mins: Int? {
+        let m = Int(((end ?? lastMove).timeIntervalSince(start) / 60).rounded())
+        return id.hasPrefix("moo") && m < 10 ? nil : max(1, m)
+    }
     var trained: [String] { parts.filter { p in exercises.contains { $0.part == p && $0.doneSets > 0 } } }
     func next(after i: Int) -> Int? {
         let n = exercises.count
@@ -237,7 +241,7 @@ final class GymBook: ObservableObject {
     }
 
     func lastTrained(_ part: String) -> Date? {
-        let here = saved.sessions.filter { $0.end != nil && $0.trained.contains(part) }.map(\.start).max()
+        let here = finished.filter { $0.trained.contains(part) }.map(\.start).max()
         let kept = GymStart.days().filter { $0.value.contains(part) }.keys.max().flatMap { Self.dayF.date(from: $0) }
         return [here, kept].compactMap { $0 }.max()
     }
@@ -278,12 +282,20 @@ final class GymBook: ObservableObject {
     }
 
     var workoutDays: Set<String> {
-        var out = Set(saved.sessions.filter { $0.end != nil && $0.doneSets > 0 }.map { LifeDay.key($0.start) })
+        var out = Set(finished.filter { $0.doneSets > 0 }.map { LifeDay.key($0.start) })
         for (day, groups) in GymStart.days() where !groups.isEmpty { out.insert(day) }
         return out
     }
 
-    var finished: [GymSession] { saved.sessions.filter { $0.end != nil }.sorted { $0.start > $1.start } }
+    private var own: [GymSession] { saved.sessions.filter { $0.end != nil } }
+
+    private var hers: [GymSession] {
+        guard let older = saved.older, older.contains(where: { $0.day != nil }) else { return [] }
+        let mine = Set(own.compactMap { s in s.day.map { LifeDay.key(s.start) + "|" + $0 } })
+        return older.filter { s in s.day.map { !mine.contains(LifeDay.key(s.start) + "|" + $0) } ?? false }
+    }
+
+    var finished: [GymSession] { (own + hers).sorted { $0.start > $1.start } }
 
     var live: GymSession? { saved.sessions.last { $0.end == nil } }
 
@@ -295,13 +307,13 @@ final class GymBook: ObservableObject {
         if let kept { return kept }
         var rows: [(day: Int, lib: String, sets: [GymLoad.S])] = []
         var last: [String: GymSet] = [:]
-        let all = (finished + (saved.older ?? [])).sorted { $0.start > $1.start }
+        let all = (own + (saved.older ?? [])).sorted { $0.start > $1.start }
         for s in all {
             let day = Self.dayNo(s.start)
             for e in s.exercises where e.doneSets > 0 {
                 let sets = Self.done(e)
                 rows.append((day: day, lib: e.lib, sets: sets))
-                if last[e.lib] == nil {
+                if last[e.lib] == nil && !Self.unweighed(e) {
                     let top = GymLoad.best(sets)
                     last[e.lib] = GymSet(kg: top.kg, reps: top.reps)
                 }
@@ -319,6 +331,10 @@ final class GymBook: ObservableObject {
     }
 
     static func gear(_ lib: String) -> String { GymLibrary.byID[lib]?.equip ?? "" }
+
+    static func unweighed(_ e: GymEx) -> Bool {
+        GymLoad.loaded.contains(gear(e.lib)) && !e.sets.contains { $0.done != nil && $0.kg > 0 }
+    }
 
     static func dayNo(_ d: Date = Date()) -> Int {
         let x = d.addingTimeInterval(-LifeDay.start)
@@ -692,7 +708,11 @@ final class GymBook: ObservableObject {
         guard Date().timeIntervalSince(taken) > 3600, let got = await MooLink.shared.getJSON("/api/gym/history"),
               let rows = got["sessions"] as? [[String: Any]] else { return }
         taken = Date()
-        let mine = Set(saved.sessions.compactMap { $0.sync.plan })
+        let old = Self.read(rows, but: Set(saved.sessions.compactMap { $0.sync.plan }))
+        if old != (saved.older ?? []) { change { $0.older = old.isEmpty ? nil : old } }
+    }
+
+    static func read(_ rows: [[String: Any]], but mine: Set<Int>) -> [GymSession] {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd HH:mm:ss"
@@ -700,6 +720,7 @@ final class GymBook: ObservableObject {
         for r in rows {
             guard let plan = r["plan_id"] as? Int, !mine.contains(plan), let day = r["day"] as? String,
                   let noon = f.date(from: day + " 12:00:00"), let sets = r["sets"] as? [[String: Any]] else { continue }
+            let called = r["name"] as? String ?? "", of = GymPlan.days.first { $0.name == called }
             var list: [GymEx] = []
             for x in sets {
                 guard let lib = x["lib"] as? String, !lib.isEmpty, let reps = x["reps"] as? Int else { continue }
@@ -708,16 +729,28 @@ final class GymBook: ObservableObject {
                 if let i = list.firstIndex(where: { $0.lib == lib }) {
                     list[i].sets.append(one)
                 } else {
-                    list.append(GymEx(id: lib, lib: lib, name: x["name"] as? String ?? "", part: "", sets: [one], rest: 0))
+                    let said = x["name"] as? String ?? ""
+                    list.append(GymEx(id: lib, lib: lib, name: GymLibrary.byID[lib]?.title ?? said, part: part(of, lib, said), sets: [one], rest: 0))
                 }
             }
             guard !list.isEmpty else { continue }
-            var s = GymSession(id: "moo\(plan)", start: noon, end: noon, parts: [], place: "", minutes: 0, intensity: "steady", exercises: list)
+            let times: [Date] = list.flatMap { $0.sets.compactMap(\.done) }.filter { LifeDay.key($0) == day }
+            var parts: [String] = []
+            for e in list where !e.part.isEmpty && !parts.contains(e.part) { parts.append(e.part) }
+            var s = GymSession(id: "moo\(plan)", start: times.min() ?? noon, end: times.max() ?? noon, parts: parts, place: "", minutes: 0,
+                               intensity: "steady", exercises: list)
             s.sync.plan = plan
             s.sync.done = true
+            s.day = of?.id
             old.append(s)
         }
-        if old != (saved.older ?? []) { change { $0.older = old.isEmpty ? nil : old } }
+        return old
+    }
+
+    private static func part(_ day: GymDay?, _ lib: String, _ said: String) -> String {
+        if let slot = day?.slots.first(where: { $0.lib == lib || $0.her == said.lowercased() }) { return slot.part }
+        guard let muscle = GymLibrary.byID[lib]?.muscle else { return "" }
+        return GymStart.known.first { $0.muscles.contains(muscle) }?.id ?? ""
     }
 
     private func put(_ id: String, _ f: (inout GymSync) -> Void) {

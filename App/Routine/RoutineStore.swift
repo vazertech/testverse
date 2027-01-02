@@ -477,7 +477,7 @@ final class RoutineStore: ObservableObject {
             let open = openEnd(day, b, now)
             guard !open.isEmpty || (RoutinePlan.isSmall(b) ? cur < until : begunAfter(day, b, from, in: p) == nil) else { continue }
             let mine = d.details?[b.key] ?? RoutineDetail()
-            var o = RoutineOn(day: day, block: b, from: from, until: until, note: [b.project, mine.note].filter { !$0.isEmpty }.joined(separator: ", "))
+            var o = RoutineOn(day: day, block: b, from: from, until: until, note: [b.project, noteOn(day, b)].filter { !$0.isEmpty }.joined(separator: ", "))
             o.open = open
             o.due = d.due(b)
             o.then = Routine.nextUp(b, in: p) { n in
@@ -529,8 +529,18 @@ final class RoutineStore: ObservableObject {
     private func wrapUp(_ day: String, _ b: RBlock, at: String) {
         let d = detail(day, b)
         if d.instead.isEmpty {
-            answer(day, b, "done", project: b.project, items: usualItems(day, b), note: d.note, at: at)
+            answer(day, b, "done", project: b.project, items: usualItems(day, b), note: noteOn(day, b), at: at)
         } else { insteadOf(day, b, d.instead, work: d.work, project: d.project, at: at) }
+    }
+    func setTasks(_ day: String, _ work: String, _ lines: [String]) {
+        let new = RtNextRule.tidy(lines)
+        guard new != dayData(day).tasks?[work] ?? [] else { return }
+        change(day) { d in
+            var t = d.tasks ?? [:]
+            t[work] = new.isEmpty ? nil : new
+            d.tasks = t.isEmpty ? nil : t
+        }
+        write()
     }
     func setDetail(_ day: String, _ b: RBlock, _ d: RoutineDetail) {
         change(day) { $0.details = ($0.details ?? [:]).merging([b.key: d]) { $1 } }
@@ -888,7 +898,7 @@ final class RoutineStore: ObservableObject {
             let choice = act["choice"] as? String ?? ""
             guard open, (Routine.choices[b.kind] ?? []).contains(where: { $0.0 == choice }) else { return false }
             let when = (act["t"] as? NSNumber).map { RTime.hhmm(rtMinutes(Date(timeIntervalSince1970: $0.doubleValue / 1000))) }
-            if b.id == "bed" && choice == "bed", let when { toBed(day, b, at: when) } else { answer(day, b, choice, project: b.project, at: when, open: choice == "planned") }
+            if b.id == "bed" && choice == "bed", let when { toBed(day, b, at: when) } else { answer(day, b, choice, project: b.project, note: choice == "done" ? noteOn(day, b) : "", at: when, open: choice == "planned") }
         case "cancel":
             guard open else { return false }
             cancel(day, b, reason: reason, note: note)
